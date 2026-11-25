@@ -259,6 +259,8 @@ for (const [home, innerPage, backToTop] of [["/", "/projects", "回到顶部"], 
       const verifyFooter = async () => {
         await waitFor("!!document.querySelector('main ~ footer [data-contact-banner]')");
         assert.equal(await read("document.querySelectorAll('main ~ footer').length"), 1);
+        const copyright = await read("[...document.querySelectorAll('main ~ footer p')].map(node => node.textContent.trim()).find(text => text.startsWith('©'))");
+        assert.match(copyright, /^© \d{4} 無相 SANSPHASE$/u);
         assert.equal(await read(`document.querySelector('main ~ footer a[href="#top"]').textContent.trim()`), backToTop);
         assert.equal(await read(`!!document.querySelector('main ~ footer a[href=${JSON.stringify(innerPage)}]')`), true);
       };

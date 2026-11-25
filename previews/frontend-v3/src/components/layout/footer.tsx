@@ -102,7 +102,7 @@ export async function Footer() {
         </div>
 
         <div className="flex flex-col gap-x-8 gap-y-5 border-t border-line py-6 text-xs text-muted md:flex-row md:flex-wrap md:items-center md:justify-between">
-          <p>{t("rights", { year })} · {locale === "zh" ? "V3 本地演示" : "V3 local demo"}</p>
+          <p>{t("rights", { year })}</p>
           <LocalClock label={tCommon("localTime")} seconds />
           <BackToTop label={t("backToTop")} className="self-start md:self-auto" />
         </div>
