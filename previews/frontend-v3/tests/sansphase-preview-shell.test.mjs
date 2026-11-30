@@ -56,10 +56,10 @@ test("the V3 sitemap uses the primary navigation and excludes legacy template ro
 });
 
 test("desktop and mobile expose a localized sign-in utility without prefetching the account page", async () => {
-  const [desktop, mobile, pageLink, primary, zh, en] = await Promise.all([
+  const [desktop, mobile, accountLink, primary, zh, en] = await Promise.all([
     source("components/layout/navbar.tsx"),
     source("components/layout/mobile-menu.tsx"),
-    source("components/layout/nav-page-link.tsx"),
+    source("components/layout/account-nav-link.tsx"),
     source("data/nav.ts"),
     source("messages/zh.json"),
     source("messages/en.json"),
@@ -70,12 +70,11 @@ test("desktop and mobile expose a localized sign-in utility without prefetching 
   }
 
   assert.doesNotMatch(primary, /["']\/account["']|key:\s*["']signIn["']/);
-  assert.match(pageLink, /import\s*{[^}]*\bLink\b[^}]*}\s*from\s*["']@\/i18n\/navigation["']/);
-  assert.match(pageLink, /<Link\s+\{\.\.\.props\}/);
+  assert.match(accountLink, /import\s*{[^}]*\bLink\b[^}]*}\s*from\s*["']@\/i18n\/navigation["']/);
+  assert.match(accountLink, /<Link\s+\{\.\.\.props\}/);
+  assert.match(accountLink, /prefetch=\{false\}/);
   for (const navigation of [desktop, mobile]) {
-    assert.match(navigation, /import\s*{[^}]*\bNavPageLink\b[^}]*}\s*from\s*["']\.\/nav-page-link["']/);
-    const entry = navigation.match(/<NavPageLink\b[^>]*\bhref="\/account"[^>]*>/s)?.[0] ?? "";
-    assert.match(entry, /prefetch=\{false\}/);
+    const entry = navigation.match(/<AccountNavLink\b[^>]*>/s)?.[0] ?? "";
     assert.match(entry, /aria-current=/);
   }
   assert.match(desktop, /aria-label=\{t\("signIn"\)\}/);

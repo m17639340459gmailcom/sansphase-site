@@ -5,7 +5,7 @@ import {
   resetReaderPassword, requestReaderReset, saveReaderProfile, uploadReaderAvatar, verifyReaderCode,
 } from "../src/lib/account-session.ts";
 import {
-  accountReturn, accountInvitation, resetTokenFromAddress, signInDestination,
+  accountFlowHref, accountReturn, accountInvitation, navigationSignInHref, resetTokenFromAddress, signInDestination,
 } from "../src/components/account/account-paths.ts";
 
 const requestId = "c42cdabc-c64c-49b2-9fcf-a5ccade9e430";
@@ -91,6 +91,29 @@ test("account return handling only accepts known local pages and keeps admin ret
   assert.equal(signInDestination("reader", admin), null);
   assert.equal(accountReturn(new URLSearchParams("return=/community&returnTo=/projects")).page, null);
   assert.equal(accountReturn(new URLSearchParams("adminReturn=maintenance&adminReturn=activity")).admin, null);
+});
+
+test("navigation sign-in keeps a localized deep link for a new login without redirecting an existing session", () => {
+  const origin = "/en/resources/a-book/chapter?view=reading&tag=one&tag=two#section-3";
+  const parse = (href) => accountReturn(new URL(href, "https://site.example").searchParams);
+  const requested = parse(navigationSignInHref(origin));
+  assert.equal(signInDestination("reader", requested), origin);
+  assert.equal(signInDestination("owner", requested), origin);
+  assert.equal(signInDestination("reader", requested, false), null);
+  assert.equal(signInDestination("owner", requested, false), null);
+  assert.deepEqual(parse(accountFlowHref("register", requested)), requested);
+  assert.equal(signInDestination("reader", parse("/account?returnTo=%2Fcommunity"), false), "/community");
+  assert.equal(signInDestination("reader", parse("/account")), null);
+
+  for (const rejected of ["https://example.test", "//example.test", "/account", "/en/account", "/admin-console/", "/learning/../account"]) {
+    assert.equal(navigationSignInHref(rejected), "/account", rejected);
+  }
+  assert.equal(parse("/account?navReturn=%2Fabout&return=%2Fcommunity").page, null);
+  assert.equal(parse("/account?navReturn=%2Fabout&navReturn=%2Fcommunity").page, null);
+  assert.equal(navigationSignInHref("/#/reset/test-only-fragment-secret"), "/account");
+  const admin = parse("/account?navReturn=%2Fabout&adminReturn=maintenance");
+  assert.equal(signInDestination("owner", admin, false), "/admin-console/#/maintenance");
+  assert.equal(signInDestination("reader", admin), null);
 });
 
 test("invitations and old reset links are validated without converting old verification tokens to codes", () => {

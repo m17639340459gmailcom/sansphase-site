@@ -41,7 +41,7 @@ test("legacy account and email links retain their existing context", () => {
   assert.equal(legacyFrontendPath("#/account?return=%2Fcommunity", "?invite=example", true), "/en/account?invite=example&return=%2Fcommunity");
   assert.equal(legacyFrontendPath("#/verify/example?email=reader%40example.test"), "/verify/example?email=reader%40example.test");
   assert.equal(legacyFrontendPath("#/reset/example", "?return=%2Fcommunity"), "/reset?return=%2Fcommunity#example");
-  assert.equal(legacyFrontendPath("#/notes", "?q=AI&invite=example&return=%2Fcommunity&adminReturn=articles&returnTo=%2Fcommunity"), "/about?q=AI#blog");
+  assert.equal(legacyFrontendPath("#/notes", "?q=AI&invite=example&return=%2Fcommunity&adminReturn=articles&returnTo=%2Fcommunity&navReturn=%2Fabout"), "/about?q=AI#blog");
   assert.equal(legacyFrontendPath(`#/community?post=${post}&post=${post}`), "/community");
 });
 

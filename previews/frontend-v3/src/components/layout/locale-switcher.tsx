@@ -3,29 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { ScrambleText } from "@/components/fx/scramble-text";
 import { getPathname, usePathname } from "@/i18n/navigation";
 import { localeLabels, routing, type Locale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
-
-function readAddressSuffix() {
-  return window.location.search + window.location.hash;
-}
-
-function subscribeToAddress(notify: () => void) {
-  const navigation = (window as Window & { navigation?: EventTarget }).navigation;
-  if (navigation) {
-    navigation.addEventListener("currententrychange", notify);
-    return () => navigation.removeEventListener("currententrychange", notify);
-  }
-  window.addEventListener("popstate", notify);
-  window.addEventListener("hashchange", notify);
-  return () => {
-    window.removeEventListener("popstate", notify);
-    window.removeEventListener("hashchange", notify);
-  };
-}
+import { readAddressSuffix, useAddressSuffix } from "./use-address-suffix";
 
 /**
  * Segmented EN / 中 switch. The thumb slides to the chosen locale on click, before the new locale
@@ -45,7 +28,7 @@ export function LocaleSwitcher({
   const locale = useLocale() as Locale;
   const pathname = usePathname();
   const router = useRouter();
-  const suffix = useSyncExternalStore(subscribeToAddress, readAddressSuffix, () => "");
+  const suffix = useAddressSuffix();
   const [pending, setPending] = useState<Locale | null>(null);
   const shown = pending ?? locale;
   const index = routing.locales.indexOf(shown);

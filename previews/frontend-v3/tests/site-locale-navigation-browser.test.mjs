@@ -3,6 +3,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 const preview = process.env.SANSPHASE_V3_BROWSER_TEST_URL;
+const localPreview = preview && new URL(preview).hostname === "127.0.0.1";
 const browser = process.env.TEST_BROWSER_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 
 async function withPage(path, exercise, { mobile = false, reducedMotion = true, viewport } = {}) {
@@ -138,8 +139,8 @@ test("global Escape returns through a materials detail, a list and a top-level r
 test("global Escape works on the account layout and leaves an active input alone", { skip: !preview }, async () => {
   await withPage("/software", async ({ read, send, waitFor, assertLocation }) => {
     const email = `document.querySelector('main input[type="email"]')`;
-    await read(`document.querySelector('header a[href="/account"]').click()`);
-    await assertLocation("/account");
+    await read(`document.querySelector('header a[href^="/account?"]').click()`);
+    await assertLocation("/account?navReturn=%2Fsoftware");
     await waitFor(`!!${email}`);
     await read(`${email}.focus()`);
     await pressKey(send, "Escape", 27);
@@ -149,6 +150,46 @@ test("global Escape works on the account layout and leaves an active input alone
     await assertLocation("/software");
   });
 });
+
+for (const { source, account, mobile, email } of [
+  { source: "/about?view=recent#blog", account: "/account", mobile: false, email: "reader@example.test" },
+  { source: "/en/about?view=recent#blog", account: "/en/account", mobile: true, email: "owner@example.test" },
+]) {
+  test("navigation sign-in returns to " + source + " and keeps account settings reachable", { skip: !localPreview }, async (t) => {
+    const fixture = await fetch(new URL("/__local-test", preview), { method: "HEAD", redirect: "manual" });
+    if (!fixture.ok) return t.skip("Requires the seeded frontend integration preview.");
+
+    await withPage(source, async ({ read, waitFor, assertLocation }) => {
+      const navLink = "document.querySelector(" + JSON.stringify(
+        (mobile ? "#mobile-menu" : "header") + ' a[href^="' + account + '?"]',
+      ) + ")";
+      const enter = async () => {
+        if (mobile) await read(`document.querySelector('header button[aria-controls="mobile-menu"]').click()`);
+        await waitFor(navLink + " && new URL(" + navLink + ".href).searchParams.get('navReturn') === " + JSON.stringify(source));
+        await read(navLink + ".click()");
+        await assertLocation(account + "?" + new URLSearchParams({ navReturn: source }));
+      };
+      const submit = async (password) => {
+        await waitFor("!!document.querySelector('main form button[type=submit]:enabled')");
+        await read("(() => { const form = document.querySelector('main form'); form.elements.email.value = " +
+          JSON.stringify(email) + "; form.elements.password.value = " + JSON.stringify(password) +
+          "; form.requestSubmit(); })()");
+      };
+
+      await enter();
+      if (!mobile) {
+        await submit("invalid-preview-password");
+        await waitFor("!!document.querySelector('main form [role=alert]')");
+        assert.equal(await read("location.pathname"), account);
+      }
+      await submit("DemoLogin2026!");
+      await assertLocation(source);
+      await enter();
+      await waitFor(`!!document.querySelector('main [aria-label][tabindex="-1"]')`);
+      assert.equal(await read("location.pathname"), account);
+    }, { mobile });
+  });
+}
 
 test("global Escape cancels the keyboard navigation hint before going back", { skip: !preview }, async () => {
   await withPage("/software", async ({ read, send, waitFor, assertLocation }) => {

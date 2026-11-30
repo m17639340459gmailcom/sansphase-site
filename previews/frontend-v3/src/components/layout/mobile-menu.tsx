@@ -21,6 +21,7 @@ import { sansphaseLinks } from "@/data/sansphase";
 import { cn } from "@/lib/utils";
 import { LocalClock } from "./local-clock";
 import { LocaleSwitcher } from "./locale-switcher";
+import { AccountNavLink } from "./account-nav-link";
 import { NavPageLink, useNavPageScroll } from "./nav-page-link";
 import { isActive, pad } from "./nav-utils";
 import styles from "./mobile-menu.module.css";
@@ -134,9 +135,7 @@ function MenuPanel({ id, origin, pathname, showCta, menuRef, onClose }: Omit<Mob
 
       <div className={cn(styles.foot, "flex flex-wrap items-center justify-between gap-4 border-t border-line pt-6")}>
         <LocaleSwitcher label={t("switchLocale")} size="lg" onNavigate={onClose} />
-        <NavPageLink
-          href="/account"
-          prefetch={false}
+        <AccountNavLink
           onNavigate={onClose}
           aria-current={pathname === "/account" ? "page" : undefined}
           className={cn(
@@ -146,7 +145,7 @@ function MenuPanel({ id, origin, pathname, showCta, menuRef, onClose }: Omit<Mob
         >
           <LogIn aria-hidden="true" className="h-4 w-4" />
           {t("signIn")}
-        </NavPageLink>
+        </AccountNavLink>
         {showCta && (
           <ButtonLink href={sansphaseLinks.contact} size="lg" arrow scroll={false} onNavigate={(event) => {
             selectPage(sansphaseLinks.contact, event);

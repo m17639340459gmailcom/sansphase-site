@@ -15,6 +15,7 @@ import { LocaleSwitcher } from "./locale-switcher";
 import { MobileMenu, type MenuOrigin } from "./mobile-menu";
 import { NavBrand } from "./nav-brand";
 import { NavLinks } from "./nav-links";
+import { AccountNavLink } from "./account-nav-link";
 import { NavPageLink } from "./nav-page-link";
 import { ThemeToggle } from "./theme-toggle";
 import { useHeaderScroll } from "./use-header-scroll";
@@ -159,9 +160,7 @@ export function Navbar() {
               <LocaleSwitcher label={t("switchLocale")} className="hidden shrink-0 sm:grid" onNavigate={close} />
               <CommandButton variant="icon" className="lg:hidden" onOpen={close} />
               <ThemeToggle label={t("toggleTheme")} className="shrink-0" />
-              <NavPageLink
-                href="/account"
-                prefetch={false}
+              <AccountNavLink
                 onNavigate={close}
                 aria-label={t("signIn")}
                 aria-current={pathname === "/account" ? "page" : undefined}
@@ -173,7 +172,7 @@ export function Navbar() {
                 )}
               >
                 <LogIn aria-hidden="true" className="h-4 w-4" />
-              </NavPageLink>
+              </AccountNavLink>
               {/* Hidden between lg and xl, where the centred link row needs the room. From xl it
                   folds into a round arrow button while the bar is condensed. */}
               {!learningDetail && (

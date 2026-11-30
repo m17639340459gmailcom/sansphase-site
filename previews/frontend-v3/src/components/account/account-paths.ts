@@ -2,7 +2,7 @@ import { adminReturnDestination } from "../../shared/site/admin-console-navigati
 
 type AccountMode = "register" | "forgot" | "verify" | "sign-in";
 type Search = { [key: string]: string | string[] | undefined };
-export type AccountReturn = { page: string | null; admin: string | null };
+export type AccountReturn = { page: string | null; admin: string | null; afterSignIn?: true };
 export type Invitation = { present: boolean; code: string | null };
 
 export function toSearchParams(search: Search) {
@@ -26,7 +26,8 @@ const localOrigin = "https://account-return.invalid";
 const supportedReturnPath = /^(?:\/(?:en\/?)?|(?:\/en)?\/(?:about|contact|support|community)\/?|(?:\/en)?\/(?:projects|work|learning|resources|software|blog)(?:\/[a-zA-Z0-9_-]+){0,2}\/?)$/;
 
 export function accountReturn(params: URLSearchParams): AccountReturn {
-  const candidates = [...params.getAll("return"), ...params.getAll("returnTo")];
+  const navigationReturns = params.getAll("navReturn");
+  const candidates = [...params.getAll("return"), ...params.getAll("returnTo"), ...navigationReturns];
   const admin = adminReturnDestination(params.toString(), true);
   if (candidates.length !== 1) return { page: null, admin };
   const [value] = candidates;
@@ -36,21 +37,30 @@ export function accountReturn(params: URLSearchParams): AccountReturn {
   const path = value.split(/[?#]/u, 1)[0];
   if (!supportedReturnPath.test(path)) return { page: null, admin };
   const url = new URL(value, localOrigin);
+  if (url.origin !== localOrigin) return { page: null, admin };
+  // Legacy hash routes can carry password-reset tokens that must stay out of query strings.
+  if (navigationReturns.length && url.hash.startsWith("#/")) return { page: null, admin };
   const pathname = url.pathname.replace(/^((?:\/en)?)\/work(?=\/|$)/u, "$1/projects");
-  return { page: url.origin === localOrigin ? pathname + url.search + url.hash : null, admin };
+  const page = pathname + url.search + url.hash;
+  return navigationReturns.length ? { page, admin, afterSignIn: true } : { page, admin };
 }
 
-export function signInDestination(role: "reader" | "owner", requested: AccountReturn): string | null {
-  return requested.admin ? (role === "owner" ? requested.admin : null) : requested.page;
+export function signInDestination(role: "reader" | "owner", requested: AccountReturn, freshSignIn = true): string | null {
+  if (requested.admin) return role === "owner" ? requested.admin : null;
+  return freshSignIn || !requested.afterSignIn ? requested.page : null;
 }
 
 export function accountFlowHref(mode: AccountMode, requested: AccountReturn, invite: string | null = null) {
   const params = new URLSearchParams();
   if (mode === "register" || mode === "forgot") params.set("mode", mode);
   if (mode === "register" && invite) params.set("invite", invite);
-  if (requested.page) params.set("return", requested.page);
+  if (requested.page) params.set(requested.afterSignIn ? "navReturn" : "return", requested.page);
   if (requested.admin) params.set("adminReturn", requested.admin.split("/").at(-1) ?? "");
   return (mode === "verify" ? "/verify" : "/account") + (params.size ? "?" + params : "");
+}
+
+export function navigationSignInHref(source: string) {
+  return accountFlowHref("sign-in", accountReturn(new URLSearchParams({ navReturn: source })));
 }
 
 export function resetTokenFromAddress(url: URL): string | null {

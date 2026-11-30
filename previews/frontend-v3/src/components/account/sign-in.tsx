@@ -16,8 +16,8 @@ type Identity = NonNullable<Awaited<ReturnType<typeof readAccount>>>;
 type Session = { status: "checking" | "unavailable" } | { status: "ready"; identity: Identity | null };
 const managementEntry = "/admin-console";
 
-function completeReturn(role: Identity["role"], requested: AccountReturn) {
-  const destination = signInDestination(role, requested);
+function completeReturn(role: Identity["role"], requested: AccountReturn, freshSignIn = true) {
+  const destination = signInDestination(role, requested, freshSignIn);
   if (destination) {
     window.location.replace(destination);
     return true;
@@ -31,7 +31,7 @@ function completeReturn(role: Identity["role"], requested: AccountReturn) {
 }
 
 export function SignIn({ copy, english, requested }: { copy: AccountCopy; english: boolean; requested: AccountReturn }) {
-  const { page, admin } = requested;
+  const { page, admin, afterSignIn } = requested;
   const formRef = useRef<HTMLFormElement>(null);
   const verification = useRef<LoginVerificationControl>(null);
   const activeRequest = useRef<AbortController>(null);
@@ -47,13 +47,13 @@ export function SignIn({ copy, english, requested }: { copy: AccountCopy; englis
   useEffect(() => {
     const request = new AbortController();
     void readAccount(request.signal).then((account) => {
-      if (request.signal.aborted || (account && completeReturn(account.role, { page, admin }))) return;
+      if (request.signal.aborted || (account && completeReturn(account.role, { page, admin, afterSignIn }, false))) return;
       setSession({ status: "ready", identity: account });
     }, () => {
       if (!request.signal.aborted) setSession({ status: "unavailable" });
     });
     return () => request.abort();
-  }, [admin, page, sessionAttempt]);
+  }, [admin, afterSignIn, page, sessionAttempt]);
 
   useEffect(() => {
     if (!canVerify || !formRef.current) return;

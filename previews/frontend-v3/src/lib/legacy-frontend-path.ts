@@ -34,7 +34,7 @@ export function legacyFrontendPath(hash: string, search = "", english = false) {
     for (const value of fragmentQuery.getAll(key)) parameters.append(key, value);
   }
   if (!accountPages.has(page)) {
-    for (const key of ["return", "returnTo", "invite", "adminReturn"]) parameters.delete(key);
+    for (const key of ["return", "returnTo", "navReturn", "invite", "adminReturn"]) parameters.delete(key);
   }
   const prefix = english ? "/en" : "";
   const searchSuffix = () => parameters.size ? `?${parameters}` : "";
