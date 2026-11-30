@@ -344,31 +344,37 @@ test("mobile navigation closes the menu and resets scrolling, including from an 
   }, { mobile: true });
 });
 
-test("desktop cursor keeps hover labels without displaying pointer coordinates", { skip: !preview }, async () => {
-  await withPage("/projects", async ({ read, waitFor }) => {
-    const link = "main [data-cursor-text]";
-    await waitFor(`!!document.querySelector('.fx-cursor') && !!document.querySelector(${JSON.stringify(link)})`);
-    const moveTo = (selector) => read(`(() => {
-      const target = document.querySelector(${JSON.stringify(selector)});
-      for (const type of ['pointerover', 'pointermove']) {
-        target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse', clientX: 180, clientY: 250 }));
-      }
-    })()`);
-    const chip = "document.querySelector('.fx-cursor-chip')";
-    await moveTo("main");
-    await waitFor("!!document.querySelector('.fx-cursor[data-visible][data-mode=idle]')");
-    await delay(100);
-    assert.equal(await read(`${chip}.textContent`), "");
-    assert.equal(await read(`getComputedStyle(${chip}).display`), "none");
+test("native cursor remains available while hovering and navigating public pages", { skip: !preview }, async () => {
+  await withPage("/projects", async (page) => {
+    const { read, send, waitFor } = page;
+    const cursorOverlay = "document.querySelector('.fx-cursor, [data-fx-cursor]')";
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 200, y: 250 });
+    assert.equal(await read('getComputedStyle(document.body).cursor'), "auto");
+    assert.equal(await read('!!' + cursorOverlay), false);
 
-    const label = await read(`document.querySelector(${JSON.stringify(link)}).dataset.cursorText`);
-    assert.ok(label);
-    await moveTo(link);
-    await waitFor(`${chip}.textContent === ${JSON.stringify(label)}`);
-    assert.notEqual(await read(`getComputedStyle(${chip}).display`), "none");
+    const softwareLink = "document.querySelector('header a[href=\"/software\"]')";
+    const point = await read('(() => { const { x, y, width, height } = ' + softwareLink +
+      '.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; })()');
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    assert.equal(await read('getComputedStyle(' + softwareLink + ').cursor'), "pointer");
+    assert.equal(await read('!!' + cursorOverlay), false);
 
-    await moveTo("main");
-    await waitFor(`${chip}.textContent === '' && getComputedStyle(${chip}).display === 'none'`);
+    await clickHeaderLink(page, "/software");
+    await waitFor("!!document.querySelector('main h1')");
+    assert.equal(await read('!!' + cursorOverlay), false);
+    assert.equal(await read('getComputedStyle(document.body).cursor'), "auto");
+  }, { reducedMotion: false });
+});
+
+test("native cursor home stage retains its frame without displaying pointer coordinates", { skip: !preview }, async () => {
+  await withPage("/", async ({ read, send, waitFor }) => {
+    const surface = "document.querySelector('[data-particle-surface]')";
+    await waitFor("!!" + surface + " && document.documentElement.dataset.intro !== 'play'");
+    const point = await read('(() => { const { x, y, width, height } = ' + surface +
+      '.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; })()');
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    assert.equal(await read("document.querySelectorAll('[data-hero-particles] [data-corner]').length"), 4);
+    assert.equal(await read(String.raw`/X\s*[+\-−]\d+\.\d+\s*Y\s*[+\-−]\d+\.\d+/.test(document.querySelector('main').textContent)`), false);
   }, { reducedMotion: false });
 });
 

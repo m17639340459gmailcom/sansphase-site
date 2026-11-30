@@ -87,11 +87,9 @@
   translate: calc(var(--dx) * 8px) calc(var(--dy) * 8px);
 }
 
-/* Rulers along the top and right edges; their markers project the pointer onto them. */
+/* Rulers along the top and right edges. */
 .rulerX,
-.rulerY,
-.markerX,
-.markerY {
+.rulerY {
   display: none;
   position: absolute;
 }
@@ -140,58 +138,6 @@
   to {
     transform: none;
   }
-}
-
-/* Full-size strips translated by the pointer fraction; only their leading edge is drawn. */
-.markerX,
-.markerY {
-  inset: 0;
-  opacity: 0;
-  transition:
-    opacity 0.3s ease,
-    translate 0.16s var(--fx-ease);
-}
-.markerX {
-  translate: calc(var(--hud-x, 0.5) * 100%) 0;
-}
-.markerY {
-  translate: 0 calc(var(--hud-y, 0.5) * 100%);
-}
-.markerX::before,
-.markerX::after,
-.markerY::before,
-.markerY::after {
-  content: "";
-  position: absolute;
-}
-.markerX::before {
-  left: -0.5px;
-  top: 0;
-  width: 1px;
-  height: 1.25rem;
-  background: linear-gradient(var(--accent), transparent);
-}
-.markerX::after {
-  left: -4px;
-  top: 0;
-  border-inline: 4px solid transparent;
-  border-top: 5px solid var(--accent);
-}
-.markerY::before {
-  right: 0;
-  top: -0.5px;
-  width: 1.25rem;
-  height: 1px;
-  background: linear-gradient(to left, var(--accent), transparent);
-}
-.markerY::after {
-  right: 0;
-  top: -4px;
-  border-block: 4px solid transparent;
-  border-right: 5px solid var(--accent);
-}
-.inner[data-tracking]:not([data-outside]) :is(.markerX, .markerY) {
-  opacity: 1;
 }
 
 /* Readouts */
@@ -361,21 +307,6 @@
   animation-play-state: paused;
 }
 
-.coords {
-  display: none;
-  align-items: center;
-  gap: 0.35rem;
-  white-space: nowrap;
-}
-.value {
-  min-width: 5ch;
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-  transition: color 0.3s ease;
-}
-.inner[data-tracking] .value {
-  color: var(--accent);
-}
 .rule {
   flex: 1;
   height: 1px;
@@ -404,13 +335,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   .rulerX,
-  .rulerY,
-  .markerX,
-  .markerY {
+  .rulerY {
     display: block;
-  }
-  .coords {
-    display: flex;
   }
   .hintPointer {
     display: inline;
@@ -443,9 +369,5 @@
   }
   .pulse::after {
     animation: none !important;
-  }
-  .markerX,
-  .markerY {
-    transition: opacity 0.3s ease;
   }
 }

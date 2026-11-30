@@ -11,7 +11,7 @@ const QUIET = "a, button, [role='button'], [data-particle-surface]";
 
 /**
  * Pointer layer for the hero grid (aligned with `grid-bg`'s 64px cells): recently crossed cells
- * light up and fade out behind the cursor. The targeting frame itself is the global cursor.
+ * light up and fade out behind the cursor.
  * Renders nothing for touch input or reduced motion.
  */
 export function HeroGridTrail() {

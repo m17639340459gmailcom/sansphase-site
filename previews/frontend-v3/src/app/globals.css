@@ -800,18 +800,12 @@
   z-index: 100;
   animation: none;
 }
-::view-transition-group(fx-cursor) {
-  z-index: 110;
-  animation: none;
-}
 ::view-transition-old(site-header),
-::view-transition-old(scroll-progress),
-::view-transition-old(fx-cursor) {
+::view-transition-old(scroll-progress) {
   display: none;
 }
 ::view-transition-new(site-header),
-::view-transition-new(scroll-progress),
-::view-transition-new(fx-cursor) {
+::view-transition-new(scroll-progress) {
   animation: none;
 }
 
@@ -1295,118 +1289,6 @@ html[data-theme-reveal]::view-transition-new(root) {
     }
   }
 
-  /* Cursor (fx/cursor.tsx): a targeting frame. Named so it stays on top of route transitions.
-     The system cursor is only hidden while `data-fx-cursor="on"` (set once the frame is live). */
-  html[data-fx-cursor="on"],
-  html[data-fx-cursor="on"] * {
-    cursor: none !important;
-  }
-  .fx-cursor {
-    position: fixed;
-    inset: 0;
-    z-index: 200;
-    pointer-events: none;
-    contain: strict;
-    view-transition-name: fx-cursor;
-    opacity: 0;
-    transition: opacity 0.25s ease;
-  }
-  .fx-cursor[data-visible] {
-    opacity: 1;
-  }
-  .fx-cursor > * {
-    position: fixed;
-    left: 0;
-    top: 0;
-    will-change: transform;
-  }
-  .fx-cursor[data-mode="native"] > * {
-    opacity: 0 !important;
-  }
-  .fx-cursor-box {
-    width: 30px;
-    height: 30px;
-  }
-  .fx-cursor-corner {
-    position: absolute;
-    width: 9px;
-    height: 9px;
-    border: 0 solid var(--accent);
-    filter: drop-shadow(0 0 4px var(--accent-glow));
-  }
-  .fx-cursor-corner[data-c="tl"] {
-    left: 0;
-    top: 0;
-    border-width: 1.5px 0 0 1.5px;
-  }
-  .fx-cursor-corner[data-c="tr"] {
-    right: 0;
-    top: 0;
-    border-width: 1.5px 1.5px 0 0;
-  }
-  .fx-cursor-corner[data-c="bl"] {
-    left: 0;
-    bottom: 0;
-    border-width: 0 0 1.5px 1.5px;
-  }
-  .fx-cursor-corner[data-c="br"] {
-    right: 0;
-    bottom: 0;
-    border-width: 0 1.5px 1.5px 0;
-  }
-  .fx-cursor-cross {
-    width: 13px;
-    height: 13px;
-  }
-  /* Press feedback scales this inner mark: an individual `scale` on the positioned element would
-     also scale its translate and throw the crosshair towards the viewport origin. */
-  .fx-cursor-mark {
-    position: absolute;
-    inset: 0;
-    transition: scale 0.25s var(--fx-ease);
-  }
-  .fx-cursor-mark::before,
-  .fx-cursor-mark::after {
-    content: "";
-    position: absolute;
-    background: var(--fg);
-  }
-  .fx-cursor-mark::before {
-    left: 6px;
-    top: 0;
-    width: 1px;
-    height: 13px;
-  }
-  .fx-cursor-mark::after {
-    left: 0;
-    top: 6px;
-    width: 13px;
-    height: 1px;
-  }
-  .fx-cursor-mark i {
-    position: absolute;
-    left: 5px;
-    top: 5px;
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .fx-cursor[data-pressed] .fx-cursor-mark {
-    scale: 0.7;
-  }
-  .fx-cursor-chip {
-    padding: 6px 10px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--fx-on-accent);
-    font: 500 10px/1 var(--font-mono);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    box-shadow: var(--shadow-glow);
-  }
-
   /* The homepage opens the curtains when its streamed content has hydrated. */
   .fx-preloader {
     display: none;
@@ -1694,7 +1576,6 @@ html[data-theme-reveal]::view-transition-new(root) {
 /* Print: never ship a page frozen in a pre-animation state. */
 @media print {
   .fx-preloader,
-  .fx-cursor,
   .fx-aurora,
   .fx-beam {
     display: none !important;

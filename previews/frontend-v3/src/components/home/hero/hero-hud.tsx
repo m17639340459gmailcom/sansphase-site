@@ -1,20 +1,14 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, type CSSProperties, type Ref, type RefObject } from "react";
-import { rafThrottle } from "@/components/fx/hooks";
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { ScrambleText } from "@/components/fx/scramble-text";
 import { FxTrigger } from "@/components/fx/trigger";
-import type { HeroInteraction, HeroTelemetry } from "@/components/three/hero-interaction";
+import type { HeroTelemetry } from "@/components/three/hero-interaction";
 import { cn } from "@/lib/utils";
 import styles from "./hud.module.css";
 
 /** Class for the element that hosts the HUD (the particle `<figure>`): hover lock-on and pausing key off it. */
 export const heroHudHost = styles.host;
-
-export type HeroHudHandle = {
-  /** Pointer over the particle surface in client px, or null once it leaves. */
-  track: (point: { x: number; y: number } | null) => void;
-};
 
 export type HeroHudLabels = {
   shape: string;
@@ -26,8 +20,6 @@ export type HeroHudLabels = {
 };
 
 type HeroHudProps = {
-  ref?: Ref<HeroHudHandle>;
-  interaction: RefObject<HeroInteraction>;
   /** Written by the particle scene every frame; drives the live count / fps readout. */
   telemetry?: RefObject<HeroTelemetry>;
   /** e.g. "01/03". */
@@ -47,49 +39,14 @@ const CORNERS = ["tl", "tr", "bl", "br"] as const;
 const count = new Intl.NumberFormat("en-US");
 const MODES = { gpgpu: "GPGPU", shader: "SHADER", static: "STATIC" } as const;
 
-const signed = (value: number) => `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(2)}`;
-
 /**
- * Instrument frame around the particle stage: corner brackets that lock on while the surface is
- * hovered, rulers whose markers follow the pointer, the live shape with its morph/hold meter, and
- * the pointer coordinates read from the scene's interaction ref. Decorative and pointer-transparent.
+ * Decorative frame around the particle stage, with rulers and the live shape and engine readouts.
  */
-export function HeroHud({ ref, interaction, telemetry, index, name, cycleKey, morph, duration, statusLabel, labels }: HeroHudProps) {
+export function HeroHud({ telemetry, index, name, cycleKey, morph, duration, statusLabel, labels }: HeroHudProps) {
   const root = useRef<HTMLDivElement>(null);
-  const xText = useRef<HTMLSpanElement>(null);
-  const yText = useRef<HTMLSpanElement>(null);
   const statsText = useRef<HTMLSpanElement>(null);
-  const point = useRef<{ x: number; y: number } | null>(null);
-  const paint = useRef<(() => void) | null>(null);
   // The first decode waits for the scan line to uncover the top edge; later shapes decode at once.
   const lead = cycleKey > 1 ? 0 : 0.45;
-
-  useEffect(() => {
-    const run = rafThrottle(() => {
-      const element = root.current;
-      const input = interaction.current;
-      if (!element) return;
-      if (!point.current || !input.inside) {
-        delete element.dataset.tracking;
-        return;
-      }
-      const rect = element.getBoundingClientRect();
-      const x = (point.current.x - rect.left) / rect.width;
-      const y = (point.current.y - rect.top) / rect.height;
-      element.dataset.tracking = "";
-      element.toggleAttribute("data-outside", x < 0 || x > 1 || y < 0 || y > 1);
-      element.style.setProperty("--hud-x", x.toFixed(4));
-      element.style.setProperty("--hud-y", y.toFixed(4));
-      // Rewrite React's own text nodes instead of replacing them.
-      if (xText.current?.firstChild) xText.current.firstChild.nodeValue = signed(input.x);
-      if (yText.current?.firstChild) yText.current.firstChild.nodeValue = signed(input.y);
-    });
-    paint.current = run;
-    return () => {
-      run.cancel();
-      paint.current = null;
-    };
-  }, [interaction]);
 
   // Live engine readout, polled at ~4Hz only while the HUD is on screen and the tab is visible.
   useEffect(() => {
@@ -122,13 +79,6 @@ export function HeroHud({ ref, interaction, telemetry, index, name, cycleKey, mo
     };
   }, [telemetry]);
 
-  useImperativeHandle(ref, () => ({
-    track(next) {
-      point.current = next;
-      paint.current?.();
-    },
-  }), []);
-
   return (
     <FxTrigger trigger="mount" aria-hidden="true" className={styles.hud}>
       <div ref={root} className={styles.inner}>
@@ -137,8 +87,6 @@ export function HeroHud({ ref, interaction, telemetry, index, name, cycleKey, mo
         ))}
         <span data-reveal="" className={styles.rulerX} />
         <span data-reveal="" className={styles.rulerY} />
-        <span className={styles.markerX} />
-        <span className={styles.markerY} />
 
         <div className={styles.top}>
           <div>
@@ -184,10 +132,6 @@ export function HeroHud({ ref, interaction, telemetry, index, name, cycleKey, mo
         </div>
 
         <div className={styles.bottom}>
-          <p data-reveal="" className={cn(styles.coords, styles.fade)} style={{ "--fade": "1.2s" } as CSSProperties}>
-            X <span ref={xText} className={styles.value}>{signed(0)}</span>
-            <span className="ml-2">Y</span> <span ref={yText} className={styles.value}>{signed(0)}</span>
-          </p>
           <span data-reveal="" className={cn(styles.rule, styles.fade)} style={{ "--fade": "1.25s" } as CSSProperties} />
           <p data-reveal="" className={cn(styles.hint, styles.fade)} style={{ "--fade": "1.3s" } as CSSProperties}>
             <span className={styles.hintDot} />

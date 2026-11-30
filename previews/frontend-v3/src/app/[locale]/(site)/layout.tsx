@@ -2,7 +2,6 @@ import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
 import { CommandPalette } from "@/components/command/command-palette";
-import { Cursor } from "@/components/fx/cursor";
 import { FX_NOSCRIPT_CSS } from "@/components/fx/noscript";
 import { Footer } from "@/components/layout/footer";
 import { FooterVisibility } from "@/components/layout/footer-visibility";
@@ -25,7 +24,6 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
       <ScrollProgress />
       <SmoothScroll />
       <div className="grain-overlay" aria-hidden />
-      <Cursor />
       <Navbar />
       <main className="flex-1">{children}</main>
       <FooterVisibility>

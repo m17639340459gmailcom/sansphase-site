@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { Component, useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { HERO_MORPH_EVENT } from "@/components/home/hero/events";
-import { HeroHud, heroHudHost, type HeroHudHandle } from "@/components/home/hero/hero-hud";
+import { HeroHud, heroHudHost } from "@/components/home/hero/hero-hud";
 import { useIntroDone } from "@/components/fx/intro-store";
 import { cn } from "@/lib/utils";
 import { HOLD, MORPH_DURATION, PLAYBACK_ORDER } from "./hero-cycle";
@@ -49,7 +49,6 @@ export function HeroCanvas({ className }: { className?: string }) {
   const fx = useTranslations("FX.hero");
   const wrapper = useRef<HTMLElement>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const hud = useRef<HeroHudHandle>(null);
   const interaction = useRef<HeroInteraction>({ x: 0, y: 0, inside: false });
   const invalidate = useRef<(() => void) | null>(null);
   const telemetry = useRef<HeroTelemetry>(createHeroTelemetry());
@@ -108,14 +107,12 @@ export function HeroCanvas({ className }: { className?: string }) {
     input.y = y;
     input.inside = event.pointerType !== "touch";
     invalidate.current?.();
-    hud.current?.track({ x: event.clientX, y: event.clientY });
   }
 
   function leavePointer() {
     interaction.current.inside = false;
     interaction.current.dragging = false;
     invalidate.current?.();
-    hud.current?.track(null);
   }
 
   const morph = cycle.morph ? MORPH_DURATION : 0;
@@ -152,7 +149,6 @@ export function HeroCanvas({ className }: { className?: string }) {
           type="button" data-particle-surface
           disabled={!interactive}
           aria-hidden={!interactive}
-          data-cursor="bare"
           className="absolute inset-x-[6%] inset-y-[8%] touch-pan-y cursor-pointer rounded-2xl bg-transparent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:cursor-default"
           aria-label={t("next", { shape: t(phaseNames[phase]) })}
           onPointerEnter={updatePointer}
@@ -182,8 +178,6 @@ export function HeroCanvas({ className }: { className?: string }) {
         />
       </div>
       <HeroHud
-        ref={hud}
-        interaction={interaction}
         telemetry={interactive ? telemetry : undefined}
         index={`${pad(playback.indexOf(phase) + 1)}/${pad(playback.length)}`}
         name={t(phaseNames[phase])}

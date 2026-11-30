@@ -15,7 +15,7 @@ test("the account route inherits language and theme without mounting public site
 
 test("public V3 pages retain their shared chrome and transitions", async () => {
   const siteLayout = await source("app/[locale]/(site)/layout.tsx");
-  for (const component of ["Navbar", "Footer", "CommandPalette", "Cursor", "SmoothScroll", "ScrollProgress"]) {
+  for (const component of ["Navbar", "Footer", "CommandPalette", "SmoothScroll", "ScrollProgress"]) {
     assert.match(siteLayout, new RegExp(`<${component}\\b`));
   }
   assert.match(siteLayout, /<main\b[^>]*>\{children\}<\/main>/);
@@ -29,6 +29,24 @@ test("public V3 pages retain their shared chrome and transitions", async () => {
   assert.match(home, /export default\b/);
   assert.match(template, /<PageTransition>\{children\}<\/PageTransition>/);
   assert.match(catchAll, /notFound\(\)/);
+});
+
+test("V3 uses the native cursor and keeps the particle stage interactive", async () => {
+  const [siteLayout, globalStyles, hud, hudStyles, canvas] = await Promise.all([
+    source("app/[locale]/(site)/layout.tsx"),
+    source("app/globals.css"),
+    source("components/home/hero/hero-hud.tsx"),
+    source("components/home/hero/hud.module.css"),
+    source("components/three/hero-canvas.tsx"),
+  ]);
+
+  assert.doesNotMatch(siteLayout, /components\/fx\/cursor|<Cursor\b/);
+  assert.doesNotMatch(globalStyles, /fx-cursor/);
+  assert.doesNotMatch(hud, /styles\.(?:coords|markerX|markerY)\b/);
+  assert.doesNotMatch(hudStyles, /--hud-[xy]\b/);
+  assert.match(hud, /styles\.rulerX/);
+  assert.match(hud, /styles\.rulerY/);
+  assert.match(canvas, /onPointerMove=\{updatePointer\}/);
 });
 
 test("the V3 sitemap uses the primary navigation and excludes legacy template routes", async () => {
