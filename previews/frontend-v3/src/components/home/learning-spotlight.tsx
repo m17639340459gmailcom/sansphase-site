@@ -15,22 +15,16 @@ import { cn } from "@/lib/utils";
 
 const sections = [
   {
-    icon: BookOpen,
-    title: { zh: "资料", en: "Learning materials" },
-    detail: { zh: "学习资料与可用模板", en: "Guides and editable templates" },
-    href: sansphaseLinks.learning,
+    icon: LibraryBig,
+    title: { zh: "资源中心", en: "Resource center" },
+    detail: { zh: "查阅实用指南与站内藏书", en: "Find practical guides and books" },
+    href: sansphaseLinks.resources,
   },
   {
     icon: PanelsTopLeft,
     title: { zh: "软件推荐", en: "Software" },
     detail: { zh: "软件用途、上手方法与适用场景", en: "What to use, when to use it and how to get started" },
     href: sansphaseLinks.software,
-  },
-  {
-    icon: LibraryBig,
-    title: { zh: "资源中心", en: "Resource center" },
-    detail: { zh: "浏览藏书目录，打开章节试读", en: "Browse the catalogue and open sample chapters" },
-    href: sansphaseLinks.resources,
   },
 ] as const;
 
@@ -41,8 +35,8 @@ export async function LearningSpotlight({ connected = false }: { connected?: boo
   return (
     <section className="container-x section-space border-t border-line">
       <div className="flex flex-col justify-between gap-7 md:flex-row md:items-end">
-        <SectionHeading eyebrow={en ? "RESOURCES" : "学习与阅读"} title={en ? "Learn at" : "从一份资料开始，"} accent={en ? "your own pace." : "按你的节奏读。"} />
-        <ButtonLink href={sansphaseLinks.resources} variant="secondary" arrow>{en ? "Browse the library" : "浏览资源中心"}</ButtonLink>
+        <SectionHeading eyebrow={en ? "RESOURCES" : "学习与阅读"} title={en ? "Read at" : "挑一本书，"} accent={en ? "your own pace." : "按你的节奏读。"} />
+        <ButtonLink href={sansphaseLinks.resources} variant="secondary" arrow>{en ? "Browse resources" : "浏览资源中心"}</ButtonLink>
       </div>
       <FxTrigger
         as="article"
@@ -55,9 +49,9 @@ export async function LearningSpotlight({ connected = false }: { connected?: boo
             <BookOpen className="h-3.5 w-3.5" aria-hidden />
             <span>SANSPHASE</span>
           </p>
-          <SplitText as="h3" text={en ? "Guides, tools and books" : "资料、工具与藏书"} delay={0.1} className="mt-4 text-2xl font-semibold tracking-tight" />
+          <SplitText as="h3" text={en ? "Books, guides and tools" : "书籍、指南与工具"} delay={0.1} className="mt-4 text-2xl font-semibold tracking-tight" />
           <p className="mt-3 max-w-xl text-sm leading-8 text-muted">
-            {en ? "Find a template for your next project, compare tools for the task, or return to a book you want to finish." : "找一份能用在手头项目里的模板，看看哪款软件适合当前任务，或者挑一本书继续读。"}
+            {en ? "Explore the books and guides in the resource center, or find software for the task at hand." : "在资源中心读书、查阅实用指南，也可以找一款适合手头任务的软件。"}
           </p>
         </div>
         <div className="border-t border-line p-6 sm:p-8 lg:border-t-0 lg:border-l">

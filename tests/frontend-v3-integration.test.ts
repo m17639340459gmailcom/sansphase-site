@@ -7,7 +7,95 @@ import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
 const builtV3 = process.env.SANSPHASE_TEST_V3_BUILD;
 const browser = process.env.SANSPHASE_UI_TEST_BROWSER;
 
-test('V3 material and software cards render authorized catalog covers with concise summaries', { skip: !builtV3, timeout: 240000 }, async () => {
+test('V3 keeps the original book shelf and preserves learning article links and access', { skip: !builtV3, timeout: 240000 }, async () => {
+  const site = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: builtV3 });
+  try {
+    const { resource: slug, resourceFollowup, publicBook } = site.fixtures.slugs;
+    const path = '/resources/articles/' + slug;
+    const nextArticlePath = '/resources/articles/' + resourceFollowup;
+    const guestShelf = await fetch(site.origin + '/resources');
+    assert.equal(guestShelf.status, 200, site.diagnostics());
+    const guestShelfHTML = await guestShelf.text();
+    const bookGate = await fetch(site.origin + '/resources/' + publicBook);
+    assert.equal(bookGate.status, 200, site.diagnostics());
+    const defaultShareImage = DomUtils.findOne(node => node.name === 'meta' && node.attribs.property === 'og:image', parseDocument(await bookGate.text()).children);
+    assert.equal(defaultShareImage?.attribs.content, site.origin + '/share/cover.jpg');
+    for (const [old, next] of [
+      ['/learning', '/resources'],
+      ['/learning/' + slug + '?ref=bookmark', path + '?ref=bookmark'],
+      ['/learning/' + resourceFollowup + '?ref=bookmark', nextArticlePath + '?ref=bookmark'],
+      ['/en/learning/' + resourceFollowup, '/en' + nextArticlePath],
+      ['/zh/learning/' + resourceFollowup, nextArticlePath],
+    ]) {
+      const redirect = await fetch(site.origin + old, { redirect: 'manual' });
+      assert.equal(redirect.status, 308);
+      const location = redirect.headers.get('location');
+      assert.ok(location);
+      assert.equal(new URL(location, site.origin).href, site.origin + next);
+    }
+    const signed = await fetch(site.origin + '/api/reader/login', {
+      method: 'POST',
+      headers: { Origin: site.origin, 'Content-Type': 'application/json', 'X-Reader-Request': '1' },
+      body: JSON.stringify({ email: 'reader@example.test', password: 'DemoLogin2026!' }),
+    });
+    assert.equal(signed.status, 200);
+    const cookie = signed.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const headers = { Cookie: cookie };
+    const shelfPage = await fetch(site.origin + '/resources', { headers });
+    assert.equal(shelfPage.status, 200, site.diagnostics());
+    const shelf = parseDocument(await shelfPage.text()).children;
+    assert.match(DomUtils.innerText(shelf), /浏览已发布的书籍，按目录逐章阅读。/);
+    const bookshelves = DomUtils.findAll(node => node.attribs.id === 'resource-shelf', shelf);
+    assert.equal(bookshelves.length, 1);
+    assert.equal(DomUtils.findAll(node => node.name === 'input' && node.attribs.type === 'search', shelf).length, 1);
+    assert.equal(DomUtils.findAll(node => node.attribs.role === 'group', bookshelves[0].children).length, 1);
+    assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/resources/' + publicBook, bookshelves[0].children));
+    assert.equal(DomUtils.findOne(node => node.attribs.id === 'resource-articles', shelf), null);
+    assert.equal(DomUtils.findOne(node => node.name === 'a' && /^\/resources\/articles\//.test(node.attribs.href ?? ''), shelf), null);
+    const followupDetail = await fetch(`${site.origin}/api/content?view=detail&kind=resources&id=${resourceFollowup}`, { headers });
+    assert.equal(followupDetail.status, 200);
+    const { item: followup } = await followupDetail.json();
+    assert.ok(!guestShelfHTML.includes(followup.title), 'guest sees no protected list metadata');
+    assert.ok(!DomUtils.innerText(shelf).includes(followup.title), 'does not add article cards to the book shelf');
+    const followupGuest = await fetch(site.origin + nextArticlePath);
+    assert.equal(followupGuest.status, 200, site.diagnostics());
+    const followupGuestHTML = await followupGuest.text();
+    assert.ok(followupGuestHTML.includes(`returnTo=${encodeURIComponent(nextArticlePath)}`));
+    assert.ok(!followupGuestHTML.includes(followup.title));
+    const followupPage = await fetch(site.origin + nextArticlePath, { headers });
+    assert.equal(followupPage.status, 200, site.diagnostics());
+    assert.ok((await followupPage.text()).includes(followup.title));
+    assert.equal((await fetch(site.origin + nextArticlePath + '-draft', { headers })).status, 404);
+    assert.equal((await fetch(site.origin + '/resources/articles/retired-item', { headers })).status, 404);
+    const detail = await fetch(`${site.origin}/api/content?view=detail&kind=resources&id=${slug}`, { headers });
+    assert.equal(detail.status, 200);
+    const { item } = await detail.json();
+    const guest = await fetch(site.origin + path);
+    const guestHTML = await guest.text();
+    assert.equal(guest.status, 200);
+    assert.ok(guestHTML.includes(`returnTo=${encodeURIComponent(path)}`));
+    assert.ok(!guestHTML.includes(item.title));
+    assert.ok(!guestHTML.includes(item.coverSrc));
+    const authorized = await fetch(site.origin + path, { headers });
+    assert.equal(authorized.status, 200, site.diagnostics());
+    const article = parseDocument(await authorized.text()).children;
+    const heading = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-article-heading'), article);
+    assert.ok(heading);
+    const cover = DomUtils.findOne(node => node.name === 'img' && node.attribs.src === item.coverSrc, heading.children);
+    assert.ok(cover, 'keeps the original authorized cover');
+    assert.ok(DomUtils.findOne(node => node.name === 'time', heading.children));
+    assert.match(DomUtils.textContent(heading), /無相.*阅读约\s*\d+\s*分钟/s);
+    const body = DomUtils.findOne(node => node.name === 'div' && /\bprose-tdx\b/.test(node.attribs.class ?? ''), article);
+    assert.ok(body);
+    assert.match(DomUtils.textContent(article), /本地联调/);
+    assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/resources', article));
+  } finally {
+    await site.close();
+  }
+});
+
+test('V3 software cards render authorized catalog covers with concise summaries', { skip: !builtV3, timeout: 240000 }, async () => {
   const site = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: builtV3 });
   try {
     const signed = await fetch(`${site.origin}/api/reader/login`, {
@@ -20,7 +108,6 @@ test('V3 material and software cards render authorized catalog covers with conci
     assert.ok(cookie);
     const headers = { Cookie: cookie };
     for (const [path, kind, slug] of [
-      ['/learning', 'resources', site.fixtures.slugs.resource],
       ['/software', 'software', site.fixtures.slugs.software],
     ]) {
       const content = await fetch(`${site.origin}/api/content?view=list&kind=${kind}`, { headers });
@@ -50,7 +137,7 @@ test('V3 material and software cards render authorized catalog covers with conci
   }
 });
 
-test('V3 reads a real local publication and the existing share card returns to that article', { skip: !builtV3, timeout: 240000 }, async () => {
+test('V3 reads a real local publication and the existing share card returns to that article', { skip: !builtV3, timeout: 240000 }, async t => {
   const site = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: builtV3 });
   try {
     const slug = site.fixtures.slugs.article;
@@ -65,9 +152,42 @@ test('V3 reads a real local publication and the existing share card returns to t
     assert.ok(document.includes(item.title), 'renders original title');
     assert.ok(document.includes('data-reading-root'), 'uses the V3 reader');
     assert.ok(document.includes(item.attachments[0].name), 'renders the existing attachment');
-    const visible = DomUtils.innerText(parseDocument(document).children);
+    const elements = parseDocument(document).children;
+    const visible = DomUtils.innerText(elements);
     assert.ok(visible.includes('無相'));
     assert.ok(!visible.includes('演示作者'));
+    const heading = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-article-heading'), elements);
+    assert.ok(heading);
+    assert.ok(DomUtils.findOne(node => node.name === 'img' && node.attribs.src === item.coverSrc, heading.children));
+    assert.match(DomUtils.textContent(heading), /無相.*阅读约\s*\d+\s*分钟/s);
+    await t.test('published body images use the existing original through the zoom viewer', { skip: !browser }, async () => {
+      assert.ok(browser);
+      const viewer = await evaluateInWebGLBrowser(browser, `(async () => {
+        const pause = () => new Promise(resolve => requestAnimationFrame(resolve));
+        const image = document.querySelector('[data-reading-root] img');
+        if (!image) return { state: 'missing image' };
+        image.scrollIntoView();
+        await image.decode();
+        for (let i = 0; i < 120 && image.getAttribute('aria-haspopup') !== 'dialog'; i++) await pause();
+        image.focus();
+        image.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        const dialog = document.querySelector('dialog[open]');
+        if (!dialog) return { state: 'did not open' };
+        const enlarged = dialog.querySelector('img');
+        await enlarged.decode();
+        await pause();
+        const before = enlarged.getBoundingClientRect().width;
+        dialog.querySelector('[data-image-action="more"]').click();
+        const after = enlarged.getBoundingClientRect().width;
+        dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        return { state: 'open', grew: after > before, closed: !dialog.open, focused: document.activeElement === image,
+          source: new URL(enlarged.src).pathname + new URL(enlarged.src).search,
+          sizedSource: image.getAttribute('src') };
+      })()`, site.origin + '/blog/' + slug);
+      assert.equal(viewer.state, 'open');
+      assert.ok(viewer.grew && viewer.closed && viewer.focused);
+      assert.equal(viewer.source, viewer.sizedSource.replace('w=1280&', ''));
+    });
     const share = await fetch(site.origin + '/share/blog/' + slug);
     assert.equal(share.status, 200);
     assert.ok((await share.text()).includes(site.origin + '/blog/' + slug));
@@ -122,7 +242,7 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
     const { article, work, resource, software, publicBook, vipBook } = site.fixtures.slugs;
     const catalogs = [
       ['works', work, '/projects'],
-      ['resources', resource, '/learning'],
+      ['resources', resource, '/resources/articles'],
       ['resource-center', publicBook, '/resources'],
       ['software', software, '/software'],
     ] as const;
@@ -160,7 +280,7 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
         assert.ok(!document.includes(DomUtils.textContent(subsection)), `${kind} body is absent from the homepage payload`);
       }
     }
-    assert.ok(document.includes('按北京时间统计作品、资料、资源中心和软件推荐的首次发布。'));
+    assert.ok(document.includes('按北京时间统计作品、资源文章、书籍和软件推荐的首次发布。'));
     const responseActivity = await fetch(`${site.origin}/api/content?view=bootstrap&public=1&activity=resources&featured=1`);
     assert.equal(responseActivity.status, 200);
     const { featured, resourceActivity: { days } } = await responseActivity.json() as {
@@ -173,7 +293,7 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
       assert.ok(!publicProjection.includes(privateValue), `protected data missing from public activity: ${privateValue}`);
     }
     for (const key of ['works', 'materials', 'resourceCenter', 'software'] as const) {
-      assert.equal(days.reduce((total, day) => total + day[key], 0), 1, `${key} must count its published, non-VIP fixture`);
+      assert.equal(days.reduce((total, day) => total + day[key], 0), key === 'materials' ? 2 : 1, `${key} counts every published, non-VIP fixture`);
     }
     assert.match(document, /<meta name="robots" content="noindex, nofollow"/);
     assert.ok(document.includes(`<meta property="og:image" content="${site.origin}/share/cover.jpg"`));
@@ -207,10 +327,12 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
       }
       const topics = rendered.match(/<section\b[^>]*\bid="reading-topics"[^>]*>[\s\S]*?<\/section>/)?.[0];
       assert.match(topics ?? '', /href="\/about\?category=[^"#]+#blog"/);
-      const grid = DomUtils.findOne(node => node.attribs['aria-label'] === '近一年，共发布 4 项', elements);
+      const dailyTotals = days.map(day => [day.date, day.works + day.materials + day.resourceCenter + day.software] as const);
+      const total = dailyTotals.reduce((sum, [, count]) => sum + count, 0);
+      const grid = DomUtils.findOne(node => node.attribs['aria-label'] === `近一年，共发布 ${total} 项`, elements);
       assert.ok(grid, 'the calendar displays the combined total');
       const positiveCells = DomUtils.findAll(node => node.name === 'button' && Number(node.attribs['data-count']) > 0, grid.children);
-      assert.deepEqual(positiveCells.map(cell => [cell.attribs['data-date'], Number(cell.attribs['data-count'])]), days.map(day => [day.date, day.works + day.materials + day.resourceCenter + day.software]));
+      assert.deepEqual(positiveCells.map(cell => [cell.attribs['data-date'], Number(cell.attribs['data-count'])]), dailyTotals);
     });
   } finally {
     await site.close();

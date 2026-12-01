@@ -1,15 +1,15 @@
 import { articles, localize } from "@/data/sansphase";
 import { demoBooks } from "@/data/sansphase-library";
-import { sansphaseMaterials } from "@/data/sansphase-materials";
 import { softwareSamples } from "@/data/sansphase-software";
 import { sansphaseWorks } from "@/data/sansphase-works";
+import { githubGuidePublicationDate } from "@/lib/resource-center-guide";
 import type { ResourcePublicationDay, SitePublishing } from "@/lib/site-publishing-model";
 
 function getDemoActivity(today: string): ResourcePublicationDay[] {
   const dates = new Map<string, ResourcePublicationDay>();
   const catalogues = {
     resourceCenter: demoBooks.filter(({ vipOnly }) => !vipOnly),
-    materials: sansphaseMaterials,
+    materials: [{ date: githubGuidePublicationDate }],
     works: sansphaseWorks,
     software: softwareSamples,
   };

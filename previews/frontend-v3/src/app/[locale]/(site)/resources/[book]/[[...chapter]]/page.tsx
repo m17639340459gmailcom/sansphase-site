@@ -10,11 +10,13 @@ import { PageHeader } from "@/components/ui/page-header";
 import { localize } from "@/data/sansphase";
 import { bookCategories, demoBooks, demoChapterDownload, resolveDemoBook, type BookChapter, type DemoBook } from "@/data/sansphase-library";
 import { routing } from "@/i18n/routing";
+import { bookChapterReadingTime } from "@/lib/book-reading-time";
 import { renderMdx } from "@/lib/mdx";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
 import { siteBackendOrigin } from "@/lib/site-backend";
 import { siteBookPosition, siteBookPositionQuery } from "@/lib/site-book-position";
 import { readSiteBook, readSiteBookChapter } from "@/lib/site-books";
+import { readingTime } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
 
 type Params = { locale: string; book: string; chapter?: string[] };
@@ -60,18 +62,24 @@ export default async function ResourceBookPage({ params, searchParams }: Props) 
   const { locale } = values;
   const { book, chapter, chapterIndex } = findBook(values);
   const download = chapter && demoChapterDownload(book.slug, chapter.id, locale);
-  const markdown = download && await readFile(join(process.cwd(), "public", download.slice(1)), "utf8");
-  const body = markdown && await renderMdx(markdown.replace(/^# [^\r\n]+\r?\n(?:\r?\n)?/u, ""));
+  const markdown = download && (await readFile(join(process.cwd(), "public", download.slice(1)), "utf8"))
+    .replace(/^# [^\r\n]+\r?\n(?:\r?\n)?/u, "");
+  const body = markdown && await renderMdx(markdown);
 
-  return <ResourceBookReader chapterIndex={chapterIndex} body={body} download={download} book={{
+  return <ResourceBookReader chapterIndex={chapterIndex} body={body} download={download} chapterHeading={chapter ? {
+    cover: { ...book.cover, alt: localize(book.title, locale) },
+    bookPublicationDate: book.date,
+    readingMinutes: markdown?.trim() ? readingTime(markdown, locale) : null,
+  } : undefined} book={{
     href: book.href,
     title: localize(book.title, locale),
     summary: localize(book.summary, locale),
     overview: localize(book.overview, locale),
     category: localize(bookCategories[book.category], locale),
     vipOnly: book.vipOnly,
-    chapters: book.chapters.map((item) => ({
+    chapters: book.chapters.map((item, index) => ({
       id: item.id,
+      number: index + 1,
       href: chapterHref(book, item),
       title: localize(item.title, locale),
       summary: localize(item.summary, locale),
@@ -112,10 +120,18 @@ async function PublishedBookPage({ origin, values, search }: {
   if (chapter && chapter.status !== "ready") {
     return <PublishedBookAccess locale={locale} state={chapter.status} returnTo={chapter.status === "changed" ? chapterPath : readingPath} title={book.title} />;
   }
+  const bookCover = book.cover ? {
+    src: book.cover, width: book.coverSize?.width ?? 960, height: book.coverSize?.height ?? 540, unoptimized: true,
+  } : undefined;
   return <ResourceBookReader
     published
     reading={{ key: book.readingKey, revision: book.revision, part: chapter?.part, target: target ?? undefined, relocated: chapter?.relocated }}
     chapterIndex={chapterIndex}
+    chapterHeading={chapter ? {
+      cover: bookCover && { ...bookCover, alt: book.title },
+      bookPublicationDate: book.date,
+      readingMinutes: bookChapterReadingTime(chapter.fragments, locale),
+    } : undefined}
     body={chapter?.fragments.map((html, index) => (
       <div key={index} className="contents" data-book-part={index} dangerouslySetInnerHTML={{ __html: html }} />
     ))}
@@ -124,7 +140,7 @@ async function PublishedBookPage({ origin, values, search }: {
       href: `${chapterPath}?${siteBookPositionQuery(heading)}`,
     }))}
     bookDownload={book.download ?? undefined}
-    cover={book.cover ? <Image src={book.cover} alt={book.title} width={book.coverSize?.width ?? 960} height={book.coverSize?.height ?? 540} unoptimized className="mt-5 h-auto max-w-full rounded-xl" /> : undefined}
+    cover={bookCover ? <Image {...bookCover} alt={book.title} className="mt-5 h-auto max-w-full rounded-xl" /> : undefined}
     book={{
       href: book.href,
       title: book.title,

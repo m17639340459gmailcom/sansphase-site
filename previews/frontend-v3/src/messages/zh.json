@@ -2,7 +2,7 @@
   "Metadata": {
     "title": "無相 SANSPHASE · 创作与记录",
     "titleTemplate": "%s · 無相",
-    "description": "记录 AI 影像、个人知识库和创作实践。浏览作品、博客、资料和资源中心。",
+    "description": "浏览無相的作品、博客和软件推荐，在资源中心阅读书籍与实用指南。",
     "projects": "作品",
     "projectsDescription": "無相的作品和实践，涵盖个人网站、AI 影像工作流与个人知识库。",
     "skills": "技术与工具",
@@ -34,7 +34,6 @@
     "switchLocale": "切换语言",
     "available": "寻求工作机会",
     "work": "作品",
-    "learning": "资料",
     "resources": "资源中心",
     "software": "软件推荐",
     "community": "社区"
@@ -73,7 +72,7 @@
     "eyebrow": "無相 / SANSPHASE",
     "headline1": "学习资源与",
     "headline2": "创作社区",
-    "intro": "找学习资料、实用软件和作者作品，也能在社区交流与兑换。",
+    "intro": "读书、找实用软件和浏览作者作品，也能在社区交流与兑换。",
     "ctaPrimary": "探索我的实践",
     "ctaSecondary": "阅读博客",
     "ctaResume": "下载简历",
@@ -102,8 +101,8 @@
       "cta": "查看作品",
       "categories": {
         "works": "作品",
-        "resources": "资料",
-        "resource-center": "资源中心",
+        "resources": "资源中心",
+        "resource-center": "书籍",
         "software": "软件推荐"
       },
       "viewEntry": "查看详情",
@@ -171,8 +170,8 @@
       "titleAccent": "发布日历。",
       "body": "阅读最新文章，按日期回看本站发布的内容。",
       "notes": "公开文章",
-      "resourceCenter": "资源中心",
-      "materials": "资料",
+      "resourceCenter": "书籍",
+      "materials": "资源文章",
       "lastNote": "最新文章 · {date}",
       "viewSite": "打开博客目录",
       "preview": "V3 本地演示",
@@ -191,7 +190,7 @@
         "keyboardHint": "方向键切换日期：左右移动一周，上下移动一天；Home 跳到第一天，End 跳到最后一天。",
         "scrollHint": "左右滑动查看全年。",
         "source": "本地演示数据 · {scope}",
-        "scope": "按北京时间统计作品、资料、资源中心和软件推荐的首次发布。",
+        "scope": "按北京时间统计作品、资源文章、书籍和软件推荐的首次发布。",
         "view": "打开资源中心",
         "less": "少",
         "more": "多",
@@ -271,7 +270,7 @@
       "highlights": "实践要点",
       "more": "更多作品",
       "nextProject": "下一件作品",
-      "relatedMaterials": "查看相关资料"
+      "relatedMaterials": "浏览资源中心"
     }
   },
   "Skills": {
@@ -372,6 +371,12 @@
     "accent": "逐章阅读。",
     "intro": "浏览创作手册、影像笔记和知识库指南。本地演示书籍可按目录阅读并下载单章。",
     "publishedIntro": "浏览已发布的书籍，按目录逐章阅读。",
+    "articlesTitle": "资源文章",
+    "articlesIntro": "阅读站内发布的资源文章。",
+    "booksUnavailable": "书籍列表暂时无法加载，请稍后刷新。",
+    "guideTitle": "GitHub 小白入门指南：软件下载、Skill 安装、创建仓库与主页美化",
+    "guideSummary": "从英文按钮认读开始，用配图讲解软件下载、Skill 安装、创建仓库和个人主页美化。",
+    "guidePreview": "这里预览文章入口和简介。完整正文与配图随主站现有账号权限加载。",
     "sample": "演示书架",
     "draftPreview": "作者草稿预览",
     "booksCount": "{count} 本书",
@@ -397,6 +402,9 @@
     "chapters": "书籍目录",
     "subsections": "本章小节",
     "overview": "书籍介绍",
+    "numberedChapter": "第 {number} 章",
+    "chapterDirectoryEntry": "目录第 {number} 项",
+    "bookPublicationDate": "本书发布于 {date}",
     "chapterNavigation": "章节切换",
     "downloadChapter": "下载本章 Markdown",
     "start": "开始阅读",
@@ -408,6 +416,9 @@
       "empty": "书架暂时没有藏书。",
       "searchLabel": "搜索书籍",
       "searchPlaceholder": "搜索书名、摘要、分类或标签",
+      "mainCategory": "主分类",
+      "subcategory": "子分类",
+      "uncategorized": "未分类",
       "sortLabel": "排序方式",
       "sortNewest": "最新发布",
       "sortOldest": "最早发布",
@@ -425,25 +436,6 @@
       "perPage": "{count} 本/页",
       "openBook": "阅读本书"
     }
-  },
-  "Learning": {
-    "navTitle": "资料",
-    "title": "学习记录与",
-    "accent": "实践模板。",
-    "intro": "三份带虚构样例的 Markdown 模板，适合记录一次学习、准备作品交付或整理资料来源。可以先预览再下载。",
-    "filterLabel": "按用途筛选资料",
-    "filter": {
-      "all": "全部",
-      "learning-journal": "学习记录",
-      "project-checklist": "作品整理",
-      "source-index": "资料管理"
-    },
-    "count": "{count} 份模板",
-    "download": "下载模板",
-    "downloadNamed": "下载 {title}",
-    "preview": "查看介绍",
-    "previewNamed": "查看介绍：{title}",
-    "back": "返回资料目录"
   },
   "Blog": {
     "eyebrow": "博客",

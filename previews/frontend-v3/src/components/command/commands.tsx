@@ -2,7 +2,6 @@ import {
   ArrowUpToLine,
   FileText,
   FolderKanban,
-  GraduationCap,
   House,
   Keyboard,
   Languages,
@@ -65,7 +64,6 @@ const PAGE_ICONS: Record<CommandPageKey, LucideIcon> = {
   work: FolderKanban,
   resources: LibraryBig,
   blog: PenLine,
-  learning: GraduationCap,
   software: Monitor,
   community: MessagesSquare,
   about: UserRound,
@@ -74,6 +72,7 @@ const PAGE_ICONS: Record<CommandPageKey, LucideIcon> = {
 
 // Search aliases in both languages, so either locale finds every command.
 const ALIASES = {
+  resources: ["资料", "学习资料", "书籍", "learning", "materials", "books"],
   theme: ["theme", "dark", "light", "mode", "appearance", "主题", "暗色", "亮色", "深色", "浅色"],
   locale: ["language", "locale", "english", "chinese", "中文", "英文", "语言"],
   top: ["top", "scroll", "up", "顶部"],
@@ -107,7 +106,7 @@ export function useCommands(data: CommandData, apple: boolean) {
         group: "pages",
         label: page.label,
         hint: page.href,
-        keywords: [page.key, page.href, page.alias],
+        keywords: [page.key, page.href, page.alias, ...(page.key === "resources" ? ALIASES.resources : [])],
         icon: PAGE_ICONS[page.key],
         keys: ["G", GO_KEY_OF[page.key]],
         href: page.href,

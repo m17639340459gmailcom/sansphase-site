@@ -112,6 +112,12 @@ test("author hub groups actions; background editing preserves profile; back navi
       assert.equal(d.querySelector('#author-dialog-title').textContent,heading,'blank clicks preserve the current author screen');
       if(['articles','works','resources','software','resource-center','announcements'].includes(section)){
         click('[data-new]');await settle();
+        if(section==='resource-center'){
+          assert.match(d.querySelector('[name="category"]').closest('label').textContent,/主分类标签/);
+          assert.match(d.querySelector('[name="subcategory"]').closest('label').textContent,/子分类标签/);
+          assert(d.querySelector('[name="category"]').required);
+          assert.equal(d.querySelector('[name="subcategory"]').required,false);
+        }else assert.equal(d.querySelector('[name="subcategory"]'),null);
         click('.author-dialog-backdrop');
         escape();await settle();
         assert.equal(d.querySelector('#author-dialog-title').textContent,heading,'Escape from an editor returns to its own list');

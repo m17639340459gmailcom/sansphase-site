@@ -32,7 +32,7 @@ export const sansphaseWorks: (Project & { date: string })[] = [
     year: "2026",
     category: "fullstack",
     stack: ["Next.js", "TypeScript", "Markdown"],
-    links: { demo: sansphaseLinks.learning },
+    links: { demo: sansphaseLinks.resources },
     cover: { src: "/images/demo-editorial/star-window.webp", width: 960, height: 540, alt: { zh: "星窗创作档案的虚构界面示意", en: "Fictional interface for the Star Window creative archive" } },
     featured: true,
     hue: 231,

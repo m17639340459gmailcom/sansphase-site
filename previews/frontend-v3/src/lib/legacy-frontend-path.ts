@@ -1,8 +1,9 @@
 import { communityEntryPost } from "@/lib/community-entry";
+import { catalogEntryHref } from "./catalog-navigation";
 
 const pages = {
   home: "/", notes: "/about", note: "/blog",
-  works: "/projects", work: "/projects", resources: "/learning",
+  works: "/projects", work: "/projects", resources: "/resources",
   software: "/software", "resource-center": "/resources", community: "/community",
   contact: "/contact", support: "/support", account: "/account", verify: "/verify", reset: "/reset",
 } as const;
@@ -56,6 +57,9 @@ export function legacyFrontendPath(hash: string, search = "", english = false) {
   const base = pages[page as keyof typeof pages];
   const detail = segments.length && page !== "community" ? pathSegment(segments[0]) : "";
   if (detail === null) return null;
+  if (page === "resources" && detail) {
+    return prefix + catalogEntryHref("resources", detail) + searchSuffix();
+  }
   const path = base === "/" && english ? "/en" : prefix + base;
   if (page === "reset" && detail) return path + searchSuffix() + "#" + detail;
   return path + (detail ? "/" + detail : "") + searchSuffix() + (page === "notes" ? "#blog" : "");

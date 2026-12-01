@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Payload } from 'payload';
 import type { createReaderUidStore } from '../../server/reader-uids.ts';
 import { makeReadingDemo } from './reading-demo.mjs';
+import { writeBookLabels } from '../../server/book-taxonomy.ts';
 
 export interface FrontendIntegrationFixtures {
   ownerId: string;
@@ -12,7 +13,7 @@ export interface FrontendIntegrationFixtures {
   memberFileId: string;
   vipFileId: string;
   vipIllustrationId: string;
-  slugs: { article: string; work: string; resource: string; software: string; publicBook: string; vipBook: string };
+  slugs: { article: string; work: string; resource: string; resourceFollowup: string; software: string; publicBook: string; vipBook: string };
 }
 
 /** Existing layout examples, synthetic accounts and test files; no persistent site data. */
@@ -52,23 +53,30 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
   // The existing JS fixture attaches `notes` after construction; make that
   // actual output shape explicit at this TypeScript-only testing boundary.
   const demo = makeReadingDemo() as unknown as Record<'notes' | 'works' | 'resources' | 'software', Array<{ title: string; category: string; tags: string[]; bodyHTML: string }>>;
-  const kinds = ['notes', 'works', 'resources', 'software'] as const;
-  const slugs = { article: 'local-journal', work: 'local-creative-work', resource: 'local-learning-resource', software: 'local-software-guide', publicBook: 'local-public-book', vipBook: 'local-vip-book' };
-  for (const [index, kind] of kinds.entries()) {
-    const source = demo[kind][0];
-    const slug = [slugs.article, slugs.work, slugs.resource, slugs.software][index];
+  const slugs = { article: 'local-journal', work: 'local-creative-work', resource: 'github-beginners-complete-guide', resourceFollowup: 'local-resource-followup', software: 'local-software-guide', publicBook: 'local-public-book', vipBook: 'local-vip-book' };
+  const catalogFixtures = [
+    ['notes', slugs.article, 0],
+    ['works', slugs.work, 0],
+    ['resources', slugs.resource, 0],
+    ['resources', slugs.resourceFollowup, 1],
+    ['software', slugs.software, 0],
+  ] as const;
+  for (const [kind, slug, sourceIndex] of catalogFixtures) {
+    const source = demo[kind][sourceIndex];
+    const date = new Date(Date.now() - sourceIndex * 86_400_000).toISOString();
     const collection = kind === 'notes' ? 'articles' : 'library_entries';
     for (const published of [true, false]) {
       await payload.create({ collection, data: {
         title: `${published ? '本地联调' : '未发布测试草稿'} · ${source.title}`, slug: published ? slug : `${slug}-draft`, status: published ? 'published' : 'draft',
         summary: '使用原站真实内容服务的本地测试条目，不会影响正式内容。', category: source.category || '本地联调', tags: ['本地联调', ...(source.tags || [])],
         body: String(source.bodyHTML || '<h2>本地联调</h2><p>仅供测试。</p>').replace(/\.\/assets\/materials\/[^"\s<>]+/g, `/api/media/${cover.id}`),
-        cover: cover.id, date_created: new Date().toISOString(), published_at: published ? new Date().toISOString() : null,
+        cover: cover.id, date_created: date, published_at: published ? date : null,
         ...(kind === 'notes' ? { attachments: published ? [{ id: randomUUID(), directus_files_id: articleFile.id }] : [] } : { kind, file: memberFile.id, ...(kind === 'works' || kind === 'resources' ? { showcase_cover: cover.id } : {}) }),
       } });
     }
   }
   for (const [slug, vip, published] of [[slugs.publicBook, false, true], [slugs.vipBook, true, true], ['local-book-draft', true, false]] as const) {
+    const [category, subcategory] = !published ? ['哲学', '西方哲学'] : vip ? ['古籍', '经史'] : ['AI', 'AI 智能体'];
     const body = ['one', 'two', 'three'].map((name, index) => {
       const illustration = vip && published && name === 'two' ? `<img src="/api/media/${vipIllustration.id}" data-book-block="local-illustration-two" alt="本地联调 VIP 插图" width="180" height="180">` : '';
       const continuation = !vip && name === 'three' ? Array.from({ length: 13 }, (_, index) => `<p data-book-block="local-continuation-${index}">LOCAL CHAPTER CONTINUATION ${index + 1}</p>`).join('') : '';
@@ -77,7 +85,7 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
     }).join('');
     await payload.create({ collection: 'library_entries', data: {
       title: vip ? '本地联调 · VIP 阅读测试' : '本地联调 · 普通阅读测试', slug, status: published ? 'published' : 'draft',
-      summary: '含三个真实章节，使用原站阅读服务。', category: '本地联调', tags: ['本地测试'], kind: 'resource-center', vip_only: vip,
+      summary: '含三个真实章节，使用原站阅读服务。', category, tags: writeBookLabels(['本地测试'], subcategory), kind: 'resource-center', vip_only: vip,
       body, cover: cover.id, file: vip ? vipFile.id : memberFile.id, date_created: new Date().toISOString(), published_at: published ? new Date().toISOString() : null,
     } });
   }

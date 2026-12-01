@@ -1,12 +1,16 @@
 export const catalogPaths = {
   works: "/projects",
-  resources: "/learning",
+  resources: "/resources",
   software: "/software",
 } as const;
 
 export type CatalogKind = keyof typeof catalogPaths;
 export type CatalogQuery = { page: number; category: string; q: string };
 type Search = Record<string, string | string[] | undefined>;
+
+export function catalogEntryHref(kind: CatalogKind, slug: string) {
+  return catalogPaths[kind] + (kind === "resources" ? "/articles/" : "/") + slug;
+}
 
 function value(param: Search[string]) {
   return typeof param === "string" ? param.trim() : "";

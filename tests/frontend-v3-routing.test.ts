@@ -37,6 +37,18 @@ test('V3 owns the article UI while public content and share remain on the existi
     assert.equal((await fetch(origin + alias, { method: 'HEAD', redirect: 'manual' })).status, 308, alias);
   }
   assert.equal((await get('/frontend-v2/index.html')).status, 404);
+  for (const path of [
+    '/demo-library',
+    '/demo-library/ai-production-field-guide/final-review.zh.md',
+    '/en/demo-library/ai-production-field-guide/final-review.en.md',
+    '/zh/demo-library/ai-production-field-guide/final-review.zh.md',
+  ]) {
+    const response = await get(path);
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store', path);
+    assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 404, path);
+  }
+  assert.equal(await (await get('/resources/demo-library-notes')).text(), 'V3 /resources/demo-library-notes');
   assert.equal(await (await get('/?frontend=v1&mainPreview=1')).text(), 'V3 /?frontend=v1&mainPreview=1');
   assert.equal((await get('/admin-console')).headers.get('location'), '/admin-console/');
   assert.equal((await get('/api/unknown')).status, 404);

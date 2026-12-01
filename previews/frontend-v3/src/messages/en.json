@@ -2,7 +2,7 @@
   "Metadata": {
     "title": "SANSPHASE · Creative practice and notes",
     "titleTemplate": "%s · SANSPHASE",
-    "description": "AI video, personal knowledge systems and creative practice. Browse projects, field notes, templates and the library.",
+    "description": "Browse SANSPHASE projects, field notes, and recommended software. Find books and practical guides in the resource center.",
     "projects": "Work",
     "projectsDescription": "Selected SANSPHASE work across web development, AI video production, and personal knowledge management.",
     "skills": "Tech & tools",
@@ -34,7 +34,6 @@
     "switchLocale": "Switch language",
     "available": "Open to opportunities",
     "work": "Work",
-    "learning": "Learning",
     "resources": "Resources",
     "software": "Software",
     "community": "Community"
@@ -73,7 +72,7 @@
     "eyebrow": "SANSPHASE",
     "headline1": "Learning &",
     "headline2": "Creative Community",
-    "intro": "Find learning resources, useful software, and original projects. Join the community to discuss and redeem rewards.",
+    "intro": "Read books, find useful software, and browse original projects. Join the community to discuss and redeem rewards.",
     "ctaPrimary": "Explore my work",
     "ctaSecondary": "Read the blog",
     "ctaResume": "Download resume",
@@ -102,8 +101,8 @@
       "cta": "View work",
       "categories": {
         "works": "Work",
-        "resources": "Learning materials",
-        "resource-center": "Resource center",
+        "resources": "Resource center",
+        "resource-center": "Books",
         "software": "Software recommendations"
       },
       "viewEntry": "View details",
@@ -171,8 +170,8 @@
       "titleAccent": "publication calendar.",
       "body": "Read the latest posts and browse what was published by date.",
       "notes": "Public posts",
-      "resourceCenter": "Library",
-      "materials": "Materials",
+      "resourceCenter": "Books",
+      "materials": "Resource articles",
       "lastNote": "Latest post · {date}",
       "viewSite": "Open the journal",
       "preview": "Local V3 demo",
@@ -191,7 +190,7 @@
         "keyboardHint": "Use left and right arrows to move a week, up and down to move a day, Home for the first day and End for the last day.",
         "scrollHint": "Swipe sideways to see the full year.",
         "source": "Local preview data · {scope}",
-        "scope": "First publication dates for projects, learning materials, the resource center, and software recommendations, in Beijing time.",
+        "scope": "First publication dates for projects, resource articles, books, and software recommendations, in Beijing time.",
         "view": "Open the resource center",
         "less": "Less",
         "more": "More",
@@ -271,7 +270,7 @@
       "highlights": "Key decisions",
       "more": "More work",
       "nextProject": "Next case study",
-      "relatedMaterials": "Explore related materials"
+      "relatedMaterials": "Browse the resource center"
     }
   },
   "Skills": {
@@ -372,6 +371,12 @@
     "accent": "chapter by chapter.",
     "intro": "Find sample guides to creative practice, AI video, and knowledge systems. Read by chapter or download individual chapters.",
     "publishedIntro": "Browse the library and read published books chapter by chapter.",
+    "articlesTitle": "Resource articles",
+    "articlesIntro": "Read a published resource article.",
+    "booksUnavailable": "The book list is temporarily unavailable. Please try again later.",
+    "guideTitle": "GitHub for beginners: downloads, Skill setup, repositories, and profiles",
+    "guideSummary": "An illustrated guide to downloading software, installing Skills, creating repositories, and personalizing a GitHub profile.",
+    "guidePreview": "This preview shows the article entry and summary. The full text and illustrations use the main site’s existing account access.",
     "sample": "Demo library",
     "draftPreview": "Author draft preview",
     "booksCount": "{count, plural, one {# book} other {# books}}",
@@ -397,6 +402,9 @@
     "chapters": "Book contents",
     "subsections": "Sections in this chapter",
     "overview": "Overview",
+    "numberedChapter": "Chapter {number}",
+    "chapterDirectoryEntry": "Entry {number}",
+    "bookPublicationDate": "Book published {date}",
     "chapterNavigation": "Chapter navigation",
     "downloadChapter": "Download chapter as Markdown",
     "start": "Start reading",
@@ -408,6 +416,9 @@
       "empty": "There are no books on the shelf yet.",
       "searchLabel": "Search books",
       "searchPlaceholder": "Search titles, descriptions, categories, or tags",
+      "mainCategory": "Categories",
+      "subcategory": "Subcategories",
+      "uncategorized": "Uncategorized",
       "sortLabel": "Sort by",
       "sortNewest": "Newest first",
       "sortOldest": "Oldest first",
@@ -425,25 +436,6 @@
       "perPage": "{count, plural, one {# book per page} other {# books per page}}",
       "openBook": "Read book"
     }
-  },
-  "Learning": {
-    "navTitle": "Learning materials",
-    "title": "Notes for",
-    "accent": "hands-on practice.",
-    "intro": "Three Markdown templates with fictional examples for documenting a practice session, handing off a project, or indexing sources. Preview any template before downloading it.",
-    "filterLabel": "Filter materials by purpose",
-    "filter": {
-      "all": "All",
-      "learning-journal": "Learning",
-      "project-checklist": "Projects",
-      "source-index": "Sources"
-    },
-    "count": "{count, plural, one {# template} other {# templates}}",
-    "download": "Download template",
-    "downloadNamed": "Download {title}",
-    "preview": "View details",
-    "previewNamed": "View details for {title}",
-    "back": "Back to materials"
   },
   "Blog": {
     "eyebrow": "Blog",

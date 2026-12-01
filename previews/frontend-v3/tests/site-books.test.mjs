@@ -5,12 +5,13 @@ import { readSiteContent } from "../src/lib/site-reader-request.ts";
 
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
-    const local = ["./site-articles", "./site-publication-date", "./site-reader-request", "./site-book-position"];
+    const local = ["./site-articles", "./site-publication-date", "./site-reader-request", "./site-book-position", "./utils"];
     return nextResolve(local.includes(specifier) ? specifier + ".ts" : specifier, context);
   },
 });
 const { readSiteBooks, readSiteBook, readSiteBookPart, readSiteBookChapter } = await import("../src/lib/site-books.ts");
 const { siteBookPosition, siteBookPositionQuery } = await import("../src/lib/site-book-position.ts");
+const { bookChapterReadingTime } = await import("../src/lib/book-reading-time.ts");
 hook.deregister();
 
 const origin = "http://localhost:4315";
@@ -20,6 +21,17 @@ const media = "/api/media/a2f300fa-e0ba-456c-a463-367762ae6c22";
 const summary = { id, title: "测试书目", summary: "介绍", tags: ["样例"], category: "图书", date: "2026-10-01T16:00:00Z", vipOnly: true, coverSrc: media + "?w=960&view=content" };
 const chapter = { id: "chapter-one", title: "第一章", parts: 3 };
 const book = { revision: "existing-revision", chapters: [chapter] };
+
+test("chapter reading time uses the text of all fragments and omits image-only chapters", () => {
+  assert.equal(bookChapterReadingTime([
+    `<p>${"书".repeat(350)}</p>`,
+    `<p>${"籍".repeat(700)}</p>`,
+  ], "zh"), 3);
+  assert.equal(bookChapterReadingTime(["<p>&nbsp;</p><p><img src='/illust.webp' alt='Illustration'></p>"], "en"), null);
+  assert.equal(bookChapterReadingTime([
+    `<p>${"one ".repeat(219)}one</p><p>${"two ".repeat(329)}two</p>`,
+  ], "en"), 3);
+});
 
 test("the protected request forwards only reader and owner sessions to the configured API", async () => {
   await readSiteContent(origin, new URLSearchParams({ view: "detail", id }), cookie, async (url, init) => {
@@ -44,7 +56,7 @@ test("the catalogue collects paginated published summaries, never book bodies", 
     assert.equal(url.searchParams.has("public"), false);
     const page = Number(url.searchParams.get("page"));
     requests.push(page);
-    const items = page === 1 ? [{ ...summary, bodyHTML: "<p>hidden</p>", locked: true }, ...remaining] : [{ ...summary, id: "last" }];
+    const items = page === 1 ? [{ ...summary, subcategory: " 经史 ", bodyHTML: "<p>hidden</p>", locked: true }, ...remaining] : [{ ...summary, id: "last" }];
     return Response.json({ items, page, pages: 2, total: 13 });
   });
   assert.deepEqual(requests, [1, 2]);
@@ -52,10 +64,26 @@ test("the catalogue collects paginated published summaries, never book bodies", 
   assert.equal(result.books.length, 13);
   assert.equal(result.books[0].date, "2026-10-02");
   assert.equal(result.books[0].locked, true);
+  assert.equal(result.books[0].subcategory, "经史");
+  assert.equal(result.books[1].subcategory, undefined);
   assert.equal(result.books[0].cover, summary.coverSrc);
   for (const entry of result.books) assert.equal(Object.hasOwn(entry, "bodyHTML"), false);
   const guest = await readSiteBooks(origin, null, async () => new Response(null, { status: 401 }));
   assert.deepEqual(guest, { status: "sign-in" });
+});
+
+test("an unavailable or inconsistent book catalogue returns the shelf error state", async () => {
+  const serviceUnavailable = await readSiteBooks(origin, cookie, async () => new Response(null, { status: 503 }));
+  assert.deepEqual(serviceUnavailable, { status: "unavailable" });
+
+  const remaining = Array.from({ length: 11 }, (_, index) => ({ ...summary, id: "extra-" + index }));
+  const catalogueChanged = await readSiteBooks(origin, cookie, async (url) => {
+    const page = Number(url.searchParams.get("page"));
+    return page === 1
+      ? Response.json({ items: [summary, ...remaining], page, pages: 2, total: 13 })
+      : Response.json({ items: [{ ...summary, id: "last" }, { ...summary, id: "new-book" }], page, pages: 2, total: 14 });
+  });
+  assert.deepEqual(catalogueChanged, { status: "unavailable" });
 });
 
 test("book detail respects guest, missing, and active VIP eligibility from the backend", async () => {

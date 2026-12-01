@@ -12,7 +12,7 @@ import { Magnetic } from "@/components/ui/magnetic";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { articles, sansphaseLinks } from "@/data/sansphase";
 import { Link } from "@/i18n/navigation";
-import { catalogPaths } from "@/lib/catalog-navigation";
+import { catalogEntryHref, catalogPaths } from "@/lib/catalog-navigation";
 import type { HomeFeatures } from "@/lib/site-publishing-model";
 import { cn } from "@/lib/utils";
 import { BentoArtwork } from "./bento-artwork";
@@ -21,8 +21,8 @@ import styles from "./what-i-do.module.css";
 // `delay` (s) offsets each card's reveal from its bento neighbours.
 const cards = [
   { kind: "works", path: catalogPaths.works, image: articles[1].cover, href: articles[1].href, layout: "tall", cursor: "view", delay: 0 },
-  { kind: "resources", path: catalogPaths.resources, image: articles[0].cover, href: articles[0].href, layout: "wide", cursor: "view", delay: 0.1 },
-  { kind: "resource-center", path: "/resources", image: articles[2].cover, href: sansphaseLinks.contact, layout: "compact", cursor: "open", delay: 0.05 },
+  { kind: "resources", path: sansphaseLinks.resources, image: articles[0].cover, href: articles[0].href, layout: "wide", cursor: "view", delay: 0.1 },
+  { kind: "resource-center", path: sansphaseLinks.resources, image: articles[2].cover, href: sansphaseLinks.contact, layout: "compact", cursor: "open", delay: 0.05 },
   { kind: "software", path: catalogPaths.software, image: articles[3].cover, href: sansphaseLinks.blogIndex, layout: "compact", cursor: "read", delay: 0.15 },
 ] as const;
 
@@ -54,13 +54,16 @@ export function WhatIDo({ featured }: { featured?: HomeFeatures | null }) {
           {cards.map((card, i) => {
             const entry = featured?.[card.kind];
             const label = t(`categories.${card.kind}`);
+            const fallback = featured === null ? "unavailable" : "empty";
             const item = connected ? {
               title: entry?.title ?? label,
-              body: entry?.summary ?? t(featured === null ? "unavailable" : "empty"),
+              body: entry?.summary ?? t(fallback),
               label,
               cta: t(entry ? "viewEntry" : "browseCategory", { category: label }),
             } : demoItems[i];
-            const href = entry ? `${card.path}/${entry.id}` : connected ? card.path : card.href;
+            const href = entry
+              ? card.kind === "resource-center" ? `${card.path}/${entry.id}` : catalogEntryHref(card.kind, entry.id)
+              : connected ? card.path : card.href;
             return <BentoCard key={card.kind} item={item} card={{ ...card, href }} cover={entry?.coverSrc}
               index={i} cursorText={cursor(card.cursor)} connected={connected} />;
           })}

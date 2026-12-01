@@ -12,6 +12,7 @@ const summary = z.object({
   title: z.string().trim().min(1),
   summary: z.string().default(""),
   category: z.string().default(""),
+  subcategory: z.string().trim().optional(),
   tags: z.array(z.string()).default([]),
   date: z.string(),
   coverSrc: z.string().default(""),
@@ -53,6 +54,7 @@ function catalogueEntry(book: z.infer<typeof summary>) {
     title: book.title,
     description: book.summary,
     category: book.category,
+    subcategory: book.subcategory || undefined,
     tags: [...new Set(tags)],
     date: notePublishedAt(book.date)?.slice(0, 10) ?? "",
     locked: book.locked,
@@ -80,24 +82,28 @@ async function readBookListPage(origin: string, cookie: string | null, page: num
 }
 
 export async function readSiteBooks(origin: string, cookie: string | null, request = fetch): Promise<
-  { status: "ready"; books: SiteBookSummary[] } | { status: "sign-in" }
+  { status: "ready"; books: SiteBookSummary[] } | { status: "sign-in" | "unavailable" }
 > {
-  const first = await readBookListPage(origin, cookie, 1, request);
-  if (!first) return { status: "sign-in" };
-  const items = [...first.items];
-  // Existing V3 search and sort operate across the shelf. Read summaries only
-  // and cap parallel requests while preserving all published catalogue pages.
-  for (let start = 2; start <= first.pages; start += 4) {
-    const pages = await Promise.all(Array.from({ length: Math.min(4, first.pages - start + 1) }, (_, index) =>
-      readBookListPage(origin, cookie, start + index, request)));
-    for (const current of pages) {
-      if (!current) return { status: "sign-in" };
-      if (current.total !== first.total) throw new Error("Book catalogue changed during loading");
-      items.push(...current.items);
+  try {
+    const first = await readBookListPage(origin, cookie, 1, request);
+    if (!first) return { status: "sign-in" };
+    const items = [...first.items];
+    // Existing V3 search and sort operate across the shelf. Read summaries only
+    // and cap parallel requests while preserving all published catalogue pages.
+    for (let start = 2; start <= first.pages; start += 4) {
+      const pages = await Promise.all(Array.from({ length: Math.min(4, first.pages - start + 1) }, (_, index) =>
+        readBookListPage(origin, cookie, start + index, request)));
+      for (const current of pages) {
+        if (!current) return { status: "sign-in" };
+        if (current.total !== first.total) return { status: "unavailable" };
+        items.push(...current.items);
+      }
     }
+    if (new Set(items.map(({ id }) => id)).size !== items.length) return { status: "unavailable" };
+    return { status: "ready", books: items.map(catalogueEntry) };
+  } catch {
+    return { status: "unavailable" };
   }
-  if (new Set(items.map(({ id }) => id)).size !== items.length) throw new Error("Book catalogue changed during loading");
-  return { status: "ready", books: items.map(catalogueEntry) };
 }
 
 type SiteBook = SiteBookSummary & { revision: string; readingKey: string; chapters: SiteBookChapter[]; download: string | null };

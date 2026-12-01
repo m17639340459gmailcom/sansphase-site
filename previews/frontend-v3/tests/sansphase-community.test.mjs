@@ -41,7 +41,7 @@ test("demo topics, replies and cross-page targets are internally consistent", as
     assert.ok(topic.replies.length, topic.id);
     assert.ok(topic.tags.length, topic.id);
     assert.ok(topic.title.zh && topic.title.en && topic.excerpt.zh && topic.excerpt.en, topic.id);
-    if (topic.related) assert.match(topic.related.href, /^\/(?:learning|resources|projects|blog)(?:\/|$)/);
+    if (topic.related) assert.match(topic.related.href, /^\/(?:resources|projects|blog)(?:\/|$)/);
     if (topic.cover) await readFile(new URL(`../public${topic.cover.src}`, import.meta.url));
   }
   assert.equal(getDemoTopic("missing-topic"), undefined);

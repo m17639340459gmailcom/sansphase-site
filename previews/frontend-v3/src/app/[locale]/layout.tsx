@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider";
 import { articles, localize, SANSPHASE_NAME } from "@/data/sansphase";
 import { languageAlternates, localizedPath, siteOrigin } from "@/i18n/paths";
 import { routing } from "@/i18n/routing";
+import { siteBackendOrigin } from "@/lib/site-backend";
 import { fontVariables } from "../fonts";
 import "../globals.css";
 
@@ -30,7 +31,9 @@ export async function generateMetadata({ params }: Omit<Props, "children">): Pro
   const title = t("title");
   const description = t("description");
   const brand = localize(SANSPHASE_NAME, locale);
-  const ogImage = articles[0].cover;
+  const ogImage = siteBackendOrigin()
+    ? { url: "/share/cover.jpg", width: 1200, height: 630 }
+    : { url: articles[0].cover, ...articles[0].coverSize };
 
   return {
     metadataBase: new URL(siteOrigin),
@@ -51,13 +54,13 @@ export async function generateMetadata({ params }: Omit<Props, "children">): Pro
       siteName: brand,
       title,
       description,
-      images: [{ url: ogImage, ...articles[0].coverSize, alt: title }],
+      images: [{ ...ogImage, alt: title }],
     },
     twitter: {
       card: "summary_large_image",
       title,
       description,
-      images: [ogImage],
+      images: [ogImage.url],
     },
     robots: { index: false, follow: false },
   };

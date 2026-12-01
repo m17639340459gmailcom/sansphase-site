@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { rafThrottle } from "@/components/fx/hooks";
 import { scrollToTarget } from "@/components/fx/lenis";
 import { cn } from "@/lib/utils";
+import "./table-of-contents.css";
 
 export type TocItem = { id: string; text: string; depth: 2 | 3 };
 

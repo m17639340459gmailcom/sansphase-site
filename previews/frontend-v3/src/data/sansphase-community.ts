@@ -87,7 +87,6 @@ export const demoTopics: readonly DemoTopic[] = [
       en: ["I write every note as a location, an observation and an action. For example: at 00:06 the captions appear early; leave eight frames for the sound cue.", "When several people review the same cut, I add a final-reviewer column. Confirmed notes stay in the sheet so the next version can use the same timecode for a second look."],
     },
     replies: [{ author: people.pine, date: "2026-11-21", text: bi("再加一列片源版本就很稳，时间点会跟着剪辑变化。", "A cut-version column would help when changes shift the timecodes.") }],
-    related: { href: "/learning", title: bi("打开资料里的检查清单", "Open the checklists in Learning") },
   },
   {
     id: "back-to-one-shot", board: "moments", author: people.grain, published: "2026-11-21", likes: 9, views: 108,

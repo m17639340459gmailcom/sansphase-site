@@ -7,6 +7,7 @@ import { normalizeSocialLink } from "../src/social-links.mjs";
 import { richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
 import { cleanMusic, cleanAppearance } from "./profile-settings.ts";
 import {createPublicSnapshotCache} from './public-snapshot.ts';
+import { readBookLabels } from "./book-taxonomy.ts";
 import type { createPayloadStore } from './payload/store.ts';
 
 type ImageSize = { width?: number; height?: number };
@@ -212,11 +213,10 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
     recordId: row.id,
     title: row.title || "",
     summary: row.summary || "",
-    ...(row.kind === 'resource-center' ? {vipOnly: row.vip_only === true} : {}),
     category: row.category || "随笔",
-    tags: Array.isArray(row.tags)
-      ? row.tags.filter((x) => typeof x === "string")
-      : [],
+    ...(row.kind === "resource-center"
+      ? { vipOnly: row.vip_only === true, ...readBookLabels(row.tags) }
+      : { tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [] }),
     date: row.published_at || row.date_created,
     coverSrc: uuidPattern.test(row.cover || '') ? mediaPath(row.cover, media, preview, 960) + '&view=content' : '',
     ...(['works','resources'].includes(row.kind || '') && uuidPattern.test(row.showcase_cover || '') ? {

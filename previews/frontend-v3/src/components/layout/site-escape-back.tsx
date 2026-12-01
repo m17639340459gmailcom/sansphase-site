@@ -8,7 +8,6 @@ import { usePathname, useRouter } from "@/i18n/navigation";
 import { canGoBackInSite, trackSiteBackHistory } from "./site-back-history";
 
 const sectionBack = new Map<string, string>([
-  [sansphaseLinks.learning, sansphaseLinks.learning],
   [sansphaseLinks.software, sansphaseLinks.software],
   [sansphaseLinks.work, sansphaseLinks.work],
   [sansphaseLinks.blog, sansphaseLinks.blogIndex],

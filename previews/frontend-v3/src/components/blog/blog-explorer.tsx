@@ -8,6 +8,7 @@ import { PostCard, type PostCardEntry } from "@/components/blog/post-card";
 import { useIntroDone } from "@/components/fx/intro-store";
 import { ScrambleText } from "@/components/fx/scramble-text";
 import { POSTS_PER_PAGE, queryBlogPosts, type BlogSort } from "@/lib/blog-query";
+import { bookCategoryGroups, filterBookCategory } from "@/lib/book-category-query";
 import { cn } from "@/lib/utils";
 import { FeaturedPost } from "./featured-post";
 import { RollingNumber } from "./rolling-number";
@@ -37,6 +38,8 @@ function collectTags(posts: readonly PostCardEntry[]) {
 
 type DirectoryEntry = PostCardEntry & {
   href?: string;
+  category?: string;
+  subcategory?: string;
   readingMinutes?: number;
   detail?: string;
   searchTerms?: readonly string[];
@@ -66,14 +69,20 @@ export function BlogExplorer({
   const [sort, setSort] = useState<BlogSort>("newest");
   const [page, setPage] = useState(1);
   const [tag, setTag] = useState<string | null>(null);
+  const [subTag, setSubTag] = useState<string | null>(null);
   const [allTags, setAllTags] = useState(false);
   const [entered, setEntered] = useState(false);
   const introDone = useIntroDone();
   const inView = useInView(results, { once: true, amount: 0.05 });
   const shown = introDone && inView;
 
-  const tags = useMemo(() => collectTags(posts), [posts]);
-  const pool = tag ? posts.filter((post) => post.tags.some((value) => tagKey(value) === tag)) : posts;
+  const uncategorizedLabel = isLibrary ? t("uncategorized") : "";
+  const categories = useMemo(() => isLibrary ? bookCategoryGroups(posts, uncategorizedLabel) : [], [isLibrary, posts, uncategorizedLabel]);
+  const tags = useMemo(() => isLibrary ? categories : collectTags(posts), [categories, isLibrary, posts]);
+  const selectedCategory = categories.find((category) => category.key === tag);
+  const pool = isLibrary
+    ? filterBookCategory(posts, tag, subTag)
+    : tag ? posts.filter((post) => post.tags.some((value) => tagKey(value) === tag)) : posts;
   const result = queryBlogPosts(pool, { search, sort, page, locale });
   const hasFilters = search.length > 0 || sort !== "newest" || tag !== null;
   const featured = !hasFilters && result.currentPage === 1 ? result.posts[0] : undefined;
@@ -89,12 +98,15 @@ export function BlogExplorer({
     setSearch("");
     setSort("newest");
     setTag(null);
+    setSubTag(null);
     setPage(1);
     searchInput.current?.focus();
   }
 
   function selectTag(next: string | null) {
+    if (isLibrary && next === tag) return;
     setTag(next);
+    setSubTag(null);
     setPage(1);
   }
 
@@ -117,8 +129,54 @@ export function BlogExplorer({
     onAnimationComplete: () => setEntered(true),
   });
 
-  const chipClass =
-    "relative isolate inline-flex h-11 items-center gap-2 rounded-full border px-4 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors duration-300 pointer-fine:h-9";
+  const chipClass = cn(
+    "relative isolate inline-flex items-center gap-2 rounded-full border px-4 duration-300",
+    isLibrary
+      ? "min-h-11 py-1.5 text-sm font-medium leading-snug transition-[border-color] pointer-fine:min-h-9"
+      : "h-11 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors pointer-fine:h-9",
+  );
+  const libraryChipColors = "bg-bg-elevated text-fg hover:border-accent-strong";
+  const selectedChipColors = cn("border-fg text-bg", isLibrary && "bg-fg");
+  const unselectedChipColors = isLibrary
+    ? cn("border-line-strong", libraryChipColors)
+    : "border-line text-muted hover:border-line-strong hover:text-fg";
+  const selectedCountColor = isLibrary ? "text-current" : "text-bg/60";
+  const unselectedCountColor = isLibrary ? "text-muted" : "text-muted/70";
+
+  function renderTag(
+    chip: { key: string | null; label: string; count: number },
+    index: number,
+    selected: string | null,
+    select: (key: string | null) => void,
+  ) {
+    const active = chip.key === selected;
+    return (
+      <motion.button
+        key={chip.key === null ? "all" : `tag-${chip.key}`}
+        type="button"
+        aria-pressed={active}
+        aria-controls={`${controlId}-results`}
+        onClick={() => select(chip.key)}
+        initial={index > TAG_PREVIEW ? { opacity: 0, scale: 0.85 } : false}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.4, ease: EASE, delay: index > TAG_PREVIEW ? (index - TAG_PREVIEW) * 0.025 : 0 }}
+        className={cn(chipClass, active ? selectedChipColors : unselectedChipColors)}
+      >
+        {active && !isLibrary && (
+          <motion.span
+            layoutId={`${controlId}-tag-pill`}
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 rounded-full bg-fg"
+            transition={{ type: "spring", stiffness: 480, damping: 38 }}
+          />
+        )}
+        {chip.label}
+        <span className={cn("tabular-nums", active ? selectedCountColor : unselectedCountColor)}>
+          {chip.count}
+        </span>
+      </motion.button>
+    );
+  }
 
   return (
     <>
@@ -218,42 +276,19 @@ export function BlogExplorer({
         </div>
 
         {tags.length > 0 && (
-          <div role="group" aria-label={fx("tags")} className="mt-5 flex flex-wrap items-center gap-2">
-            {[{ key: null, label: fx("allTags"), count: posts.length }, ...visibleTags].map((chip, index) => {
-              const active = chip.key === tag;
-              return (
-                <motion.button
-                  key={chip.key ?? "all"}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => selectTag(chip.key)}
-                  initial={index > TAG_PREVIEW ? { opacity: 0, scale: 0.85 } : false}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.4, ease: EASE, delay: index > TAG_PREVIEW ? (index - TAG_PREVIEW) * 0.025 : 0 }}
-                  className={cn(
-                    chipClass,
-                    active ? "border-fg text-bg" : "border-line text-muted hover:border-line-strong hover:text-fg",
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId={`${controlId}-tag-pill`}
-                      aria-hidden="true"
-                      className="absolute inset-0 -z-10 rounded-full bg-fg"
-                      transition={{ type: "spring", stiffness: 480, damping: 38 }}
-                    />
-                  )}
-                  {chip.label}
-                  <span className={cn("tabular-nums", active ? "text-bg/60" : "text-muted/70")}>{chip.count}</span>
-                </motion.button>
-              );
-            })}
+          <div role="group" aria-label={isLibrary ? t("mainCategory") : fx("tags")} className="mt-5 flex flex-wrap items-center gap-2">
+            {[{ key: null, label: fx("allTags"), count: posts.length }, ...visibleTags].map((chip, index) =>
+              renderTag(chip, index, tag, selectTag))}
             {hiddenTags > 0 && (
               <button
                 type="button"
                 aria-expanded={allTags}
                 onClick={() => setAllTags(!allTags)}
-                className={cn(chipClass, "border-dashed border-line-strong text-muted hover:border-accent hover:text-accent")}
+                className={cn(
+                  chipClass,
+                  "border-dashed border-line-strong",
+                  isLibrary ? libraryChipColors : "text-muted hover:border-accent hover:text-accent",
+                )}
               >
                 {allTags ? fx("fewerTags") : fx("moreTags", { count: hiddenTags })}
                 <ChevronDown
@@ -266,23 +301,35 @@ export function BlogExplorer({
         )}
       </div>
 
-      <div className="mb-6 mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h2 ref={resultsHeading} tabIndex={-1} className="eyebrow flex scroll-mt-28 items-center gap-3">
-          <span aria-hidden="true" className="inline-block h-px w-6 bg-accent" />
-          <ScrambleText text={t("allPosts")} />
-        </h2>
-        <div className="flex min-h-8 flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-          <p role="status" aria-live="polite" aria-atomic="true" className="text-muted">
-            {result.total > 0
-              ? t("resultsRange", { start: result.start, end: result.end, count: result.total })
-              : t("resultsCount", { count: 0 })}
-          </p>
-          {hasFilters && (
-            <button type="button" onClick={reset} className="min-h-8 text-accent underline underline-offset-4 hover:text-fg">
-              {t("reset")}
-            </button>
-          )}
+      <div className="mb-6 mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h2 ref={resultsHeading} tabIndex={-1} className="eyebrow flex scroll-mt-28 items-center gap-3">
+            <span aria-hidden="true" className="inline-block h-px w-6 bg-accent" />
+            <ScrambleText text={t("allPosts")} />
+          </h2>
+          <div className="flex min-h-8 flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <p role="status" aria-live="polite" aria-atomic="true" className="text-muted">
+              {result.total > 0
+                ? t("resultsRange", { start: result.start, end: result.end, count: result.total })
+                : t("resultsCount", { count: 0 })}
+            </p>
+            {hasFilters && (
+              <button type="button" onClick={reset} className="min-h-8 text-accent underline underline-offset-4 hover:text-fg">
+                {t("reset")}
+              </button>
+            )}
+          </div>
         </div>
+
+        {selectedCategory && selectedCategory.children.length > 0 && (
+          <div key={selectedCategory.key} role="group" aria-label={t("subcategory")} className="mt-3 flex min-w-0 flex-wrap items-center gap-2 sm:pl-6">
+            {selectedCategory.children.map((chip, index) =>
+              renderTag(chip, index, subTag, (key) => {
+                setSubTag((current) => current === key ? null : key);
+                setPage(1);
+              }))}
+          </div>
+        )}
       </div>
 
       <div ref={results} id={`${controlId}-results`} className="relative">

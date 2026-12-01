@@ -17,7 +17,7 @@ export function BlogImage({ src, alt, caption, width, height }: {
   }
   return (
     <figure className="my-8">
-      <ZoomImage src={src} alt={alt} caption={caption} className="rounded-xl">
+      <ZoomImage src={src} alt={alt} caption={caption} controls className="rounded-xl">
         <Image
           src={src}
           alt={alt}

@@ -9,7 +9,7 @@ import { sansphaseLinks } from "@/data/sansphase";
 import { Link } from "@/i18n/navigation";
 import styles from "./account-page.module.css";
 
-const introductionSections = ["learning", "software", "work", "community"] as const;
+const introductionSections = ["resources", "software", "work", "community"] as const;
 
 export async function AccountShell({ locale, title, intro, showPreview = false, children }: {
   locale: string; title: string; intro: string; showPreview?: boolean; children: ReactNode;

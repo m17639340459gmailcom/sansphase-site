@@ -6,7 +6,6 @@ export const GO_KEYS = {
   p: "work",
   r: "resources",
   b: "blog",
-  l: "learning",
   s: "software",
   m: "community",
   a: "about",

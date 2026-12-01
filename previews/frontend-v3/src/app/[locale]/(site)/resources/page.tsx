@@ -5,7 +5,7 @@ import { BlogExplorer } from "@/components/blog/blog-explorer";
 import { ResourceAccessMessage } from "@/components/resources/resource-access-message";
 import { PageHeader } from "@/components/ui/page-header";
 import { localize, sansphaseLinks } from "@/data/sansphase";
-import { bookCategories, demoBooks } from "@/data/sansphase-library";
+import { bookCategories, demoBookMainCategories, demoBooks } from "@/data/sansphase-library";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
 import { siteBackendOrigin } from "@/lib/site-backend";
 import { readSiteBooks } from "@/lib/site-books";
@@ -28,18 +28,26 @@ export default async function ResourcesPage() {
   const alternateLocale = locale === "en" ? "zh" : "en";
   const books = catalogue ? (catalogue.status === "ready" ? catalogue.books : []).map((book) => {
     // No protected download, body or section manifest is sent to the browser shelf.
-    const { slug, href, title, description, date, tags, cover, coverSize, vipOnly, locked } = book;
-    return { slug, href, title, description, date, tags, cover, coverSize, badge: vipOnly ? t(locked ? "vipLocked" : "vip") : undefined };
+    const { slug, href, title, description, date, category, subcategory, tags, cover, coverSize, vipOnly, locked } = book;
+    return {
+      slug, href, title, description, date, category, subcategory, tags, cover, coverSize,
+      searchTerms: subcategory ? [subcategory] : undefined,
+      badge: vipOnly ? t(locked ? "vipLocked" : "vip") : undefined,
+    };
   }) : demoBooks.map((book) => {
-    const tags = [bookCategories[book.category], ...book.tags];
+    const category = demoBookMainCategories[book.category];
+    const subcategory = bookCategories[book.category];
+    const tags = [subcategory, ...book.tags];
     return {
       slug: book.slug,
       href: book.href,
       title: localize(book.title, locale),
       description: localize(book.summary, locale),
       date: book.date,
+      category: localize(category, locale),
+      subcategory: localize(subcategory, locale),
       tags: tags.map((tag) => localize(tag, locale)),
-      searchTerms: [book.title, book.summary, ...tags].map((text) => localize(text, alternateLocale)),
+      searchTerms: [localize(category, locale), ...[book.title, book.summary, category, ...tags].map((text) => localize(text, alternateLocale))],
       cover: book.cover.src,
       coverSize: { width: book.cover.width, height: book.cover.height },
       detail: t("chaptersCount", { count: book.chapters.length }),
@@ -54,12 +62,14 @@ export default async function ResourcesPage() {
         title={t("title")}
         accent={t("accent")}
         body={t(origin ? "publishedIntro" : "intro")}
-        index={catalogue && catalogue.status === "sign-in" ? undefined : t("booksCount", { count: books.length })}
+        index={catalogue && catalogue.status !== "ready" ? undefined : t("booksCount", { count: books.length })}
       />
       <section id="resource-shelf" className="container-x scroll-mt-28 pb-16 pt-2 sm:pb-24">
         {catalogue && catalogue.status === "sign-in"
           ? <ResourceAccessMessage state="sign-in" locale={locale} returnTo={sansphaseLinks.resources} />
-          : <BlogExplorer posts={books} locale={locale} kind="resources" />}
+          : catalogue && catalogue.status === "unavailable"
+            ? <p role="status" className="rounded-2xl border border-line bg-bg-elevated p-6 text-base text-muted sm:p-8">{t("booksUnavailable")}</p>
+            : <BlogExplorer posts={books} locale={locale} kind="resources" />}
       </section>
     </>
   );

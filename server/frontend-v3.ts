@@ -13,6 +13,8 @@ const backendDocument = new Set(['/healthz', '/robots.txt', '/sitemap.xml']);
 const previousEntry = /^\/(?:original|v1|v2|index\.html)\/?$/i;
 const previousWork = /^\/(en\/)?work(?:\/([a-z0-9]+(?:-[a-z0-9]+)*))?\/?$/;
 const privateDocumentPath = /^\/(?:_next\/server|frontend-v2|(?:en\/|zh\/)?(?:admin|resume))(?:\/|$)/i;
+// The standalone design preview uses these downloads. The integrated site reads books from its content service.
+const demoDownloadPath = /^\/(?:(?:en|zh)\/)?demo-library(?:\/|$)/i;
 
 export function createFrontendV3Middleware({ origin, render }: Options) {
   const configured = new URL(origin);
@@ -37,7 +39,7 @@ export function createFrontendV3Middleware({ origin, render }: Options) {
 
     if (backendPath.test(pathname) || backendDocument.has(pathname)) { await next(); return; }
     if (!read) { finish(405, { Allow: 'GET, HEAD' }); return; }
-    if (privateDocumentPath.test(pathname)) { finish(404); return; }
+    if (privateDocumentPath.test(pathname) || demoDownloadPath.test(pathname)) { finish(404); return; }
     if (previousEntry.test(pathname)) { finish(308, { Location: '/' + url.search }); return; }
     const work = previousWork.exec(pathname);
     if (work && (!work[2] || validBlogSlug(work[2]))) {

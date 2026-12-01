@@ -11,6 +11,7 @@ import { pipeline } from "node:stream/promises";
 import { uuidPattern, safeLink } from "./content-service.ts";
 import { clientAddress } from './client-ip.ts';
 import { accountSessionLifetimeSeconds } from './auth-session-policy.ts';
+import { bookSubcategoryLimit, normalizeBookSubcategory, readBookLabels, writeBookLabels } from './book-taxonomy.ts';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { createPayloadStore } from './payload/store.ts';
 import type { LoginVerification } from './login-verification.ts';
@@ -58,7 +59,7 @@ const file = (value: unknown): string | null =>
 // Payload maintains updatedAt for every write, including imported records whose
 // legacy date_updated is empty. Keep the editor's existing transport field.
 const contentRevision = (row: ContentRow) => row.updatedAt || row.date_updated;
-export function validateArticle(input: AuthorInput, kind: ContentKind): ValidatedContent {
+export function validateArticle(input: AuthorInput, kind: ContentKind, previous?: ContentRow | null): ValidatedContent {
   const title = text(input.title),
     slug = text(input.slug, 120);
   if (!title) throw fail("请填写标题。");
@@ -74,16 +75,29 @@ export function validateArticle(input: AuthorInput, kind: ContentKind): Validate
       link: safeLink(input.link),
       sort: Math.max(0, Math.min(9999, Number(input.sort) || 0)),
     };
+  const category = text(input.category || "随笔", 80);
+  const tags = [...new Set(
+    (Array.isArray(input.tags) ? input.tags : [])
+      .filter((tag): tag is string => typeof tag === "string")
+      .map((tag) => text(tag, 40)),
+  )].slice(0, 30);
+  let subcategory: string | undefined;
+  if (kind === "resource-center") {
+    if (Object.hasOwn(input, "subcategory")) {
+      if (typeof input.subcategory !== "string") throw fail("子分类标签格式无效。");
+      subcategory = normalizeBookSubcategory(input.subcategory);
+      if (subcategory && (typeof input.category !== "string" || !input.category.trim()))
+        throw fail("填写子分类标签前请先填写主分类标签。");
+      if (subcategory.length > bookSubcategoryLimit) throw fail("子分类标签不能超过 80 个字符。");
+    } else if (previous && category === (previous.pending_content?.category ?? previous.category)) {
+      // An older client may omit the new field. Keep it if the parent remains the same.
+      subcategory = readBookLabels(previous.pending_content?.tags ?? previous.tags).subcategory;
+    }
+  }
   Object.assign(result, {
     slug,
-    category: text(input.category || "随笔", 80),
-    tags: [
-      ...new Set(
-        (Array.isArray(input.tags) ? input.tags : [])
-          .filter((v) => typeof v === "string")
-          .map((v) => text(v, 40)),
-      ),
-    ].slice(0, 30),
+    category,
+    tags: writeBookLabels(tags, subcategory),
     cover: file(input.cover || null),
     body: sanitizeHtml(normalizeBodyLinks(input.body), {
       allowedTags: [...sanitizeHtml.defaults.allowedTags, "img"],
@@ -200,9 +214,10 @@ export function createAuthorService({
       /(?:https?:\/\/[^/"'\s]+)?\/api\/author\/media\/([0-9a-f-]+)/g,
       `${store.mediaPrefix || `${cms}/assets`}/$1`,
     );
+  const withEditorTags = <T extends Record<string, unknown>>(row: T) =>
+    row.kind === "resource-center" ? { ...row, ...readBookLabels(row.tags) } : row;
   const rowForEditor = (row: ContentRow) => ({
-    ...row,
-    ...(row.pending_content || {}),
+    ...withEditorTags({ ...row, ...row.pending_content }),
     date_updated: contentRevision(row),
     body: editorBody(row.pending_content?.body ?? row.body),
     attachments:
@@ -231,7 +246,7 @@ export function createAuthorService({
     const previous = id ? await getItem(kind, id, token) : null;
     if (action === "unpublish") {
       if (!id) throw fail("请先保存内容。");
-      return store.save(spec.collection, id, { status: "draft" }, token);
+      return withEditorTags(await store.save(spec.collection, id, { status: "draft" }, token));
     }
     if (
       previous &&
@@ -239,7 +254,7 @@ export function createAuthorService({
       contentRevision(previous) !== body.expectedUpdated
     )
       throw fail("内容已在其他窗口修改，请重新打开后编辑。", 409);
-    const values = validateArticle(body, kind as ContentKind);
+    const values = validateArticle(body, kind as ContentKind, previous);
     if (values.body !== undefined) values.body = persistedBody(values.body);
     if (action === "draft" && previous?.status === "published") {
       await store.save(spec.collection, id, { pending_content: values }, token);
@@ -456,7 +471,7 @@ export function createAuthorService({
               (await orderedRows(kind,token)).map(({ pending_content, ...row }) => parsed.searchParams.get('view') === 'summary' ? {
                 id: row.id, title: row.title, status: row.status, category: row.category || '', slug: row.slug || '',
                 updatedAt: contentRevision(row) || row.date_created || null, hasDraft: !!pending_content,
-              } : { ...row, hasDraft: !!pending_content }),
+              } : { ...withEditorTags(row), hasDraft: !!pending_content }),
             );
             return;
           }

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { frontendVersion, frontendArgument, verifyFrontendBuild } from '../scripts/frontend-selection.mjs';
 import { publicationFiles } from '../scripts/publication-files.mjs';
 import { packageStaticFiles } from '../scripts/static-package.mjs';
@@ -29,6 +31,53 @@ test('the V3 source package includes reproducible inputs and omits generated fil
   assert.equal([...files].some(file=>/^previews\/frontend-v3\/src\/app\/(?:admin|api)\//.test(file)),false);
   assert.ok(!files.has('previews/frontend-v3/src/lib/fde.ts'));
   assert.equal([...files].some(file=>file.startsWith('previews/hero-upgrade/')),false);
+});
+
+test('V3 production startup loads Next config and retired learning redirects outside the Next CLI', {
+  skip: !existsSync(resolve('previews/frontend-v3/node_modules/next/package.json')) && 'V3 dependencies are not installed',
+}, async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '--eval', `
+    import { createRequire } from 'node:module';
+    import { resolve } from 'node:path';
+    import 'payload';
+    const directory = resolve('previews/frontend-v3');
+    const require = createRequire(resolve(directory, 'package.json'));
+    const loadConfig = require('next/dist/server/config').default;
+    const { PHASE_PRODUCTION_SERVER } = require('next/constants');
+    const config = await loadConfig(PHASE_PRODUCTION_SERVER, directory);
+    console.log(JSON.stringify(await config.redirects()));
+  `], { env: { ...process.env, NODE_ENV: 'production', __NEXT_NODE_NATIVE_TS_LOADER_ENABLED: 'false' }, windowsHide: true });
+  const redirects = JSON.parse(stdout);
+  for (const [sourcePrefix, targetPrefix] of [['', ''], ['/en', '/en'], ['/zh', '']]) {
+    for (const [source, destination] of [['/learning', '/resources'], ['/learning/:slug', '/resources/articles/:slug']]) {
+      assert.ok(redirects.some(redirect => redirect.source === sourcePrefix + source &&
+        redirect.destination === targetPrefix + destination && redirect.permanent === true));
+    }
+  }
+});
+
+test('a clean V3 source tree no longer requires the retired learning and workflow asset directories', {
+  skip: !existsSync(resolve('previews/frontend-v3/package-lock.json')),
+}, async t => {
+  const base = resolve(tmpdir());
+  const directory = await mkdtemp(resolve(base, 'sansphase-v3-source-layout-'));
+  t.after(async () => {
+    assert.ok(directory.startsWith(resolve(base, 'sansphase-v3-source-layout-')) && dirname(directory) === base);
+    await rm(directory, { recursive: true, force: true });
+  });
+  const activeV3Directories = [
+    'src', 'tests', 'content/sansphase-blog', 'public/demo-library', 'public/images/demo-editorial',
+    'public/images/home', 'public/images/sansphase',
+  ];
+  for (const subtree of ['src', 'public', 'server', 'tests', 'deploy', 'docs/assets', ...activeV3Directories.map(path => 'previews/frontend-v3/' + path)]) {
+    await mkdir(resolve(directory, subtree), { recursive: true });
+  }
+  await writeFile(resolve(directory, 'previews/frontend-v3/src/proxy.ts'), '');
+  const files = await publicationFiles(directory, { frontend: 'v3' });
+  assert.ok(files.includes('previews/frontend-v3/src/proxy.ts'));
+  for (const retired of ['public/materials', 'public/images/workflow']) {
+    assert.equal(files.some(file => file.startsWith(`previews/frontend-v3/${retired}/`)), false);
+  }
 });
 
 test('V3 startup requires a packaged, sealed private runtime next to the public release', async t=>{
@@ -82,8 +131,13 @@ test('V3 puts only its compiled public assets in the retained static delivery ro
   await write(resolve(build, 'server/private.js'), 'server marker');
   await write(resolve(build, 'static/chunks/scene-abc.js.map'), 'private source map marker');
   await write(resolve(build, 'static/chunks/debug.json'), 'debug marker');
+  await write(resolve(build, 'static/chunks/app/[locale]/(site)/page-abc.js.map'), 'nested source map marker');
+  await write(resolve(build, 'static/css/theme-abc.css.map'), 'CSS source map marker');
   await write(resolve(app, 'public/uploads/user.png'), 'outside static');
-  const assets = ['chunks/scene-abc.js', 'chunks/page-abc.css', 'media/body-abc.woff2', 'media/icon.abc.svg', `${buildId}/_buildManifest.js`];
+  const assets = [
+    'chunks/scene-abc.js', 'chunks/page-abc.css', 'chunks/app/[locale]/(site)/page-abc.js', 'css/theme-abc.css',
+    'media/body-abc.woff2', 'media/icon.abc.svg', `${buildId}/_buildManifest.js`,
+  ];
   for (const path of assets) await write(resolve(build, 'static', path), path);
 
   const delivery = await packageStaticFiles(root, undefined, { appDirectory:app, buildDirectory, buildId });

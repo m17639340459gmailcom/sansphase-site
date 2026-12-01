@@ -5,8 +5,8 @@ import { resolve } from 'node:path';
 import { createAdminConsolePreview } from '../scripts/preview-admin-console.ts';
 import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
 
-type Content = { id: string; slug: string; status: string; date_updated: string; body: string; title: string };
-type Preview = { preview: { id: string; previewId: string; book: { revision: string; chapters: { id: string; title: string }[] }; bodyHTML?: string } };
+type Content = { id: string; slug: string; status: string; date_updated: string; body: string; title: string; category?: string; subcategory?: string; tags?: string[] };
+type Preview = { preview: { id: string; previewId: string; book: { revision: string; chapters: { id: string; title: string }[] }; bodyHTML?: string; subcategory?: string } };
 const privateBody = '<section data-book-chapter="one" data-book-title="第一章"><h2 data-book-block="first-title">章内小节</h2><p>本次隔离预览的私有正文</p></section><section data-book-chapter="two" data-book-title="第二章"><p>第二章独立正文</p></section>';
 
 test('local management book preview uses newly built site and real owner-only draft and chapter delivery', { timeout: 90000 }, async t => {
@@ -36,10 +36,16 @@ test('local management book preview uses newly built site and real owner-only dr
   const seedData = await seedPreview.json() as Preview;
   assert.deepEqual(seedData.preview.book.chapters.map(chapter => chapter.title), ['第一章', '第二章']);
 
-  const input = { title: '真实流程草稿预览', slug: 'local-private-book-preview', action: 'draft', vip_only: true, body: privateBody };
+  const input = { title: '真实流程草稿预览', slug: 'local-private-book-preview', action: 'draft', vip_only: true, body: privateBody,
+    category: '哲学', subcategory: '西方哲学', tags: ['阅读'] };
   const created = await write('/api/author/content/resource-center', input, cookie);
   assert.equal(created.status, 200);
   let book = await created.json() as Content;
+  assert.equal(book.category, input.category);
+  assert.equal(book.subcategory, input.subcategory);
+  assert.deepEqual(book.tags, input.tags);
+  const getBook = () => request(`/api/author/content/resource-center/${book.id}`, cookie).then(response => response.json() as Promise<Content>);
+  assert.equal((await getBook()).subcategory, input.subcategory);
   const suffix = `preview=${book.id}&previewKind=resource-center`;
   const pagePath = '/?' + suffix;
   const partPath = `/api/content?view=book-part&kind=resource-center&id=${book.slug}&chapter=one&part=0&${suffix}`;
@@ -72,8 +78,17 @@ test('local management book preview uses newly built site and real owner-only dr
 
   const publication = await write(`/api/author/content/resource-center/${book.id}`, { ...input, action: 'publish', expectedUpdated: book.date_updated }, cookie, 'PATCH');
   assert.equal(publication.status, 200); book = await publication.json() as Content;
-  const pending = await write(`/api/author/content/resource-center/${book.id}`, { ...input, body: privateBody.replace('本次隔离预览的私有正文', '尚未发布的新正文'), expectedUpdated: book.date_updated }, cookie, 'PATCH');
+  const pending = await write(`/api/author/content/resource-center/${book.id}`, { ...input, subcategory: '逻辑学', body: privateBody.replace('本次隔离预览的私有正文', '尚未发布的新正文'), expectedUpdated: book.date_updated }, cookie, 'PATCH');
   assert.equal(pending.status, 200);
+  book = await pending.json() as Content;
+  assert.equal((await getBook()).subcategory, '逻辑学');
+  const pendingPreview = await (await request('/api/content?' + suffix, cookie)).json() as Preview;
+  assert.equal(pendingPreview.preview.subcategory, '逻辑学');
+  const publishedList = await (await request('/api/content?view=list&kind=resource-center', cookie)).json() as { items: Content[] };
+  const listed = publishedList.items.find(row => row.slug === book.slug || row.id === book.slug);
+  assert.ok(listed);
+  assert.equal(listed.subcategory, input.subcategory);
+  assert.deepEqual(listed.tags, input.tags);
   assert.match((await (await request(partPath, cookie)).json()).html, /尚未发布的新正文/);
   const publicPart = await request(`/api/content?view=book-part&kind=resource-center&id=${book.slug}&chapter=one&part=0`, cookie);
   const publishedHTML = (await publicPart.json()).html as string;

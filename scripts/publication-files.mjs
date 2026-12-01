@@ -62,7 +62,7 @@ export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {
     result.push('scripts/preview-frontend-integration.ts', 'scripts/fixtures/frontend-integration.ts', 'scripts/fixtures/local-test-readers.ts', 'docs/FRONTEND-V3-CUTOVER-MATRIX.md');
     const app = frontendV3Root;
     result.push(...['.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'SOURCE.json', 'package.json', 'package-lock.json', 'next.config.ts', 'postcss.config.mjs', 'eslint.config.mjs', 'tsconfig.json', 'public/hero-particles-dark.webp', 'public/hero-particles-light.webp'].map(file => app + file));
-    selectedTrees.push(...['src', 'tests', 'content/sansphase-blog', 'public/demo-library', 'public/images/demo-editorial', 'public/images/home', 'public/images/sansphase', 'public/images/workflow', 'public/materials'].map(tree => app + tree));
+    selectedTrees.push(...['src', 'tests', 'content/sansphase-blog', 'public/demo-library', 'public/images/demo-editorial', 'public/images/home', 'public/images/sansphase'].map(tree => app + tree));
   }
   async function visit(directory) {
     for(const entry of await readdir(directory,{withFileTypes:true})) {

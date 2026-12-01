@@ -7,7 +7,7 @@ import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
 const build = process.env.SANSPHASE_TEST_V3_BUILD;
 const browser = process.env.SANSPHASE_UI_TEST_BROWSER;
 
-test('V3 wheel reads to the bottom and back after opening a published material from the list', { skip: !build || !browser, timeout: 120000 }, async t => {
+test('V3 wheel reads to the bottom and back after opening the GitHub guide from the homepage', { skip: !build || !browser, timeout: 120000 }, async t => {
   const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: build });
   t.after(preview.close);
   const signed = await fetch(`${preview.origin}/api/reader/login`, {
@@ -19,8 +19,8 @@ test('V3 wheel reads to the bottom and back after opening a published material f
   const cookie = signed.headers.get('set-cookie')?.split(';', 1)[0];
   assert.ok(cookie);
   const separator = cookie.indexOf('=');
-  const detail = `/learning/${preview.fixtures.slugs.resource}`;
-  const card = JSON.stringify(`main #catalog a[href="${detail}"]`);
+  const detail = `/resources/articles/${preview.fixtures.slugs.resource}`;
+  const card = JSON.stringify(`main #development a[href="${detail}"]`);
 
   for (const [width, height] of [[1120, 640], [1920, 1080]]) {
     await evaluateInWebGLBrowser(browser, 'true', 'about:blank', async socket => {
@@ -40,7 +40,7 @@ test('V3 wheel reads to the bottom and back after opening a published material f
       });
       const read = async expression => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value;
       const waitFor = async expression => {
-        for (let step = 0; step < 100; step++) {
+        for (let step = 0; step < 160; step++) {
           if (await read(expression)) return;
           await delay(75);
         }
@@ -53,16 +53,16 @@ test('V3 wheel reads to the bottom and back after opening a published material f
       await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       const installed = await call('Network.setCookie', { url: preview.origin, name: cookie.slice(0, separator), value: cookie.slice(separator + 1), httpOnly: true, sameSite: 'Strict' });
       assert.equal(installed.success, true);
-      await call('Page.navigate', { url: `${preview.origin}/learning` });
-      await waitFor(`!!document.querySelector(${card}) && document.documentElement.classList.contains('lenis')`);
-      const previousLimit = await read(maximum);
+      await call('Page.navigate', { url: preview.origin });
+      // Readers cannot click through the homepage curtain while it owns the scroll lock.
+      await waitFor(`!!document.querySelector(${card}) && document.documentElement.matches('.lenis:not(.lenis-stopped):not([data-intro="play"]):not([data-intro="opening"])')`);
       const initialDocument = await read('performance.timeOrigin');
       await read(`document.querySelector(${card}).click()`);
       await waitFor(`location.pathname === ${JSON.stringify(detail)} && !!document.querySelector('main .prose-tdx')`);
       assert.equal(await read('performance.timeOrigin'), initialDocument);
       assert.equal(await read('scrollY'), 0);
       const nextLimit = await read(maximum);
-      assert.ok(nextLimit > previousLimit + 400, 'the detail must extend well past the list’s scroll range');
+      assert.ok(nextLimit > 400, 'the detail must provide a meaningful scroll range');
       await wheel(nextLimit * 2);
       await waitFor(`scrollY >= (${maximum}) - 5`);
       await wheel(-nextLimit * 2);

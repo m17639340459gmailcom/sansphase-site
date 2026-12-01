@@ -4,7 +4,7 @@ export { publicRoute, publicKind } from '../src/access-policy.mjs';
 
 const restrictedKinds = ['works', 'resources', 'software', 'resource-center'];
 type BookPreview = {
-  id: string; recordId?: string; title: string; summary?: string; category?: string;
+  id: string; recordId?: string; title: string; summary?: string; category?: string; subcategory?: string;
   tags?: string[]; date?: string; coverSrc?: string; coverWidth?: number;
   coverHeight?: number; vipOnly?: boolean; locked?: boolean;
 };
@@ -18,6 +18,7 @@ export function visibleBootstrap(data: PublicData, authenticated: ReaderAccess) 
       ...data,
       'resource-center': (data['resource-center'] || []).map(item => item.vipOnly
         ? { id: item.id, recordId: item.recordId, title: item.title, summary: item.summary, category: item.category,
+            ...(item.subcategory ? { subcategory: item.subcategory } : {}),
             tags: item.tags, date: item.date, coverSrc: item.coverSrc, coverWidth: item.coverWidth,
             coverHeight: item.coverHeight, vipOnly: true, locked: true }
         : item),

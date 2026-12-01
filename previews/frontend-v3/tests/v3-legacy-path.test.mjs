@@ -4,7 +4,8 @@ import test from "node:test";
 
 const alias = registerHooks({
   resolve(specifier, context, nextResolve) {
-    const local = specifier === "@/lib/community-entry" ? new URL("../src/lib/community-entry.ts", import.meta.url).href : specifier;
+    const local = ["@/lib/community-entry", "./catalog-navigation"].includes(specifier)
+      ? new URL(`../src/lib/${specifier.split("/").at(-1)}.ts`, import.meta.url).href : specifier;
     return nextResolve(local, context);
   },
 });
@@ -20,7 +21,9 @@ test("links issued by V1 and the hosted community land on their V3 counterparts"
     ["#/note/personal-knowledge-base-completed", "/blog/personal-knowledge-base-completed"],
     ["#/works/moon-notes", "/projects/moon-notes"],
     ["#/work/moon-notes", "/projects/moon-notes"],
-    ["#/resources/study-material", "/learning/study-material"],
+    ["#/resources", "/resources"],
+    ["#/resources/study-material", "/resources/articles/study-material"],
+    ["#/resources/github-beginners-complete-guide", "/resources/articles/github-beginners-complete-guide"],
     ["#/resource-center/handbook", "/resources/handbook"],
     ["#/software/example", "/software/example"],
     ["#/support", "/support"],
@@ -32,6 +35,8 @@ test("links issued by V1 and the hosted community land on their V3 counterparts"
     [`#/post/${post}/reply/${post}`, `/community?post=${post}`],
   ]) assert.equal(legacyFrontendPath(oldHash), target, oldHash);
   assert.equal(legacyFrontendPath("#/notes", "?q=AI", true), "/en/about?q=AI#blog");
+  assert.equal(legacyFrontendPath("#/resources?q=AI", "", true), "/en/resources?q=AI");
+  assert.equal(legacyFrontendPath("#/resources/study-material", "?ref=bookmark", true), "/en/resources/articles/study-material?ref=bookmark");
   assert.equal(legacyFrontendPath("#/support", "", true), "/en/support");
   assert.equal(legacyFrontendPath("#/admin", "", true), "/admin-console/");
 });

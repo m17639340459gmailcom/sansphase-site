@@ -8,10 +8,22 @@ if (distDir && !releaseId) throw new Error("Invalid SANSPHASE_V3_DIST_DIR");
 
 const nextConfig: NextConfig = {
   ...(distDir ? { distDir } : {}),
+  ...(process.env.SANSPHASE_V3_GUIDE_SAMPLE_DIR ? { devIndicators: false } : {}),
   // The existing shared static root outlives the selected app version.
   ...(releaseId?.length === 24 ? { assetPrefix: `/assets/site/${releaseId}` } : {}),
   turbopack: { root: __dirname },
   reactStrictMode: true,
+  async redirects() {
+    // The production host loads this config from outside the Next app directory.
+    // Keep legacy URL rules self-contained for Next's transpiled config loader.
+    return ["", "/en", "/zh"].flatMap((prefix) => {
+      const locale = prefix === "/en" ? prefix : "";
+      return [
+        { source: `${prefix}/learning/:slug`, destination: `${locale}/resources/articles/:slug`, permanent: true },
+        { source: `${prefix}/learning`, destination: `${locale}/resources`, permanent: true },
+      ];
+    });
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "avatars.githubusercontent.com" },

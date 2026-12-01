@@ -37,12 +37,17 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
   const guest = await page(`/en${vipChapter}`);
   assert.ok(guest.includes(`href="/en/account?return=${encodeURIComponent(`/en${vipChapter}`)}"`));
   assert.doesNotMatch(guest, /LOCAL VIP CHAPTER TWO/);
+  assert.doesNotMatch(guest, /<header data-article-heading/);
 
   for (const email of ['reader@example.test', 'expired@example.test']) {
     const cookie = await login(email);
     const shelf = await page('/resources', cookie);
     assert.ok(shelf.includes(`/resources/${publicBook}`));
     assert.ok(shelf.includes(`/resources/${vipBook}`));
+    assert.match(shelf, /aria-label="主分类"/);
+    assert.match(shelf, />AI<span/);
+    assert.match(shelf, />古籍<span/);
+    assert.doesNotMatch(shelf, /aria-label="子分类"|西方哲学|bookSubcategory/);
     const ordinary = await page(ordinaryChapter, cookie);
     assert.match(ordinary, /LOCAL PUBLIC CHAPTER THREE/);
     assert.match(ordinary, /LOCAL PUBLIC CHAPTER THREE.*LOCAL CHAPTER CONTINUATION 13/s);
@@ -60,6 +65,10 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     const cookie = await login(email, kind);
     const chapter = await page(vipChapter, cookie);
     assert.match(chapter, /LOCAL VIP CHAPTER TWO/);
+    const heading = chapter.match(/<header data-article-heading[^>]*>(.*?)<\/header>/s)?.[1] ?? '';
+    assert.match(heading, /data-article-cover/);
+    assert.match(heading, /data-article-context.*本地联调 · VIP 阅读测试.*目录第 2 项.*本书发布于/s);
+    assert.match(heading, /data-article-duration[^>]*>阅读约 \d+ 分钟/);
     const overview = await page(`/resources/${vipBook}`, cookie);
     assert.ok(overview.includes(`href="${vipChapter}"`));
     assert.ok(overview.includes(vipDownload));

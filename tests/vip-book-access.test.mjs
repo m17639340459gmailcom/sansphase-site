@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 
 const book = {
-  id: 'vip-book', title: '星空教程', summary: '一本阅读教程', category: '教程', tags: ['学习'],
+  id: 'vip-book', title: '星空教程', summary: '一本阅读教程', category: '教程', subcategory: '天文观测', tags: ['学习'],
   vipOnly: true, bodyHTML: '<section data-book-chapter="one" data-book-title="第一章"><p>只有会员能看到的正文</p></section>',
   attachments: [{ name: '资料', url: '/api/media/private-file?download=1' }],
   downloadUrl: '/api/media/private-file?download=1', externalUrl: 'https://example.test/private',
@@ -31,6 +31,8 @@ test('non-VIP can discover a VIP book but receives no text, outline or download 
   const visible = visibleBootstrap(data, { role: 'reader', vip: false });
   const listed = publicPage(visible, new URLSearchParams({ view: 'list', kind: 'resource-center' })).items[0];
   assert.equal(listed.title, book.title);
+  assert.equal(listed.subcategory, book.subcategory);
+  assert.deepEqual(listed.tags, book.tags);
   assert.equal(listed.vipOnly, true);
   assert.equal(listed.locked, true);
   for (const secret of ['只有会员能看到的正文', 'private-file', 'example.test/private']) {

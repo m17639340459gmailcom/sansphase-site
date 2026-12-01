@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { articles } from "../src/data/sansphase.ts";
-import { sansphaseMaterials } from "../src/data/sansphase-materials.ts";
 
 const resolver = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -47,21 +46,4 @@ test("every local article has synthetic cover art and two original, structured l
   }
   const detail = await source("app/[locale]/(site)/blog/[slug]/page.tsx");
   assert.doesNotMatch(detail, /\bsourceHref\b|\boriginalChinese\b/);
-});
-
-test("learning records open local article previews with dated and localized downloads", async () => {
-  const ids = new Set();
-  for (const material of sansphaseMaterials) {
-    ids.add(material.id);
-    assert.match(material.date, /^\d{4}-\d{2}-\d{2}$/);
-    assert.equal(material.detailHref, `/learning/${material.id}`);
-    for (const suffix of ["", ".en"]) {
-      const raw = await readFile(new URL(`../public/materials/${material.id}${suffix}.md`, import.meta.url), "utf8");
-      assert.match(raw, /虚构演示|fictional demonstration/i);
-      assert.doesNotMatch(raw, /https?:\/\//);
-    }
-  }
-  assert.equal(ids.size, 3);
-  assert.doesNotMatch(await source("app/[locale]/(site)/learning/page.tsx"), /officialSiteLinks/);
-  assert.match(await source("app/[locale]/(site)/learning/[slug]/page.tsx"), /\brenderMdx\b/);
 });

@@ -6,6 +6,8 @@ export const frontendV3AppPath = 'previews/frontend-v3';
 export const frontendV3ReceiptPath = 'frontend-v3.json';
 const releaseDirectory = /^\.next-release-([a-f0-9]{16}|[a-f0-9]{24})$/;
 const required = ['BUILD_ID', 'routes-manifest.json', 'required-server-files.json', 'server/app-paths-manifest.json'];
+const browserChunk = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:js|css)$/;
+const routeChunkDirectory = /^[A-Za-z0-9_@(\[][A-Za-z0-9_@()[\].-]*$/;
 
 export function frontendV3StaticPrefix(buildDirectory) {
   const id = releaseDirectory.exec(buildDirectory)?.[1];
@@ -18,21 +20,31 @@ export async function frontendV3StaticFiles(appDirectory, buildDirectory, buildI
   const staticRoot = resolve(appDirectory, buildDirectory, 'static');
   if (!(await lstat(staticRoot)).isDirectory()) throw Error('Unsafe frontend-v3 static directory');
   const files = [];
-  for (const [bucket, pattern] of [
-    ['chunks', /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:js|css)$/],
-    ['media', /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:woff2?|ttf|svg)$/],
-    [buildId, /^_(?:buildManifest|clientMiddlewareManifest|ssgManifest)\.js$/],
-  ]) {
+  async function collect(bucket, pattern, { recursive = false, optional = false } = {}) {
     const directory = resolve(staticRoot, bucket);
-    if (!(await lstat(directory)).isDirectory()) throw Error('Unsafe frontend-v3 static directory');
+    const info = await lstat(directory).catch(error => {
+      if (optional && error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!info) return;
+    if (!info.isDirectory()) throw Error('Unsafe frontend-v3 static directory');
     const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (recursive && entry.isDirectory() && routeChunkDirectory.test(entry.name)) {
+        await collect(bucket + '/' + entry.name, pattern, { recursive });
+        continue;
+      }
       if (!pattern.test(entry.name)) continue;
       if (!entry.isFile()) throw Error('Unsafe frontend-v3 static asset');
       const data = await readFile(resolve(directory, entry.name));
       files.push({ path:`_next/static/${bucket}/${entry.name}`, bytes:data.length, sha256:createHash('sha256').update(data).digest('hex') });
     }
   }
+  await collect('chunks', browserChunk, { recursive: true });
+  // Webpack emits separate stylesheets and route-specific script directories.
+  await collect('css', /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.css$/, { optional: true });
+  await collect('media', /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:woff2?|ttf|svg)$/);
+  await collect(buildId, /^_(?:buildManifest|clientMiddlewareManifest|ssgManifest)\.js$/);
   if (!files.some(({path}) => path.startsWith('_next/static/chunks/') && path.endsWith('.js'))) throw Error('Missing frontend-v3 browser scripts');
   return files;
 }

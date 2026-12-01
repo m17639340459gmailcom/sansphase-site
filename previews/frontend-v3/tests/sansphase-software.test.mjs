@@ -23,8 +23,8 @@ test("software cards, reader recovery and further reading all use local routes",
   const detail = await source("app/[locale]/(site)/software/[slug]/page.tsx");
   assert.match(index, /\/software\/\$\{item\.id\}/);
   assert.match(detail, /notFound\(\)/);
-  assert.match(detail, /href="\/software"/);
-  assert.match(detail, /href="\/learning"/);
+  assert.match(detail, /backHref=\{sansphaseLinks\.software\}/);
+  assert.match(detail, /href=\{sansphaseLinks\.resources\}/);
   assert.doesNotMatch(index + detail, /https?:\/\/|target="_blank"/);
 });
 

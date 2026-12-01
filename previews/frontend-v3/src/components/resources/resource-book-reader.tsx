@@ -1,17 +1,20 @@
 import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Download } from "lucide-react";
 import { NextIntlClientProvider } from "next-intl";
-import { getMessages, getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import type { ComponentProps, ReactNode } from "react";
+import { ArticleBody } from "@/components/blog/article-body";
+import { ArticleHeading } from "@/components/blog/article-heading";
+import { PublishedArticleIllustrations } from "@/components/blog/published-article-illustrations";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tag } from "@/components/ui/tag";
 import { sansphaseLinks } from "@/data/sansphase";
 import { Link } from "@/i18n/navigation";
 import { PUBLISHED_BOOK_BODY_ID } from "@/lib/site-book-position";
+import { cn, formatDate } from "@/lib/utils";
 import { BookDirectoryPane, type BookDirectorySection } from "./book-directory-pane";
-import { PublishedBookIllustrations } from "./published-book-illustrations";
 import { PublishedBookReadingTools, type PublishedBookReading } from "./published-book-reading-tools";
 
-type ReaderChapter = { id: string; href: string; title: string; summary?: string };
+type ReaderChapter = { id: string; href: string; title: string; summary?: string; number?: number };
 type ReaderBook = {
   href: string;
   title: string;
@@ -20,6 +23,9 @@ type ReaderBook = {
   category: string;
   vipOnly: boolean;
   chapters: readonly ReaderChapter[];
+};
+type ChapterHeading = Pick<ComponentProps<typeof ArticleHeading>, "author" | "cover" | "readingMinutes"> & {
+  bookPublicationDate?: string;
 };
 const chapterLink = "flex min-h-11 items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-sm text-muted transition-colors hover:text-fg aria-[current=page]:border-accent/30 aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent";
 const bookReadingToolLabels = [
@@ -33,9 +39,10 @@ async function BookReadingToolsLocale({ children }: { children: ReactNode }) {
   return <NextIntlClientProvider messages={{ Library: messages }}>{children}</NextIntlClientProvider>;
 }
 
-export async function ResourceBookReader({ book, chapterIndex, body, download, cover, draft = false, published = false, bookDownload, reading, subsections }: {
+export async function ResourceBookReader({ book, chapterIndex, chapterHeading, body, download, cover, draft = false, published = false, bookDownload, reading, subsections, localSample = false }: {
   book: ReaderBook;
   chapterIndex: number;
+  chapterHeading?: ChapterHeading;
   body?: ReactNode;
   download?: string;
   cover?: ReactNode;
@@ -44,27 +51,32 @@ export async function ResourceBookReader({ book, chapterIndex, body, download, c
   bookDownload?: string;
   reading?: PublishedBookReading;
   subsections?: readonly BookDirectorySection[];
+  localSample?: boolean;
 }) {
   const chapter = book.chapters[chapterIndex];
   const previous = book.chapters[chapterIndex - 1];
   const next = book.chapters[chapterIndex + 1];
-  const t = await getTranslations("Library");
+  const [t, locale] = await Promise.all([getTranslations("Library"), getLocale()]);
+  const bookPublicationDate = chapterHeading?.bookPublicationDate;
 
   return (
     <>
-      <PageHeader
-        eyebrow={t(draft ? "draftPreview" : published ? "navTitle" : "sample")}
-        title={book.title}
-        body={book.summary}
-        className="pt-28 sm:pt-32"
-      />
-      <div className="container-x pb-12 pt-5 sm:pb-16" data-reader-parent={draft ? undefined : chapter ? book.href : sansphaseLinks.resources}>
-        <Link href={sansphaseLinks.resources} className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent">
+      {(!chapter || localSample) && (
+        <PageHeader
+          eyebrow={t(draft ? "draftPreview" : published ? "navTitle" : "sample")}
+          title={book.title}
+          body={book.summary}
+          className={localSample ? "reading-sample-book-banner pt-28 sm:pt-32" : "pt-28 sm:pt-32"}
+        />
+      )}
+      <div className={cn("container-x pb-12 sm:pb-16", chapter && !localSample ? "pt-24 sm:pt-28" : "pt-5")} data-reader-parent={draft ? undefined : chapter ? book.href : sansphaseLinks.resources} data-reading-sample-container={localSample || undefined}>
+        <div className={cn("mx-auto", chapter && "max-w-[68rem]")}>
+        <Link href={chapter && !draft ? book.href : sansphaseLinks.resources} data-reading-sample-back={localSample || undefined} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent">
           <ArrowLeft aria-hidden className="size-4" />
-          {t("back")}
+          {t(chapter && !draft ? "overview" : "back")}
         </Link>
-        <div className="grid items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-7">
-          <nav aria-label={t("chapters")} className="rounded-2xl border border-line bg-bg-elevated p-4 lg:sticky lg:top-28 lg:flex lg:max-h-[calc(100dvh-8rem)] lg:flex-col">
+        <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-8" data-reading-sample-grid={localSample || undefined}>
+          <nav aria-label={t("chapters")} id={localSample ? "sample-book-directory" : undefined} className="rounded-2xl border border-line bg-bg-elevated p-4 lg:sticky lg:top-28 lg:flex lg:max-h-[calc(100dvh-8rem)] lg:flex-col">
             <p className="mb-2 flex shrink-0 items-center gap-2 px-3 py-2 text-sm font-medium">
               <BookOpen aria-hidden className="size-4 text-accent" />
               {t("chapters")}
@@ -103,8 +115,30 @@ export async function ResourceBookReader({ book, chapterIndex, body, download, c
             </BookDirectoryPane>
           </nav>
 
-          <article className="min-w-0 rounded-2xl border border-line bg-bg-elevated px-5 py-6 sm:px-9 sm:py-9">
-            <h2 className="text-pretty font-display text-2xl font-semibold tracking-tight">{chapter?.title ?? t("overview")}</h2>
+          <article data-article-reader={chapter ? "" : undefined} className="article-reader-surface" data-reading-sample-article={localSample || undefined}>
+            {chapter ? (
+              <ArticleHeading
+                title={chapter.title}
+                locale={locale}
+                cover={chapterHeading?.cover}
+                author={chapterHeading?.author}
+                readingMinutes={chapterHeading?.readingMinutes}
+                context={(
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    {draft && <Tag>{t("draftPreview")}</Tag>}
+                    <Link href={book.href} prefetch={false} className="min-w-0 rounded-md border border-line px-2.5 py-1 text-fg transition-colors hover:border-accent/50 hover:text-accent">
+                      {book.title}<span aria-hidden> · </span>
+                      {chapter.number ? t("numberedChapter", { number: chapter.number }) : t("chapterDirectoryEntry", { number: chapterIndex + 1 })}
+                    </Link>
+                    {bookPublicationDate && (
+                      <time dateTime={bookPublicationDate} className="tabular-nums">
+                        {t("bookPublicationDate", { date: formatDate(bookPublicationDate, locale) })}
+                      </time>
+                    )}
+                  </div>
+                )}
+              />
+            ) : <h2 className="text-pretty font-display text-2xl font-semibold tracking-tight">{t("overview")}</h2>}
             {reading && (
               <BookReadingToolsLocale>
                 <PublishedBookReadingTools key={reading.key} reading={reading} chapter={chapter} chapters={book.chapters} />
@@ -112,8 +146,8 @@ export async function ResourceBookReader({ book, chapterIndex, body, download, c
             )}
             {chapter ? (
               <>
-                <div id={reading ? PUBLISHED_BOOK_BODY_ID : undefined} className="prose-tdx mt-5 overflow-x-auto [&_tr>*:first-child]:whitespace-nowrap">{body}</div>
-                {reading && <PublishedBookIllustrations passage={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} />}
+                <ArticleBody id={reading ? PUBLISHED_BOOK_BODY_ID : undefined} className="[&_tr>*:first-child]:whitespace-nowrap">{body}</ArticleBody>
+                {reading && <PublishedArticleIllustrations key={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} bodyId={PUBLISHED_BOOK_BODY_ID} localSample={localSample} />}
                 {download && (
                   <a href={download} download className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline">
                     <Download aria-hidden className="size-4" /> {t("downloadChapter")}
@@ -159,6 +193,7 @@ export async function ResourceBookReader({ book, chapterIndex, body, download, c
               )}
             </nav>
           </article>
+        </div>
         </div>
       </div>
     </>

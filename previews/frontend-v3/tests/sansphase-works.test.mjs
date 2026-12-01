@@ -57,7 +57,7 @@ test("each case has a unique route, localized content and valid public destinati
     }
     assert.notEqual(project.description.zh, project.description.en, project.slug);
     if (project.article) assert.ok(knownArticles.has(project.article.slug), project.slug);
-    if (project.links.demo) assert.equal(project.links.demo, sansphaseLinks.learning, project.slug);
+    if (project.links.demo) assert.equal(project.links.demo, sansphaseLinks.resources, project.slug);
   }
   assert.ok(sansphaseWorks.some(({ article }) => article), "at least one case links to a source article");
 });

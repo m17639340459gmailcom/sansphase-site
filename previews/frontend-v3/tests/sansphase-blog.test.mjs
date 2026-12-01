@@ -13,12 +13,12 @@ const source = (path) => readFile(new URL(`../src/${path}`, import.meta.url), "u
 const selectedSlugs = articles.map(({ slug }) => slug);
 const localeVariants = ["zh", "en"];
 
-test("the main navigation ends with Community, About and Contact while blog links go to the About section", async () => {
+test("the main navigation uses one resource center and blog links go to the About section", async () => {
   assert.equal(sansphaseLinks.blog, "/blog");
   assert.equal(sansphaseLinks.blogIndex, "/about#blog");
   const nav = (await source("data/nav.ts")).split("export const v3NavItems")[1];
   assert.deepEqual([...nav.matchAll(/key:\s*"([^"]+)"/g)].map((match) => match[1]), [
-    "home", "work", "learning", "resources", "software", "community", "about", "contact",
+    "home", "work", "resources", "software", "community", "about", "contact",
   ]);
   assert.match(await source("components/home/hero.tsx"), /href=\{sansphaseLinks\.blogIndex\}/);
   assert.match(await source("components/command/command-palette.tsx"), /key:\s*"blog",\s*href:\s*sansphaseLinks\.blogIndex/);
@@ -36,7 +36,7 @@ test("lists and details retain internal routes and choose a share card only in c
   assert.match(archive, /href=\{article\.href\}/);
   assert.doesNotMatch(archive, /ResearchGate|publisherUrl|target="_blank"/);
   assert.match(legacy, /redirect\(localizedPath\(locale, sansphaseLinks\.blogIndex\)\)/);
-  assert.match(detail, /href=\{sansphaseLinks\.blogIndex\}/);
+  assert.match(detail, /backHref=\{sansphaseLinks\.blogIndex\}/);
   assert.match(detail, /\bgetSansphasePost\b/);
   assert.match(detail, /\bsansphaseBlogSlugs\b/);
   assert.match(detail, /\bnotFound\(\)/);

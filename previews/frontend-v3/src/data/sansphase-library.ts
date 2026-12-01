@@ -7,6 +7,12 @@ export const bookCategories = {
 } satisfies Record<string, LocalizedText>;
 
 export type BookCategory = keyof typeof bookCategories;
+
+export const demoBookMainCategories: Record<BookCategory, LocalizedText> = {
+  practice: { zh: "创作与学习", en: "Creative learning" },
+  video: { zh: "AI", en: "AI" },
+  knowledge: { zh: "创作与学习", en: "Creative learning" },
+};
 export type BookChapter = { id: string; title: LocalizedText; summary: LocalizedText };
 export type DemoBook = {
   slug: string;

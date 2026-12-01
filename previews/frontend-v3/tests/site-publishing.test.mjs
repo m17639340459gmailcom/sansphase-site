@@ -17,7 +17,7 @@ const alias = registerHooks({
 const { loadSitePublishingData, parseResourceActivity, parseSiteNotes } = await import("../src/lib/site-publishing-data.ts");
 const { getSitePublishingPreview } = await import("../src/lib/site-publishing.ts");
 const { demoBooks } = await import("../src/data/sansphase-library.ts");
-const { sansphaseMaterials } = await import("../src/data/sansphase-materials.ts");
+const { githubGuidePublicationDate } = await import("../src/lib/resource-center-guide.ts");
 const { softwareSamples } = await import("../src/data/sansphase-software.ts");
 const { sansphaseWorks } = await import("../src/data/sansphase-works.ts");
 alias.deregister();
@@ -40,14 +40,14 @@ test("the local homepage uses the same preview content without requesting live d
   assert.ok(earlier.activity.every(({ date }) => date <= "2026-10-01"));
 });
 
-test("homepage dates and counts come from the entries shown in the four demo catalogues", () => {
+test("local homepage activity counts the GitHub guide, books, works and software", () => {
   const books = demoBooks.filter(({ vipOnly }) => !vipOnly);
   const { activity } = getSitePublishingPreview("zh", today);
-  const dates = [...new Set([...books, ...sansphaseMaterials, ...softwareSamples, ...sansphaseWorks].map(({ date }) => date))].sort();
+  const dates = [...new Set([githubGuidePublicationDate, ...[...books, ...softwareSamples, ...sansphaseWorks].map(({ date }) => date)])].sort();
   assert.deepEqual(activity, dates.map((date) => ({
     date,
     resourceCenter: books.filter((book) => book.date === date).length,
-    materials: sansphaseMaterials.filter((material) => material.date === date).length,
+    materials: Number(date === githubGuidePublicationDate),
     works: sansphaseWorks.filter((work) => work.date === date).length,
     software: softwareSamples.filter((sample) => sample.date === date).length,
   })));

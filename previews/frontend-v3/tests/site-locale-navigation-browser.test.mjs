@@ -79,12 +79,12 @@ async function clickHeaderLink({ read, send, waitFor, assertLocation }, path) {
 }
 
 test("Escape releases the clicked header link and Tab still shows keyboard focus", { skip: !preview }, async () => {
-  await withPage("/learning", async (page) => {
+  await withPage("/resources", async (page) => {
     const { read, send, waitFor, assertLocation } = page;
     await clickHeaderLink(page, "/software");
     assert.equal(await read(`document.activeElement === document.querySelector('header a[href="/software"]')`), true);
     await pressKey(send, "Escape", 27);
-    await assertLocation("/learning");
+    await assertLocation("/resources");
     assert.equal(await read(`!!document.activeElement.closest('header')`), false);
     await pressKey(send, "Tab", 9);
     await waitFor(`document.activeElement.matches('header :focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`);
@@ -92,7 +92,7 @@ test("Escape releases the clicked header link and Tab still shows keyboard focus
 });
 
 test("Escape follows Back and Forward on browsers without the Navigation API", { skip: !preview }, async () => {
-  await withPage("/learning", async (page) => {
+  await withPage("/projects", async (page) => {
     const { read, send, waitFor, assertLocation } = page;
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(window, 'navigation', { value: undefined })` });
     await send("Page.reload", {});
@@ -102,7 +102,7 @@ test("Escape follows Back and Forward on browsers without the Navigation API", {
     await assertLocation("/software");
     await read("history.forward()");
     await assertLocation("/resources");
-    for (const path of ["/software", "/learning", "/"]) {
+    for (const path of ["/software", "/projects", "/"]) {
       await pressKey(send, "Escape", 27);
       await assertLocation(path);
     }
@@ -110,24 +110,24 @@ test("Escape follows Back and Forward on browsers without the Navigation API", {
 });
 
 test("Escape from a directly opened localized detail goes to its list and then home", { skip: !preview }, async () => {
-  await withPage("/en/learning/project-checklist", async ({ send, waitFor, assertLocation }) => {
+  await withPage("/en/software/lumen-cuts", async ({ send, waitFor, assertLocation }) => {
     await waitFor("document.documentElement.dataset.intro !== 'play'");
-    for (const path of ["/en/learning", "/en"]) {
+    for (const path of ["/en/software", "/en"]) {
       await pressKey(send, "Escape", 27);
       await assertLocation(path);
     }
   });
 });
 
-test("global Escape returns through a materials detail, a list and a top-level route", { skip: !preview }, async () => {
-  await withPage("/software", async ({ read, send, waitFor, assertLocation }) => {
-    for (const path of ["/learning", "/learning/project-checklist"]) {
+test("global Escape returns through a software detail, a list and a top-level route", { skip: !preview }, async () => {
+  await withPage("/resources", async ({ read, send, waitFor, assertLocation }) => {
+    for (const path of ["/software", "/software/lumen-cuts"]) {
       const link = `document.querySelector('a[href=${JSON.stringify(path)}]')`;
       await waitFor(`!!${link}`);
       await read(`${link}.click()`);
       await assertLocation(path);
     }
-    for (const path of ["/learning", "/software", "/"]) {
+    for (const path of ["/software", "/resources", "/"]) {
       await pressKey(send, "Escape", 27);
       await assertLocation(path);
     }
@@ -193,16 +193,49 @@ for (const { source, account, mobile, email } of [
 
 test("global Escape cancels the keyboard navigation hint before going back", { skip: !preview }, async () => {
   await withPage("/software", async ({ read, send, waitFor, assertLocation }) => {
-    await read(`document.querySelector('header a[href="/learning"]').click()`);
-    await assertLocation("/learning");
+    await read(`document.querySelector('header a[href="/resources"]').click()`);
+    await assertLocation("/resources");
     const hint = "document.querySelector('[data-command-keep] > div')";
+    await waitFor("document.documentElement.dataset.intro !== 'play' && !document.querySelector('main[inert]')");
     await pressKey(send, "g", 71);
     await waitFor(`!!${hint}`);
     await pressKey(send, "Escape", 27);
     await waitFor(`!${hint}`);
-    assert.equal(await read("location.pathname"), "/learning");
+    assert.equal(await read("location.pathname"), "/resources");
     await pressKey(send, "Escape", 27);
     await assertLocation("/software");
+  });
+});
+
+test("public navigation and search offer one resource center, including for a materials query", { skip: !preview }, async () => {
+  await withPage("/projects", async ({ read, send, waitFor, assertLocation }) => {
+    const headerLinks = await read("[...document.querySelectorAll('header nav li a')].map(link => link.getAttribute('href'))");
+    assert.deepEqual(headerLinks, ["/", "/projects", "/resources", "/software", "/community", "/about", "/contact"]);
+    const palette = "document.querySelector('[role=dialog][aria-modal=true]')";
+    const openSearch = "document.querySelector('header button[aria-keyshortcuts][aria-haspopup=dialog]')";
+    await waitFor(`!!${openSearch} && document.documentElement.dataset.intro !== 'play'`);
+    await read(`${openSearch}.click()`);
+    await waitFor(`${palette}?.querySelector('input') === document.activeElement`);
+    await send("Input.insertText", { text: "资料" });
+    const resourceOption = `[...${palette}.querySelectorAll('[role=option]')].find(option => option.textContent.includes('资源中心'))`;
+    await waitFor(`!!(${resourceOption})`);
+    assert.equal(await read(`[...${palette}.querySelectorAll('[role=option]')].some(option => option.textContent.includes('/learning'))`), false);
+    await read(`(${resourceOption}).click()`);
+    await assertLocation("/resources");
+  });
+});
+
+test("the account introduction links to the resource center in both locales", { skip: !preview }, async () => {
+  await withPage("/account", async ({ read, waitFor, changeLocale, assertLocation }) => {
+    const overview = "document.querySelector('section[aria-labelledby=site-heading]')";
+    for (const [locale, resourcePath] of [["zh", "/resources"], ["en", "/en/resources"]]) {
+      await waitFor(`!!${overview}?.querySelector('a[href="${resourcePath}"]')`);
+      assert.equal(await read(`!!${overview}.querySelector('a[href$="/learning"]')`), false);
+      if (locale === "zh") {
+        await changeLocale("en");
+        await assertLocation("/en/account");
+      }
+    }
   });
 });
 
@@ -304,6 +337,8 @@ for (const [home, innerPage, backToTop] of [["/", "/projects", "回到顶部"], 
         assert.match(copyright, /^© \d{4} 無相 SANSPHASE$/u);
         assert.equal(await read(`document.querySelector('main ~ footer a[href="#top"]').textContent.trim()`), backToTop);
         assert.equal(await read(`!!document.querySelector('main ~ footer a[href=${JSON.stringify(innerPage)}]')`), true);
+        assert.equal(await read(`!!document.querySelector('main ~ footer a[href=${JSON.stringify(home === "/" ? "/resources" : "/en/resources")}]')`), true);
+        assert.equal(await read(`!!document.querySelector('main ~ footer a[href="/learning"], main ~ footer a[href="/en/learning"]')`), false);
       };
 
       await verifyFooter();
@@ -370,6 +405,7 @@ test("mobile navigation closes the menu and resets scrolling, including from an 
     const link = async (path) => {
       await api.read(`document.querySelector('header button[aria-controls="mobile-menu"]').click()`);
       await api.waitFor(`!!document.querySelector('#mobile-menu nav a[href=${JSON.stringify(path)}]')`);
+      assert.equal(await api.read(`!!document.querySelector('#mobile-menu nav a[href="/learning"]')`), false);
       await api.read(`document.querySelector('#mobile-menu nav a[href=${JSON.stringify(path)}]').click()`);
       await api.waitFor(`!document.querySelector('#mobile-menu')`);
     };

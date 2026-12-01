@@ -1,4 +1,5 @@
 export const SANSPHASE_NAME = { zh: "無相", en: "SANSPHASE" };
+export const SANSPHASE_AVATAR = "/images/sansphase/author-avatar.webp";
 
 export const sansphaseLinks = {
   home: "/",
@@ -6,7 +7,6 @@ export const sansphaseLinks = {
   blogIndex: "/about#blog",
   blog: "/blog",
   work: "/projects",
-  learning: "/learning",
   software: "/software",
   resources: "/resources",
   community: "/community",

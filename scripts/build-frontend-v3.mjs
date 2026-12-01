@@ -15,7 +15,9 @@ export async function buildFrontendV3(output, workspace) {
   await access(next).catch(cause => { throw Error('Install V3 dependencies with npm ci --prefix previews/frontend-v3.', { cause }); });
   await materializeFrontendV3Shared(appDirectory);
   try {
-    await run(process.execPath, [next, 'build'], {
+    // Next's Turbopack external-module junctions fail in Windows worktrees.
+    const args = process.platform === 'win32' ? [next, 'build', '--webpack'] : [next, 'build'];
+    await run(process.execPath, args, {
       cwd: appDirectory, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
       env: { ...process.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', SANSPHASE_V3_DIST_DIR: buildDirectory, SANSPHASE_V3_SITE_BACKEND: '', SANSPHASE_V3_LOCAL_READER_ORIGIN: '' },
     });
