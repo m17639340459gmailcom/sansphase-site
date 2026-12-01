@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { readSiteContent } from "../src/lib/site-reader-request.ts";
+import { readSiteContent, readSiteReaderUid } from "../src/lib/site-reader-request.ts";
 
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -21,6 +21,20 @@ const media = "/api/media/a2f300fa-e0ba-456c-a463-367762ae6c22";
 const summary = { id, title: "测试书目", summary: "介绍", tags: ["样例"], category: "图书", date: "2026-10-01T16:00:00Z", vipOnly: true, coverSrc: media + "?w=960&view=content" };
 const chapter = { id: "chapter-one", title: "第一章", parts: 3 };
 const book = { revision: "existing-revision", chapters: [chapter] };
+
+test("VIP assistance shows only the current reader's UID from the private session endpoint", async () => {
+  const uid = await readSiteReaderUid(origin, cookie, async (url, init) => {
+    assert.equal(url.href, `${origin}/api/reader/session`);
+    assert.equal(init.headers.get("cookie"), "sansphase_reader_session=reader.session");
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    return Response.json({ uid: "980001", email: "private@example.test" });
+  });
+  assert.equal(uid, "980001");
+  assert.equal(await readSiteReaderUid(origin, null, () => assert.fail("anonymous UID lookup")), null);
+  assert.equal(await readSiteReaderUid(origin, cookie, async () => Response.json({ uid: "invalid" })), null);
+  assert.equal(await readSiteReaderUid(origin, cookie, async () => new Response(null, { status: 503 })), null);
+});
 
 test("chapter reading time uses the text of all fragments and omits image-only chapters", () => {
   assert.equal(bookChapterReadingTime([
@@ -103,6 +117,40 @@ test("book detail respects guest, missing, and active VIP eligibility from the b
   const withIdentity = await load(Response.json({ item: { ...summary, recordId: 381, book } }));
   assert.equal(withIdentity.book.readingKey, "381");
   assert.deepEqual(await readSiteBook(origin, cookie, "../invalid", async () => assert.fail("no request expected")), { status: "missing" });
+});
+
+test("mixed books retain trial navigation and keep locked chapter details out of the reader", async () => {
+  const mixed = { ...summary, trialChapterCount: 1 };
+  const premiumChapter = {
+    id: "members-only",
+    title: "第二章",
+    requiresVip: true,
+    locked: true,
+    parts: 0,
+    headings: [{ title: "Protected heading", level: 2, block: "protected-block", offset: 0 }],
+  };
+  const withMixedBook = (chapters) => Response.json({ item: {
+    ...mixed, book: { ...book, chapters }, downloadUrl: media + "?download=1",
+  } });
+  const shelf = await readSiteBooks(origin, cookie, async () => Response.json({ items: [mixed], page: 1, pages: 1, total: 1 }));
+  assert.equal(shelf.books[0].trialChapterCount, 1);
+  assert.equal(shelf.books[0].locked, false);
+  const ordinary = await readSiteBook(origin, cookie, id, async () => withMixedBook([chapter, premiumChapter]));
+  assert.equal(ordinary.status, "ready");
+  assert.equal(ordinary.book.trialChapterCount, 1);
+  assert.equal(ordinary.book.chapters[0].parts, 3);
+  assert.equal(ordinary.book.chapters[0].requiresVip, false);
+  assert.deepEqual(ordinary.book.chapters[1], { ...premiumChapter, headings: [] });
+  assert.equal(ordinary.book.download, null);
+  const noRequest = async () => assert.fail("locked chapters must not request body fragments");
+  assert.deepEqual(await readSiteBookChapter(origin, cookie, id, book.revision, ordinary.book.chapters[1], 0, noRequest), { status: "vip-required" });
+
+  const member = await readSiteBook(origin, cookie, id, async () => withMixedBook([chapter, { ...premiumChapter, locked: false, parts: 1 }]));
+  assert.equal(member.status, "ready");
+  assert.equal(member.book.download, media + "?download=1");
+  assert.equal(member.book.chapters[1].requiresVip, true);
+  assert.equal(member.book.chapters[1].locked, false);
+  assert.equal(member.book.chapters[1].headings.length, 1);
 });
 
 test("chapter passage validates the edition and fragments before rendering body HTML", async () => {

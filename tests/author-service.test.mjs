@@ -69,3 +69,17 @@ test("an author can assign a child classification while preserving the book's or
   assert.throws(() => validateArticle({ ...content, subcategory: { invalid: true } }, "resource-center"), { status: 400 });
   assert.throws(() => validateArticle({ ...content, subcategory: "长".repeat(81) }, "resource-center"), { status: 400 });
 });
+
+test("book trials accept only whole chapter counts and preserve edits from a draft for older editors", () => {
+  const book = { title: "书籍", slug: "trial-book", category: "教程", vip_only: true };
+  assert.equal(validateArticle({ ...book, trial_chapter_count: 1 }, "resource-center").trial_chapter_count, 1);
+  assert.equal(validateArticle({ ...book, trial_chapter_count: null }, "resource-center").trial_chapter_count, 0);
+  assert.equal(validateArticle(book, "resource-center").trial_chapter_count, 0);
+  for (const value of [-1, 1.5, "2", false, [], Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => validateArticle({ ...book, trial_chapter_count: value }, "resource-center"), { status: 400 });
+  }
+  const previous = { id: "book", vip_only: true, trial_chapter_count: 1, pending_content: { trial_chapter_count: 2 } };
+  assert.equal(validateArticle(book, "resource-center", previous).trial_chapter_count, 2);
+  assert.equal(validateArticle({ ...book, vip_only: false }, "resource-center", previous).trial_chapter_count, 0);
+  assert.equal(validateArticle({ ...book, trial_chapter_count: 1 }, "articles").trial_chapter_count, undefined);
+});

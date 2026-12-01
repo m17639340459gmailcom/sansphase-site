@@ -1,6 +1,7 @@
 import {filterItems} from '../src/core.mjs';
 import {createHash} from 'node:crypto';
 import {bookManifest,bookPart} from './book-delivery.ts';
+import {trialBookSource} from './reader-access.ts';
 
 type PublicItem = { id: string; title: string; category?: string; summary?: string; en?: string; summaryEn?: string; tags?: string[]; bodyHTML?: string; attachments?: unknown[]; locked?: boolean; coverSrc?: string; [key: string]: unknown };
 type PublicData = {source?: string; profile?: unknown; announcements?: unknown; [key: string]: unknown};
@@ -65,13 +66,15 @@ export function publicPage(data: PublicData,params: URLSearchParams) {
   const item=items.find(item=>item.id===params.get('id'));
   if(!item)throw Object.assign(new Error('Not found'),{status:404});
   if(item.locked)throw Object.assign(new Error('VIP membership required'),{status:403,code:'VIP_REQUIRED',item:summary(item)});
-  return bookPart(item,Object.fromEntries(params));
+  const trial=trialBookSource(item);
+  return bookPart(trial||item,Object.fromEntries(params),Boolean(trial));
  }
  if(view==='detail') {
   const item=items.find(item=>item.id===params.get('id'));
   if(!item) throw Object.assign(new Error('Not found'),{status:404});
   if(item.locked)throw Object.assign(new Error('VIP membership required'),{status:403,code:'VIP_REQUIRED',item:summary(item)});
-  return {item:kind==='resource-center'?{...summary(item),book:bookManifest(item)}:item};
+  const trial=trialBookSource(item);
+  return {item:kind==='resource-center'?{...summary(item),book:bookManifest(trial||item,Boolean(trial))}:item};
  }
  const category=(params.get('category')||'all').slice(0,200);
  const query=(params.get('q')||'').slice(0,200);

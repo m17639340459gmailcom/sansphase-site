@@ -13,7 +13,9 @@ export interface FrontendIntegrationFixtures {
   memberFileId: string;
   vipFileId: string;
   vipIllustrationId: string;
-  slugs: { article: string; work: string; resource: string; resourceFollowup: string; software: string; publicBook: string; vipBook: string };
+  trialIllustrationId: string;
+  trialLockedIllustrationId: string;
+  slugs: { article: string; work: string; resource: string; resourceFollowup: string; software: string; publicBook: string; vipBook: string; trialBook: string };
 }
 
 /** Existing layout examples, synthetic accounts and test files; no persistent site data. */
@@ -42,18 +44,21 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
   const siteMark = await readFile(new URL('../../public/apple-touch-icon.png', import.meta.url));
   const cover = await upload('local-site-mark.png', siteMark, 'image/png', '原站站点图标 · 本地测试封面');
   const vipIllustration = await upload('local-vip-illustration.png', siteMark, 'image/png', '本地联调 VIP 插图');
+  const trialIllustration = await upload('local-trial-illustration.png', siteMark, 'image/png', '本地联调试读插图');
+  const trialLockedIllustration = await upload('local-trial-locked-illustration.png', siteMark, 'image/png', '本地联调锁定篇章插图');
   const memberFile = await upload('local-integration-member.txt', Buffer.from('LOCAL INTEGRATION FIXTURE\nMember download test only.\n'), 'text/plain', '本地联调资料文件');
   const vipFile = await upload('local-integration-vip.txt', Buffer.from('LOCAL VIP INTEGRATION FIXTURE\nVIP download test only.\n'), 'text/plain', '本地联调 VIP 文件');
   const articleFile = await upload('local-journal-attachment.txt', Buffer.from('LOCAL ARTICLE ATTACHMENT\nPublished journal attachment test only.\n'), 'text/plain', '本地文章附件');
   await payload.create({ collection: 'site_profile', data: {
     name: '無相', signature: '让创作，有迹可循。', bio: '隔离的本地联调环境，验证新版界面与原站账号、内容、下载及阅读功能。',
-    social_links: [], music_settings: { tracks: [], autoplay: false }, appearance: {}, content_order: {},
+    social_links: [{ label: 'QQ', url: 'https://wpa.qq.com/msgrd?v=3&uin=000000000&site=local-preview' }],
+    music_settings: { tracks: [], autoplay: false }, appearance: {}, content_order: {},
   } });
   await payload.create({ collection: 'announcements', data: { title: '本地联调环境', status: 'published', summary: '这里的账号、文章和文件均为可识别的测试数据，不连接线上数据。', sort: 0 } });
   // The existing JS fixture attaches `notes` after construction; make that
   // actual output shape explicit at this TypeScript-only testing boundary.
   const demo = makeReadingDemo() as unknown as Record<'notes' | 'works' | 'resources' | 'software', Array<{ title: string; category: string; tags: string[]; bodyHTML: string }>>;
-  const slugs = { article: 'local-journal', work: 'local-creative-work', resource: 'github-beginners-complete-guide', resourceFollowup: 'local-resource-followup', software: 'local-software-guide', publicBook: 'local-public-book', vipBook: 'local-vip-book' };
+  const slugs = { article: 'local-journal', work: 'local-creative-work', resource: 'github-beginners-complete-guide', resourceFollowup: 'local-resource-followup', software: 'local-software-guide', publicBook: 'local-public-book', vipBook: 'local-vip-book', trialBook: 'local-trial-book' };
   const catalogFixtures = [
     ['notes', slugs.article, 0],
     ['works', slugs.work, 0],
@@ -89,5 +94,16 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
       body, cover: cover.id, file: vip ? vipFile.id : memberFile.id, date_created: new Date().toISOString(), published_at: published ? new Date().toISOString() : null,
     } });
   }
-  return { ownerId: String(owner.id), readerId: readerIds[0], vipId: readerIds[1], expiredReaderId: readerIds[2], memberFileId: String(memberFile.id), vipFileId: String(vipFile.id), vipIllustrationId: String(vipIllustration.id), slugs };
+  await payload.create({ collection: 'library_entries', data: {
+    title: '本地联调 · VIP 篇章试读', slug: slugs.trialBook, status: 'published',
+    summary: '第一章供登录读者试读，后续篇章需有效 VIP。', category: 'AI', tags: writeBookLabels(['本地测试'], 'AI 智能体'),
+    kind: 'resource-center', vip_only: true, trial_chapter_count: 1, cover: cover.id, file: vipFile.id,
+    published_at: new Date().toISOString(),
+    body: [
+      `<section data-book-chapter="trial-one" data-book-title="第一章 · 试读"><h2>试读正文</h2><p>LOCAL TRIAL OPEN TEXT</p><img src="/api/media/${trialIllustration.id}" alt="试读插图" width="180" height="180"></section>`,
+      `<section data-book-chapter="trial-two" data-book-title="第二章 · 正式篇"><h2>正式阅读</h2><h3>LOCAL TRIAL PRIVATE HEADING</h3><p>LOCAL TRIAL PRIVATE TEXT</p><img src="/api/media/${trialLockedIllustration.id}" alt="正式篇插图" width="180" height="180"></section>`,
+      '<section data-book-chapter="trial-three" data-book-title="第三章 · 正式篇"><h2>下一篇章</h2><p>LOCAL TRIAL THIRD PRIVATE TEXT</p></section>',
+    ].join(''),
+  } });
+  return { ownerId: String(owner.id), readerId: readerIds[0], vipId: readerIds[1], expiredReaderId: readerIds[2], memberFileId: String(memberFile.id), vipFileId: String(vipFile.id), vipIllustrationId: String(vipIllustration.id), trialIllustrationId: String(trialIllustration.id), trialLockedIllustrationId: String(trialLockedIllustration.id), slugs };
 }

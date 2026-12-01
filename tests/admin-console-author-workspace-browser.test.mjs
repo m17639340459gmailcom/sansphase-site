@@ -60,8 +60,10 @@ test(
         const title = shell + ' input[name="title"]';
         const editor = shell + " .tiptap";
         const discard = shell + " .author-discard:not([hidden])";
+        const back = shell + " [data-author-back]";
         const readersLink = 'a[href="#/readers"]';
         const sidebarToggle = "header .RaAppBar-menuButton";
+        const themeToggle = 'header button[aria-label="切换明暗主题"]';
         const sidebar = ".RaSidebar-docked";
         const query = (selector) => "document.querySelector(" + JSON.stringify(selector) + ")";
         const click = (selector) => evaluate(query(selector) + ".click()");
@@ -144,6 +146,59 @@ test(
           duplicateAdmin: false,
         });
 
+        await click(shell + ' [data-author-open="resource-center"]');
+        await wait("!!" + query(shell + " .author-item-list [data-edit]"), "existing books load");
+        await click(shell + " .author-item-list [data-edit]");
+        const access = shell + " .author-book-access";
+        const vip = query(access + ' input[name="vip_only"]');
+        const trial = query(access + " [data-author-book-trial]");
+        const count = query(access + ' input[name="trial_chapter_count"]');
+        await wait(`${vip}?.checked && !${trial}?.hidden && !!${count}`, "book editor loads existing VIP settings");
+        await evaluate(`(() => {
+          ${count}.valueAsNumber = 1;
+          ${count}.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await evaluate(vip + ".click()");
+        assert.equal(await evaluate(`${trial}.hidden && ${count}.disabled && !${count}.getClientRects().length`), true);
+        await evaluate(vip + ".focus()");
+        await call("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+        await call("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+        await wait(`${vip}.checked`, "keyboard enables VIP chapters");
+        assert.equal(await evaluate(`!${trial}.hidden && !${count}.disabled && ${count}.getClientRects().length > 0`), true);
+        assert.equal(await evaluate(`${count}.valueAsNumber`), 1, "a temporary toggle preserves the unsaved trial count");
+        for (const mode of ["dark", "light"]) {
+          const accessMode = `getComputedStyle(${query(access)}).colorScheme`;
+          if (await evaluate(accessMode) !== mode) await click(themeToggle);
+          await wait(`${accessMode} === ${JSON.stringify(mode)}`, `${mode} book editor theme is active`);
+          await evaluate(vip + ".focus()");
+          assert.deepEqual(await evaluate(`(() => {
+            const group = getComputedStyle(${query(access)});
+            const trialField = getComputedStyle(${count});
+            const titleField = getComputedStyle(${query(title)});
+            return {
+              transparent: group.backgroundColor === 'rgba(0, 0, 0, 0)' && group.backgroundImage === 'none',
+              mismatchedStyles: ['backgroundColor', 'borderColor', 'borderRadius', 'color', 'fontSize']
+                .filter(property => trialField[property] !== titleField[property]),
+            };
+          })()`), { transparent: true, mismatchedStyles: [] }, `${mode} trial controls match the surrounding form`);
+          const countBorder = `getComputedStyle(${count}).borderTopColor`;
+          const restingBorder = await evaluate(countBorder);
+          await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+          await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+          await wait(`document.activeElement === ${count} && ${count}.matches(":focus-visible")`, `${mode} trial count takes keyboard focus`);
+          assert.notEqual(await evaluate(countBorder), restingBorder, `${mode} trial count highlights its border`);
+          assert.deepEqual(await evaluate(`(() => {
+            const field = getComputedStyle(${count});
+            return [field.outlineStyle, field.boxShadow];
+          })()`), ["none", "none"], `${mode} trial count has no second focus ring`);
+        }
+        await click(back);
+        await wait("!!" + query(discard), "changing VIP settings marks the book form dirty");
+        await click(discard + " [data-discard]");
+        await wait("!!" + query(shell + " .author-item-list [data-edit]"), "book list reopens");
+        await click(back);
+        await wait("!!" + query(hub), "author hub reopens from books");
+
         await click(shell + ' [data-author-open="articles"]');
         await wait("!!" + query(shell + " .author-item-list [data-edit]"), "existing articles load");
         await evaluate(`[...document.querySelectorAll(${JSON.stringify(shell + " .author-item-list [data-edit]")})]
@@ -152,7 +207,6 @@ test(
 
         const editorFrame = shell + " .author-editor-wrap";
         const formattingOptions = editorFrame + " .author-text-options > summary";
-        const themeToggle = 'header button[aria-label="切换明暗主题"]';
         const editorBorder = `getComputedStyle(${query(editorFrame)}).borderTopColor`;
         const themeMode = `getComputedStyle(${query(editorFrame)}).colorScheme`;
         for (const mode of ["light", "dark"]) {

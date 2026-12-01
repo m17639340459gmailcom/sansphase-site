@@ -12,6 +12,7 @@ import { uuidPattern, safeLink } from "./content-service.ts";
 import { clientAddress } from './client-ip.ts';
 import { accountSessionLifetimeSeconds } from './auth-session-policy.ts';
 import { bookSubcategoryLimit, normalizeBookSubcategory, readBookLabels, writeBookLabels } from './book-taxonomy.ts';
+import { bookChapterCount } from './book-delivery.ts';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { createPayloadStore } from './payload/store.ts';
 import type { LoginVerification } from './login-verification.ts';
@@ -59,6 +60,8 @@ const file = (value: unknown): string | null =>
 // Payload maintains updatedAt for every write, including imported records whose
 // legacy date_updated is empty. Keep the editor's existing transport field.
 const contentRevision = (row: ContentRow) => row.updatedAt || row.date_updated;
+const isTrialCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 export function validateArticle(input: AuthorInput, kind: ContentKind, previous?: ContentRow | null): ValidatedContent {
   const title = text(input.title),
     slug = text(input.slug, 120);
@@ -116,8 +119,17 @@ export function validateArticle(input: AuthorInput, kind: ContentKind, previous?
   });
   if (['works','resources'].includes(kind) && Object.hasOwn(input,'showcase_cover'))
     result.showcase_cover = file(input.showcase_cover || null);
-  if (kind === 'resource-center' && Object.hasOwn(input,'vip_only'))
-    result.vip_only = input.vip_only === true;
+  if (kind === 'resource-center') {
+    const saved = { ...previous, ...previous?.pending_content };
+    const vipOnly = Object.hasOwn(input, 'vip_only') ? input.vip_only === true : saved.vip_only === true;
+    const hasTrialCount = Object.hasOwn(input, 'trial_chapter_count');
+    const trialCount = hasTrialCount ? input.trial_chapter_count : saved.trial_chapter_count;
+    if (hasTrialCount && trialCount != null && !isTrialCount(trialCount))
+      throw fail('试读篇章数必须是大于或等于 0 的整数。');
+    if (Object.hasOwn(input, 'vip_only') || Object.hasOwn(saved, 'vip_only')) result.vip_only = vipOnly;
+    if (vipOnly || hasTrialCount || Object.hasOwn(input, 'vip_only') || Object.hasOwn(saved, 'trial_chapter_count'))
+      result.trial_chapter_count = vipOnly && isTrialCount(trialCount) ? trialCount : 0;
+  }
   if (kind === "articles")
     result.attachments = (
       Array.isArray(input.attachments) ? input.attachments : []
@@ -255,6 +267,10 @@ export function createAuthorService({
     )
       throw fail("内容已在其他窗口修改，请重新打开后编辑。", 409);
     const values = validateArticle(body, kind as ContentKind, previous);
+    const trialCount = values.trial_chapter_count;
+    if (action === 'publish' && kind === 'resource-center' && values.vip_only === true &&
+        isTrialCount(trialCount) && trialCount > 0 && trialCount >= bookChapterCount({ title: values.title, bodyHTML: values.body }))
+      throw fail('试读篇章数必须小于全书篇章数。若要公开整本书，请关闭 VIP 篇章。');
     if (values.body !== undefined) values.body = persistedBody(values.body);
     if (action === "draft" && previous?.status === "published") {
       await store.save(spec.collection, id, { pending_content: values }, token);

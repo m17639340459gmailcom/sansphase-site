@@ -8,15 +8,16 @@ import { richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
 import { cleanMusic, cleanAppearance } from "./profile-settings.ts";
 import {createPublicSnapshotCache} from './public-snapshot.ts';
 import { readBookLabels } from "./book-taxonomy.ts";
+import { bookTrialChapterCount, bookTrialImageSources } from "./book-delivery.ts";
 import type { createPayloadStore } from './payload/store.ts';
 
-type ImageSize = { width?: number; height?: number };
+type ImageSize = { width?: number; height?: number; mime?: string };
 type MediaFile = { id: string; title?: string; filename_download?: string; filesize?: number };
 type ContentRow = {
   id: string; slug: string; status: string; kind?: string; title?: string; summary?: string;
   category?: string; tags?: unknown[]; body?: string; cover?: string; showcase_cover?: string;
   image?: string; link?: string; published_at?: string | null; date_created?: string;
-  vip_only?: boolean; imageDimensions?: Record<string, ImageSize>;
+  vip_only?: boolean; trial_chapter_count?: number | null; imageDimensions?: Record<string, ImageSize>;
   attachments?: Array<{ directus_files_id: MediaFile | null }>;
   file?: MediaFile | null; external_url?: string;
 };
@@ -48,6 +49,9 @@ const publishedFilter = {
 export const isPublished = (row: Pick<ContentRow, 'status' | 'published_at'>, now = Date.now()) =>
   row.status === "published" &&
   (!row.published_at || Date.parse(row.published_at) <= now);
+const isProtectedBook = (row: ContentRow) => row.kind === 'resource-center' && row.vip_only === true;
+const isTrialImage = (image: ImageSize | undefined) =>
+  (image?.width ?? 0) > 0 && (image?.height ?? 0) > 0 && /^image\/(avif|gif|jpeg|png|webp)$/.test(image?.mime || '');
 
 type ResourceActivityKind = 'resourceCenter' | 'materials' | 'works' | 'software';
 type ResourceActivityDay = { date: string } & Record<ResourceActivityKind, number>;
@@ -215,7 +219,7 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
     summary: row.summary || "",
     category: row.category || "随笔",
     ...(row.kind === "resource-center"
-      ? { vipOnly: row.vip_only === true, ...readBookLabels(row.tags) }
+      ? { vipOnly: row.vip_only === true, trialChapterCount: row.trial_chapter_count ?? 0, ...readBookLabels(row.tags) }
       : { tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === "string") : [] }),
     date: row.published_at || row.date_created,
     coverSrc: uuidPattern.test(row.cover || '') ? mediaPath(row.cover, media, preview, 960) + '&view=content' : '',
@@ -280,6 +284,13 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
     const publicMedia = new Set<string>();
     const memberMedia = new Set<string>();
     const vipMedia = new Set<string>();
+    const publishedLibrary = (library || []).filter(row => isPublished(row));
+    const vipDownloadIds = new Set<string>();
+    for (const row of publishedLibrary.filter(isProtectedBook)) {
+      for (const id of [row.file?.id, ...(row.attachments || []).map(attachment => attachment.directus_files_id?.id)]) {
+        if (id) vipDownloadIds.add(id.toLowerCase());
+      }
+    }
     const data = {
       source: "cms",
       works: [] as Array<ReturnType<typeof note> & Record<string, unknown>>,
@@ -320,12 +331,12 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
         })),
     };
     for (const track of data.profile?.music?.tracks || []) if(track.url.startsWith('/api/media/')) publicMedia.add(track.url.split('/').at(-1) as string);
-    for (const row of library || []) {
-      if (!isPublished(row) || !["works", "resources", "software", "resource-center"].includes(row.kind || ''))
+    for (const row of publishedLibrary) {
+      if (!["works", "resources", "software", "resource-center"].includes(row.kind || ''))
         continue;
-      const protectedBook = row.kind === 'resource-center' && row.vip_only === true;
+      const protectedBook = isProtectedBook(row);
       const itemMedia = protectedBook ? vipMedia : memberMedia;
-      data[row.kind as LibraryKind].push({
+      const item = {
         ...note(row, itemMedia),
         file: row.file?.filename_download || "",
         fileSize: row.file?.filesize || null,
@@ -336,10 +347,18 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
           row.file?.filename_download?.split(".").at(-1)?.toUpperCase() ||
           "资料",
         externalUrl: safeLink(row.external_url),
-      });
-      // Cover art remains visible in the public catalogue while the body and
-      // downloadable media require an active membership.
-      if (protectedBook && row.cover && uuidPattern.test(row.cover)) memberMedia.add(row.cover);
+      };
+      if (row.kind === 'resource-center') Object.assign(item,{trialChapterCount:bookTrialChapterCount(item)});
+      if (protectedBook) {
+        // A published VIP book's downloads cannot acquire access from any VIP
+        // book's cover or trial. Other published references set their own access.
+        if (row.cover && uuidPattern.test(row.cover) && !vipDownloadIds.has(row.cover.toLowerCase())) memberMedia.add(row.cover);
+        for (const source of bookTrialImageSources(item)) {
+          const id = /^\/api\/media\/([0-9a-f-]+)\?/.exec(source)?.[1];
+          if (id && uuidPattern.test(id) && !vipDownloadIds.has(id) && isTrialImage(row.imageDimensions?.[id])) memberMedia.add(id);
+        }
+      }
+      data[row.kind as LibraryKind].push(item);
     }
     for(const kind of ['works','resources','software','resource-center'] as LibraryKind[])
       data[kind]=applyContentOrder(data[kind],profile?.content_order?.[kind],'recordId');
@@ -355,6 +374,7 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
       const media = new Set<string>();
       if(kind==='resource-center'){
         const item=note(row,media,id);
+        Object.assign(item,{trialChapterCount:bookTrialChapterCount(item)});
         // Private previews use the existing owner-authorized media route.
         item.bodyHTML=item.bodyHTML.replace(/\/api\/media\/[0-9a-f-]{36}[^"\s<]*/gi,source=>source.replace('/api/media/','/api/author/media/').replace(/(?:&amp;|&)preview=[^&\s"]+/g,''));
         item.coverSrc=row.cover?`/api/author/media/${row.cover}?w=960`:'';

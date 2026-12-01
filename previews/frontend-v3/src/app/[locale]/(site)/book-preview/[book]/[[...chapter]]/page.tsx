@@ -46,7 +46,13 @@ export default async function AuthorBookPreviewPage({ params }: Props) {
       summary: draft.summary,
       category: draft.category,
       vipOnly: draft.vipOnly,
-      chapters: draft.book.chapters.map((item) => ({ id: item.id, href: `${href}/${encodeURIComponent(item.id)}`, title: item.title })),
+      trialChapterCount: draft.trialChapterCount,
+      chapters: draft.book.chapters.map((item, index) => ({
+        id: item.id,
+        href: `${href}/${encodeURIComponent(item.id)}`,
+        title: item.title,
+        requiresVip: draft.vipOnly && index >= draft.trialChapterCount,
+      })),
     }}
   />;
 }

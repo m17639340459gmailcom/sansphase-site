@@ -3,6 +3,20 @@ import test from 'node:test';
 import { createFrontendIntegrationPreview } from '../scripts/preview-frontend-integration.ts';
 
 const builtV3 = process.env.SANSPHASE_TEST_V3_BUILD;
+const localVipContact = 'https://wpa.qq.com/msgrd?v=3&amp;uin=000000000&amp;site=local-preview';
+
+function assertVipContact(html: string, uid: string, returnPath: string) {
+  assert.match(html, /<\w+\b[^>]*\bdata-book-vip-access(?:\s|=|>)/);
+  const contact = html.match(/<a\b[^>]*\bdata-vip-contact(?=[\s=>])[^>]*>/)?.[0];
+  assert.ok(contact, 'the membership panel provides a direct author contact');
+  assert.ok(contact.includes(`href="${localVipContact}"`));
+  assert.match(contact, /\btarget="_blank"/);
+  assert.match(contact, /\brel="(?:[^" ]+ )*noreferrer(?: [^" ]+)*"/);
+  assert.match(html, /<button\b[^>]*\bdata-vip-copy-uid(?:\s|=|>)/);
+  assert.match(html, new RegExp(`\\b${uid}\\b`));
+  const refresh = html.match(/<a\b[^>]*\bdata-vip-refresh(?=[\s=>])[^>]*>/)?.[0];
+  assert.ok(refresh?.includes(`href="${returnPath}"`), 'refresh keeps the reader on the requested chapter');
+}
 
 test('V3 resource centre uses existing chapter, reader and VIP permissions', { skip: !builtV3, timeout: 240000 }, async t => {
   const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: builtV3 });
@@ -29,18 +43,30 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     return header.split(';')[0];
   }
 
-  const { publicBook, vipBook } = preview.fixtures.slugs;
+  const { publicBook, vipBook, trialBook } = preview.fixtures.slugs;
   const vipChapter = `/resources/${vipBook}/local-two`;
   const ordinaryChapter = `/resources/${publicBook}/local-three`;
   const vipDownload = `/api/media/${preview.fixtures.vipFileId}?download=1`;
   const vipIllustration = `/api/media/${preview.fixtures.vipIllustrationId}?view=content`;
+  const trialStart = `/resources/${trialBook}/trial-one`;
+  const trialContinuation = `/resources/${trialBook}/trial-two`;
+  const trialIllustration = `/api/media/${preview.fixtures.trialIllustrationId}?view=content`;
+  const lockedIllustration = `/api/media/${preview.fixtures.trialLockedIllustrationId}?view=content`;
+  const trialQuery = `kind=resource-center&id=${trialBook}&public=1`;
+  const privateTrialContent = /LOCAL TRIAL (?:PRIVATE|THIRD PRIVATE)/;
   const guest = await page(`/en${vipChapter}`);
   assert.ok(guest.includes(`href="/en/account?return=${encodeURIComponent(`/en${vipChapter}`)}"`));
   assert.doesNotMatch(guest, /LOCAL VIP CHAPTER TWO/);
   assert.doesNotMatch(guest, /<header data-article-heading/);
+  assert.doesNotMatch(guest, /data-vip-copy-uid|\b98000[13]\b/);
+  const guestTrial = await page(`/en${trialStart}`);
+  assert.ok(guestTrial.includes(`href="/en/account?return=${encodeURIComponent(`/en${trialStart}`)}"`));
+  assert.doesNotMatch(guestTrial, /LOCAL TRIAL OPEN TEXT/);
+  assert.equal((await get(trialIllustration)).status, 404);
 
-  for (const email of ['reader@example.test', 'expired@example.test']) {
-    const cookie = await login(email);
+  const ordinaryCookie = await login('reader@example.test');
+  const expiredCookie = await login('expired@example.test');
+  for (const [cookie, uid] of [[ordinaryCookie, '980001'], [expiredCookie, '980003']] as const) {
     const shelf = await page('/resources', cookie);
     assert.ok(shelf.includes(`/resources/${publicBook}`));
     assert.ok(shelf.includes(`/resources/${vipBook}`));
@@ -55,16 +81,49 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     const legacy = await page(`${ordinaryChapter}?part=2`, cookie);
     assert.match(legacy, /LOCAL PUBLIC CHAPTER THREE.*LOCAL CHAPTER CONTINUATION 13/s);
     const locked = await page(vipChapter, cookie);
+    assertVipContact(locked, uid, vipChapter);
     assert.doesNotMatch(locked, /LOCAL VIP CHAPTER TWO/);
     assert.ok(!locked.includes(vipDownload));
     assert.equal((await get(vipDownload, cookie)).status, 404);
     assert.equal((await get(vipIllustration, cookie)).status, 404);
+
+    assert.ok(shelf.includes(`/resources/${trialBook}`));
+    assert.match(shelf, /可试读/);
+    const trial = await page(trialStart, cookie);
+    assert.match(trial, /LOCAL TRIAL OPEN TEXT/);
+    assert.ok(trial.includes(`href="${trialContinuation}"`));
+    assert.match(trial, /下一章 · VIP/);
+    assert.doesNotMatch(trial, privateTrialContent);
+    assert.ok(!trial.includes(vipDownload));
+    const trialLock = await page(trialContinuation, cookie);
+    assert.match(trialLock, /data-book-chapter-locked/);
+    assertVipContact(trialLock, uid, trialContinuation);
+    assert.ok(trialLock.includes(`href="${trialStart}"`));
+    assert.doesNotMatch(trialLock, privateTrialContent);
+    assert.ok(!trialLock.includes(lockedIllustration) && !trialLock.includes(vipDownload));
+    const detailResponse = await get(`/api/content?view=detail&${trialQuery}`, cookie);
+    assert.equal(detailResponse.status, 200);
+    const detail = await detailResponse.json();
+    assert.equal(detail.item.trialChapterCount, 1);
+    assert.equal(detail.item.book.chapters.length, 3);
+    assert.deepEqual(detail.item.book.chapters[1], {
+      id: 'trial-two', title: '第二章 · 正式篇', requiresVip: true, locked: true, parts: 0, headings: [],
+    });
+    assert.doesNotMatch(JSON.stringify(detail), privateTrialContent);
+    for (const chapter of ['trial-two', 'trial-three']) {
+      const direct = await get(`/api/content?view=book-part&${trialQuery}&chapter=${chapter}`, cookie);
+      assert.equal(direct.status, 403);
+      assert.equal((await direct.json()).code, 'VIP_REQUIRED');
+    }
+    assert.equal((await get(trialIllustration, cookie)).status, 200);
+    assert.equal((await get(lockedIllustration, cookie)).status, 404);
   }
 
-  for (const [email, kind] of [['vip@example.test', 'reader'], ['owner@example.test', 'author']] as const) {
-    const cookie = await login(email, kind);
+  const ownerCookie = await login('owner@example.test', 'author');
+  for (const cookie of [await login('vip@example.test'), ownerCookie]) {
     const chapter = await page(vipChapter, cookie);
     assert.match(chapter, /LOCAL VIP CHAPTER TWO/);
+    assert.doesNotMatch(chapter, /data-book-vip-access/);
     const heading = chapter.match(/<header data-article-heading[^>]*>(.*?)<\/header>/s)?.[1] ?? '';
     assert.match(heading, /data-article-cover/);
     assert.match(heading, /data-article-context.*本地联调 · VIP 阅读测试.*目录第 2 项.*本书发布于/s);
@@ -78,7 +137,34 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     assert.equal((await get(vipIllustration, cookie)).status, 200);
     await page(`${vipChapter}?part=2`, cookie, 404);
     await page('/resources/local-book-draft', cookie, 404);
+    const continuation = await page(trialContinuation, cookie);
+    assert.match(continuation, /LOCAL TRIAL PRIVATE TEXT/);
+    assert.match(continuation, /LOCAL TRIAL PRIVATE HEADING/);
+    assert.doesNotMatch(continuation, /data-book-chapter-locked|data-book-vip-access/);
+    assert.equal((await get(lockedIllustration, cookie)).status, 200);
   }
 
-  assert.doesNotMatch(await page(vipChapter), /LOCAL VIP CHAPTER TWO/, 'authenticated HTML must not leak on a later guest request');
+  assert.doesNotMatch(await page(vipChapter), /LOCAL VIP CHAPTER TWO|data-vip-copy-uid|\b98000[13]\b/, 'authenticated HTML must not leak on a later guest request');
+  const guestContinuation = await page(trialContinuation);
+  assert.doesNotMatch(guestContinuation, privateTrialContent, 'trial locks must hold after privileged requests');
+  assert.doesNotMatch(guestContinuation, /data-vip-copy-uid|\b98000[13]\b/);
+
+  const ownerHeaders = { Cookie: ownerCookie, Origin: preview.origin, 'X-Author-Request': '1', 'Content-Type': 'application/json' };
+  const { readerId } = preview.fixtures;
+  const granted = await fetch(`${preview.origin}/api/manage/readers/${readerId}/vip-grant`, {
+    method: 'POST', headers: ownerHeaders, body: JSON.stringify({ confirmId: readerId }), signal: AbortSignal.timeout(15000),
+  });
+  assert.equal(granted.status, 200);
+  const unlocked = await page(trialContinuation, ordinaryCookie);
+  assert.match(unlocked, /LOCAL TRIAL PRIVATE TEXT/);
+  assert.doesNotMatch(unlocked, /data-book-vip-access/, 'the same reader session reads the chapter after the author grants VIP');
+
+  const removed = await fetch(`${preview.origin}/api/author/profile`, {
+    method: 'PATCH', headers: ownerHeaders, body: JSON.stringify({ name: '無相', social_links: [] }), signal: AbortSignal.timeout(15000),
+  });
+  assert.equal(removed.status, 200);
+  const contactUnavailable = await page(trialContinuation, expiredCookie);
+  assert.match(contactUnavailable, /开通渠道暂不可用/);
+  assert.doesNotMatch(contactUnavailable, /<a\b[^>]*\bdata-vip-contact(?=[\s=>])/);
+  assert.doesNotMatch(contactUnavailable, privateTrialContent);
 });

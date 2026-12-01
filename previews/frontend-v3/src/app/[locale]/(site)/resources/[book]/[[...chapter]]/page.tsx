@@ -4,11 +4,13 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { BookVipAccess } from "@/components/resources/book-vip-access";
 import { ResourceAccessMessage } from "@/components/resources/resource-access-message";
 import { ResourceBookReader } from "@/components/resources/resource-book-reader";
 import { PageHeader } from "@/components/ui/page-header";
 import { localize } from "@/data/sansphase";
 import { bookCategories, demoBooks, demoChapterDownload, resolveDemoBook, type BookChapter, type DemoBook } from "@/data/sansphase-library";
+import { localizedPath } from "@/i18n/paths";
 import { routing } from "@/i18n/routing";
 import { bookChapterReadingTime } from "@/lib/book-reading-time";
 import { renderMdx } from "@/lib/mdx";
@@ -108,34 +110,41 @@ async function PublishedBookPage({ origin, values, search }: {
   const result = await readSiteBook(origin, cookie, slug);
   if (result.status === "missing") notFound();
   if (result.status !== "ready") {
-    return <PublishedBookAccess locale={locale} state={result.status} returnTo={readingPath} title={result.status === "vip-required" ? result.book?.title : undefined} />;
+    return <PublishedBookAccess origin={origin} cookie={cookie} locale={locale} state={result.status} returnTo={readingPath} title={result.status === "vip-required" ? result.book?.title : undefined} />;
   }
 
   const book = result.book;
   const chapterIndex = book.chapters.findIndex((item) => item.id === selectedId);
   if (selectedId && chapterIndex < 0) notFound();
-  const selected = book.chapters[chapterIndex];
-  if (selected && requestedPart > selected.parts) notFound();
-  const chapter = selected && await readSiteBookChapter(origin, cookie, slug, book.revision, selected, target ?? requestedPart - 1);
-  if (chapter && chapter.status !== "ready") {
-    return <PublishedBookAccess locale={locale} state={chapter.status} returnTo={chapter.status === "changed" ? chapterPath : readingPath} title={book.title} />;
+  const selected = chapterIndex < 0 ? undefined : book.chapters[chapterIndex];
+  const readable = selected && !selected.locked ? selected : undefined;
+  if (readable && requestedPart > readable.parts) notFound();
+  const chapterResult = readable
+    ? await readSiteBookChapter(origin, cookie, slug, book.revision, readable, target ?? requestedPart - 1)
+    : undefined;
+  if (chapterResult && chapterResult.status !== "ready" && (chapterResult.status !== "vip-required" || !book.trialChapterCount)) {
+    const { status } = chapterResult;
+    return <PublishedBookAccess origin={origin} cookie={cookie} locale={locale} state={status} returnTo={status === "changed" ? chapterPath : readingPath} title={book.title} />;
   }
+  const chapter = chapterResult?.status === "ready" ? chapterResult : undefined;
+  const chapterLocked = Boolean(selected?.locked || chapterResult?.status === "vip-required");
   const bookCover = book.cover ? {
     src: book.cover, width: book.coverSize?.width ?? 960, height: book.coverSize?.height ?? 540, unoptimized: true,
   } : undefined;
   return <ResourceBookReader
     published
-    reading={{ key: book.readingKey, revision: book.revision, part: chapter?.part, target: target ?? undefined, relocated: chapter?.relocated }}
+    reading={chapterLocked ? undefined : { key: book.readingKey, revision: book.revision, part: chapter?.part, target: target ?? undefined, relocated: chapter?.relocated }}
     chapterIndex={chapterIndex}
-    chapterHeading={chapter ? {
+    vipAccess={chapterLocked ? <BookVipAccess origin={origin} cookie={cookie} chapter returnTo={localizedPath(locale, readingPath)} /> : undefined}
+    chapterHeading={selected ? {
       cover: bookCover && { ...bookCover, alt: book.title },
       bookPublicationDate: book.date,
-      readingMinutes: bookChapterReadingTime(chapter.fragments, locale),
+      readingMinutes: chapter ? bookChapterReadingTime(chapter.fragments, locale) : undefined,
     } : undefined}
     body={chapter?.fragments.map((html, index) => (
       <div key={index} className="contents" data-book-part={index} dangerouslySetInnerHTML={{ __html: html }} />
     ))}
-    subsections={selected?.headings.map((heading) => ({
+    subsections={chapterLocked ? undefined : selected?.headings.map((heading) => ({
       ...heading,
       href: `${chapterPath}?${siteBookPositionQuery(heading)}`,
     }))}
@@ -147,12 +156,21 @@ async function PublishedBookPage({ origin, values, search }: {
       summary: book.description,
       category: book.category,
       vipOnly: book.vipOnly,
-      chapters: book.chapters.map((item) => ({ id: item.id, title: item.title, href: `${book.href}/${encodeURIComponent(item.id)}` })),
+      trialChapterCount: book.trialChapterCount,
+      chapters: book.chapters.map((item) => ({
+        id: item.id,
+        title: item.title,
+        href: `${book.href}/${encodeURIComponent(item.id)}`,
+        locked: item.locked || (item.id === selectedId && chapterLocked),
+        requiresVip: item.requiresVip || (item.id === selectedId && chapterLocked),
+      })),
     }}
   />;
 }
 
-async function PublishedBookAccess({ locale, state, title, returnTo }: {
+async function PublishedBookAccess({ origin, cookie, locale, state, title, returnTo }: {
+  origin: string;
+  cookie: string | null;
   locale: string;
   state: "sign-in" | "vip-required" | "changed";
   title?: string;
@@ -162,7 +180,9 @@ async function PublishedBookAccess({ locale, state, title, returnTo }: {
   return <>
     <PageHeader eyebrow={t("navTitle")} title={t("chapters")} />
     <div className="container-x pb-12 pt-5 sm:pb-16">
-      <ResourceAccessMessage state={state} locale={locale} returnTo={returnTo} bookTitle={title} />
+      {state === "vip-required"
+        ? <BookVipAccess origin={origin} cookie={cookie} returnTo={localizedPath(locale, returnTo)} bookTitle={title} />
+        : <ResourceAccessMessage state={state} locale={locale} returnTo={returnTo} bookTitle={title} />}
     </div>
   </>;
 }

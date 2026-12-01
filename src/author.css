@@ -170,6 +170,45 @@ body.community-open[data-community-theme="light"] .author-dialog {
   color: #c5d2e2;
   opacity: 1;
 }
+.author-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  margin-top: 16px;
+}
+.author-checkbox input {
+  flex: none;
+  accent-color: var(--blog-accent, #a6cff0);
+  width: 16px;
+  height: 16px;
+  margin: 2px 0;
+}
+.author-book-access {
+  margin-bottom: 16px;
+}
+.author-book-access .author-checkbox {
+  cursor: pointer;
+}
+.author-book-access .author-checkbox input {
+  accent-color: var(--signal);
+}
+.author-book-access .author-checkbox input:focus-visible + span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.author-book-trial {
+  margin-block-start: 10px;
+  margin-inline-start: 24px;
+}
+.author-book-trial .author-field {
+  max-width: 144px;
+  margin-bottom: 4px;
+}
+.author-book-trial .author-description {
+  margin: 0;
+  font-size: 12px;
+}
 .author-two {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -570,7 +609,3 @@ body.community-open[data-community-theme="light"] .author-dialog {
 .author-background-actions button { min-height: 32px; padding: 6px 8px; font-size: 12px; }
 .author-deleted-backgrounds summary { cursor: pointer; font-size: 13px; padding: 10px 0; }
 @media(max-width: 440px) { .author-background-gallery { grid-template-columns: 1fr; } }
-.author-vip-setting {display:flex;gap:12px;align-items:flex-start;padding:14px 16px;margin:14px 0;border:1px solid rgba(179,197,220,.4);background:rgba(23,36,54,.55);cursor:pointer}
-.author-vip-setting input {margin:3px 0 0;accent-color:#b5cbea}
-.author-vip-setting span {display:grid;gap:5px}
-.author-vip-setting small {color:#c4cfdf;line-height:1.55}

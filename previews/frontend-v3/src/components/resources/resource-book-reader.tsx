@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Download } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Download, LockKeyhole } from "lucide-react";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import type { ComponentProps, ReactNode } from "react";
@@ -14,7 +14,7 @@ import { cn, formatDate } from "@/lib/utils";
 import { BookDirectoryPane, type BookDirectorySection } from "./book-directory-pane";
 import { PublishedBookReadingTools, type PublishedBookReading } from "./published-book-reading-tools";
 
-type ReaderChapter = { id: string; href: string; title: string; summary?: string; number?: number };
+type ReaderChapter = { id: string; href: string; title: string; summary?: string; number?: number; locked?: boolean; requiresVip?: boolean };
 type ReaderBook = {
   href: string;
   title: string;
@@ -22,6 +22,7 @@ type ReaderBook = {
   overview?: string;
   category: string;
   vipOnly: boolean;
+  trialChapterCount?: number;
   chapters: readonly ReaderChapter[];
 };
 type ChapterHeading = Pick<ComponentProps<typeof ArticleHeading>, "author" | "cover" | "readingMinutes"> & {
@@ -39,7 +40,7 @@ async function BookReadingToolsLocale({ children }: { children: ReactNode }) {
   return <NextIntlClientProvider messages={{ Library: messages }}>{children}</NextIntlClientProvider>;
 }
 
-export async function ResourceBookReader({ book, chapterIndex, chapterHeading, body, download, cover, draft = false, published = false, bookDownload, reading, subsections, localSample = false }: {
+export async function ResourceBookReader({ book, chapterIndex, chapterHeading, body, download, cover, draft = false, published = false, bookDownload, reading, subsections, vipAccess, localSample = false }: {
   book: ReaderBook;
   chapterIndex: number;
   chapterHeading?: ChapterHeading;
@@ -51,6 +52,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
   bookDownload?: string;
   reading?: PublishedBookReading;
   subsections?: readonly BookDirectorySection[];
+  vipAccess?: ReactNode;
   localSample?: boolean;
 }) {
   const chapter = book.chapters[chapterIndex];
@@ -58,6 +60,17 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
   const next = book.chapters[chapterIndex + 1];
   const [t, locale] = await Promise.all([getTranslations("Library"), getLocale()]);
   const bookPublicationDate = chapterHeading?.bookPublicationDate;
+  const hasTrial = Boolean(book.trialChapterCount);
+
+  function chapterAccessLabel(item: ReaderChapter) {
+    if (!hasTrial) return null;
+    return (
+      <span className="ms-auto inline-flex shrink-0 items-center gap-1 text-xs text-muted">
+        {item.locked && <LockKeyhole aria-hidden className="size-3" />}
+        {t(item.requiresVip ? "vip" : "trialChapter")}
+      </span>
+    );
+  }
 
   return (
     <>
@@ -90,7 +103,8 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
                   <li key={item.id}>
                     <Link href={item.href} prefetch={false} aria-current={chapter?.id === item.id ? "page" : undefined} data-section-chapter={item.id} className={chapterLink}>
                       <span className="w-5 shrink-0 font-mono text-xs text-muted">{String(index + 1).padStart(2, "0")}</span>
-                      {item.title}
+                      <span className="min-w-0">{item.title}</span>
+                      {chapterAccessLabel(item)}
                     </Link>
                     {chapter?.id === item.id && Boolean(subsections?.length) && (
                       <details open className="group/sections ms-5 border-s border-line ps-3">
@@ -139,12 +153,14 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
                 )}
               />
             ) : <h2 className="text-pretty font-display text-2xl font-semibold tracking-tight">{t("overview")}</h2>}
-            {reading && (
+            {reading && !chapter?.locked && (
               <BookReadingToolsLocale>
                 <PublishedBookReadingTools key={reading.key} reading={reading} chapter={chapter} chapters={book.chapters} />
               </BookReadingToolsLocale>
             )}
-            {chapter ? (
+            {chapter?.locked ? (
+              <div className="mt-6">{vipAccess}</div>
+            ) : chapter ? (
               <>
                 <ArticleBody id={reading ? PUBLISHED_BOOK_BODY_ID : undefined} className="[&_tr>*:first-child]:whitespace-nowrap">{body}</ArticleBody>
                 {reading && <PublishedArticleIllustrations key={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} bodyId={PUBLISHED_BOOK_BODY_ID} localSample={localSample} />}
@@ -159,7 +175,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   <Tag>{book.category}</Tag>
                   <Tag>{t("chaptersCount", { count: book.chapters.length })}</Tag>
-                  {book.vipOnly && <Tag tone="accent">{t(published ? "vip" : "vipDemo")}</Tag>}
+                  {book.vipOnly && <Tag tone="accent">{t(hasTrial ? "vipTrial" : published ? "vip" : "vipDemo")}</Tag>}
                 </div>
                 {book.overview && <p className="mt-4 max-w-2xl text-pretty text-sm leading-7 text-muted">{book.overview}</p>}
                 {cover}
@@ -172,7 +188,10 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
                   {book.chapters.map((item) => (
                     <li key={item.id}>
                       <Link href={item.href} prefetch={false} className="group block rounded-xl border border-line px-4 py-3 hover:border-accent/40">
-                        <span className="font-medium group-hover:text-accent">{item.title}</span>
+                        <span className="flex items-center gap-2">
+                          <span className="min-w-0 font-medium group-hover:text-accent">{item.title}</span>
+                          {chapterAccessLabel(item)}
+                        </span>
                         {item.summary && <span className="mt-1 block text-sm leading-6 text-muted">{item.summary}</span>}
                       </Link>
                     </li>
@@ -188,7 +207,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
               )}
               {next && (
                 <Link href={next.href} prefetch={false} className="ml-auto inline-flex min-h-11 items-center gap-2 text-accent hover:underline">
-                  {chapter ? t("next") : t("start")} <ArrowRight aria-hidden className="size-4" />
+                  {chapter ? t(next.locked ? "nextVipChapter" : "next") : t("start")} <ArrowRight aria-hidden className="size-4" />
                 </Link>
               )}
             </nav>

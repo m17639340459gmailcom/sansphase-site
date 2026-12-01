@@ -16,6 +16,7 @@ import { getPayload } from "payload";
 import sharp from "sharp";
 import { makePayloadConfig } from "../server/payload/config.ts";
 import { createPayloadStore } from "../server/payload/store.ts";
+import { migrateVipBooks } from "../server/payload/vip-book-migration.ts";
 import {createPublicationRevision} from '../server/payload/publication-revision.ts';
 import { createAuthorService } from "../server/author-service.ts";
 import { createContentService } from "../server/content-service.ts";
@@ -637,6 +638,46 @@ test(
         const publicPart=await (await fetch(origin+`/api/content?public=1&view=book-part&kind=resource-center&id=${input.slug}&chapter=one`)).json();assert.match(publicPart.html,/私有正文/);assert(!publicPart.html.includes('未发布修改'));
         const wrong=await json('content/resources','POST',{...input,slug:'wrong-preview-kind'});
         assert.equal((await fetch(origin+`/?preview=${wrong.id}&previewKind=resource-center`,{headers:{Cookie:cookie}})).status,404);
+      });
+      await t.test('VIP trial drafts retain counts separately from publication and keep full owner preview', async () => {
+        assert.deepEqual(await migrateVipBooks(directory), { changed: false });
+        const input = {
+          title: '篇章试读', slug: 'author-trial-chapters', category: '教程',
+          vip_only: true, trial_chapter_count: 1,
+          body: '<section data-book-chapter="first" data-book-title="试读篇"><h2>章内小节</h2><p>公开篇章</p></section>' +
+            '<section data-book-chapter="second" data-book-title="会员篇"><p>会员篇章正文</p></section>' +
+            '<section data-book-chapter="third" data-book-title="附录篇"><p>草稿仍可预览附录</p></section>',
+        };
+        const route = 'content/resource-center';
+        const draft = await json(route, 'POST', { ...input, action: 'draft' });
+        assert.equal(draft.trial_chapter_count, 1);
+        const path = `${route}/${draft.id}`;
+        const published = await json(path, 'PATCH', { ...input, action: 'publish' });
+        assert.equal(published.trial_chapter_count, 1);
+        const changed = await json(path, 'PATCH', { ...input, trial_chapter_count: 2, action: 'draft' });
+        assert.equal(changed.trial_chapter_count, 2);
+        assert.equal((await json(path)).trial_chapter_count, 2);
+        assert.equal((await payload.findByID({ collection: 'library_entries', id: draft.id })).trial_chapter_count, 1);
+        const preview = new URL(`/api/content?preview=${draft.id}&previewKind=resource-center`, origin);
+        const previewResponse = await fetch(preview, { headers: { Cookie: cookie } });
+        assert.equal(previewResponse.status, 200);
+        const { preview: book } = await previewResponse.json();
+        assert.equal(book.trialChapterCount, 2);
+        assert.equal(book.book.chapters.length, 3);
+        preview.searchParams.set('view', 'book-part');
+        preview.searchParams.set('kind', 'resource-center');
+        preview.searchParams.set('id', input.slug);
+        preview.searchParams.set('chapter', 'third');
+        assert.match((await (await fetch(preview, { headers: { Cookie: cookie } })).json()).html, /草稿仍可预览附录/);
+        assert.equal((await fetch(preview)).status, 401);
+        await json(path, 'PATCH', { ...input, trial_chapter_count: 3, action: 'draft' });
+        const { trial_chapter_count: _ignored, ...olderEditor } = input;
+        await json(path, 'PATCH', { ...olderEditor, action: 'publish' }, 400);
+        assert.equal((await payload.findByID({ collection: 'library_entries', id: draft.id })).trial_chapter_count, 1);
+        assert.equal((await json(path, 'PATCH', { ...input, trial_chapter_count: 2, action: 'publish' })).trial_chapter_count, 2);
+        const history = await payload.findVersions({ collection: 'library_entries', where: { parent: { equals: draft.id } } });
+        assert(history.docs.some(({ version }) => version.trial_chapter_count === 1));
+        assert(history.docs.some(({ version }) => version.trial_chapter_count === 2));
       });
       await t.test(
         "server rendered initial data and revoked sessions",

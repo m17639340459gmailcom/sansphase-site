@@ -2,6 +2,7 @@ import {byteRange} from './server/http-range.ts';
 import {publicBootstrap,publicPage,publicPageResponse} from './server/content-delivery.ts';
 import {publicKind,visibleBootstrap} from './server/reader-access.ts';
 import {bookManifest,bookPart} from './server/book-delivery.ts';
+import {createBookReadLimit} from './server/book-read-limit.ts';
 import {imageSources} from './src/image-sources.mjs';
 import {uploadTimeoutMs} from './src/upload-policy.mjs';
 import {communityHostDocument} from './server/community-host-document.ts';
@@ -68,6 +69,7 @@ export function createPreviewServer({
   diagnosticsService,
 } = {}) {
   const rootPath = resolve(root);
+  const bookReadRetryAfter = createBookReadLimit();
   const communityOpen = communityEnabled === true && Boolean(communityService);
   const shares = createSharePreview({siteOrigin,root:rootPath,communityOnly,communityDestination,invitationEligible,
     snapshot:contentService?.snapshot?.bind(contentService),
@@ -296,9 +298,18 @@ export function createPreviewServer({
             res.end(req.method === 'HEAD' ? undefined : serializeContent({ resourceActivity, ...(includeFeatured ? { featured } : {}) }));
             return;
           }
-          if (path === '/api/content' && ['list','detail','book-part'].includes(view) && !publicKind(requestURL.searchParams.get('kind')) && readerService && !await viewer()) {
-            respond(401, '请先登录后查看此内容。');
-            return;
+          const kind = params.get('kind');
+          if (path === '/api/content' && ['list','detail','book-part'].includes(view) && !publicKind(kind) && readerService) {
+            const reader = await viewer();
+            if (!reader) { respond(401, '请先登录后查看此内容。'); return; }
+            if (view === 'book-part' && kind === 'resource-center' && reader.role === 'reader' && reader.id) {
+              const retryAfter = bookReadRetryAfter(String(reader.id));
+              if (retryAfter) {
+                res.setHeader('Retry-After', String(retryAfter));
+                respond(429, '读取章节过于频繁，请稍后再试。');
+                return;
+              }
+            }
           }
           // Deny restricted reads before rebuilding the shared snapshot. This
           // matters when many visitors or bots request book/article URLs.
@@ -335,7 +346,8 @@ export function createPreviewServer({
             res.end(req.method==='HEAD'?undefined:body);return;
           }
           const access = readerService ? await viewer() : null;
-          const visible = readerService ? visibleBootstrap(snapshot,access) : snapshot;
+          const bookTrials = path === '/api/content' && ['list','detail','book-part'].includes(view);
+          const visible = readerService ? visibleBootstrap(snapshot,access,{bookTrials}) : snapshot;
           const data = path === '/api/content'
             ? view ? publicPage(visible,requestURL.searchParams) : {...visible}
             : publicBootstrap(visible);

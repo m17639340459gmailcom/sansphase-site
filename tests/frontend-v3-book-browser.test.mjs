@@ -6,22 +6,26 @@ import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
 const build = process.env.SANSPHASE_TEST_V3_BUILD;
 const browser = process.env.SANSPHASE_UI_TEST_BROWSER;
 
-test('V3 preserves bookmarks and protected illustrations, and follows the active book subsection', { skip: !build || !browser, timeout: 90000 }, async t => {
+test('V3 preserves bookmarks, follows book subsections and offers author contact at the VIP gate', { skip: !build || !browser, timeout: 90000 }, async t => {
   const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: build });
   t.after(preview.close);
   const slug = preview.fixtures.slugs.vipBook;
   const overview = `/en/resources/${slug}`;
   const chapter = `${overview}/local-two`;
   const media = `/api/media/${preview.fixtures.vipIllustrationId}?view=content`;
-  const signed = await fetch(`${preview.origin}/api/reader/login`, {
-    method: 'POST',
-    headers: { Origin: preview.origin, 'Content-Type': 'application/json', 'X-Reader-Request': '1' },
-    body: JSON.stringify({ email: 'vip@example.test', password: 'DemoLogin2026!' }),
-  });
-  assert.equal(signed.status, 200);
-  const cookie = signed.headers.get('set-cookie')?.split(';')[0];
-  assert.ok(cookie);
-  const cookieSeparator = cookie.indexOf('=');
+  async function login(email) {
+    const signed = await fetch(`${preview.origin}/api/reader/login`, {
+      method: 'POST',
+      headers: { Origin: preview.origin, 'Content-Type': 'application/json', 'X-Reader-Request': '1' },
+      body: JSON.stringify({ email, password: 'DemoLogin2026!' }),
+    });
+    assert.equal(signed.status, 200);
+    const session = signed.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(session);
+    return session;
+  }
+  const cookie = await login('vip@example.test');
+  const ordinaryCookie = await login('reader@example.test');
   const response = await fetch(`${preview.origin}/api/content?view=detail&kind=resource-center&id=${slug}`, { headers: { Cookie: cookie } });
   assert.equal(response.status, 200);
   const { item } = await response.json();
@@ -54,9 +58,13 @@ test('V3 preserves bookmarks and protected illustrations, and follows the active
       const page = await evaluate(`({ path: location.pathname, search: location.search, language: document.documentElement.lang, main: document.querySelector('main')?.innerText.slice(0, 400), readingLabels: [...document.querySelectorAll('article details [aria-label]')].map(element => element.getAttribute('aria-label')) })`).catch(() => null);
       assert.fail(`Browser expression did not become true: ${expression}\n${JSON.stringify(page)}`);
     };
+    async function installCookie(session) {
+      const separator = session.indexOf('=');
+      const installed = await call('Network.setCookie', { url: preview.origin, name: session.slice(0, separator), value: session.slice(separator + 1), httpOnly: true, sameSite: 'Strict' });
+      assert.equal(installed.success, true);
+    }
     await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 650, deviceScaleFactor: 1, mobile: false });
-    const installed = await call('Network.setCookie', { url: preview.origin, name: cookie.slice(0, cookieSeparator), value: cookie.slice(cookieSeparator + 1), httpOnly: true, sameSite: 'Strict' });
-    assert.equal(installed.success, true);
+    await installCookie(cookie);
     await call('Page.navigate', { url: `${preview.origin}/__local-test` });
     await waitFor(`location.origin === ${JSON.stringify(preview.origin)} && location.pathname === '/__local-test' && !!document.querySelector('h1')`);
     await evaluate(`localStorage.setItem('sansphase-book-reading-v1', ${JSON.stringify(previous)})`);
@@ -157,6 +165,39 @@ test('V3 preserves bookmarks and protected illustrations, and follows the active
 
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
     await waitFor(`getComputedStyle(${chapterNav}).position === 'static' && getComputedStyle(document.querySelector('[data-book-directory]')).overflowY === 'visible'`);
+
+    await installCookie(ordinaryCookie);
+    const trial = `/resources/${preview.fixtures.slugs.trialBook}/trial-one`;
+    const locked = `/resources/${preview.fixtures.slugs.trialBook}/trial-two`;
+    const trialBody = `document.querySelector('#published-book-body')?.textContent.includes('LOCAL TRIAL OPEN TEXT')`;
+    await call('Page.navigate', { url: preview.origin + trial });
+    await waitFor(`location.pathname === ${JSON.stringify(trial)} && ${trialBody}`);
+    const nextTrialLink = `document.querySelector('article nav a[href="${locked}"]')`;
+    assert.match(await evaluate(`${nextTrialLink}?.textContent`), /下一章 · VIP/);
+    await evaluate(`${nextTrialLink}.click()`);
+    const prompt = "document.querySelector('[data-book-chapter-locked]')";
+    await waitFor(`location.pathname === ${JSON.stringify(locked)} && !!${prompt}`);
+    const access = "document.querySelector('[data-book-vip-access]')";
+    const copyUid = `${access}.querySelector('[data-vip-copy-uid]')`;
+    const contact = await evaluate(`(() => {
+      const link = ${access}.querySelector('[data-vip-contact]');
+      return { url: link.href, target: link.target, noreferrer: link.relList.contains('noreferrer') };
+    })()`);
+    assert.deepEqual(contact, { url: 'https://wpa.qq.com/msgrd?v=3&uin=000000000&site=local-preview', target: '_blank', noreferrer: true });
+    assert.match(await evaluate(`${access}.textContent`), /\b980001\b/);
+    await evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => { window.copiedVipUid = text; },
+    } })`);
+    await waitFor(`(() => {
+      if (window.copiedVipUid === undefined) ${copyUid}.click();
+      return window.copiedVipUid !== undefined;
+    })()`);
+    assert.equal(await evaluate('window.copiedVipUid'), '980001');
+    assert.equal(await evaluate('location.pathname'), locked);
+    assert.equal(await evaluate("document.querySelector('#published-book-body') === null"), true);
+    assert.equal(await evaluate("document.querySelector('[data-section-chapter=trial-two]')?.getAttribute('aria-current')"), 'page');
+    await evaluate(`document.querySelector('article nav a[href="${trial}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(trial)} && ${trialBody}`);
   });
   assert.equal(result, 'zh-CN');
 });

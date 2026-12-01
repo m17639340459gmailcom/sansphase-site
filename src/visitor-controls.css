@@ -26,8 +26,6 @@
 [data-weather-cities] button {text-align:left;}
 .blog-weather-card [data-weather-detail] {min-height:2.8em;font-size:12px;line-height:1.4;}
 .blog-weather-card [data-weather-location] {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block;}
-.author-checkbox {display:flex;align-items:flex-start;gap:8px;font-size:13px;margin-top:16px;}
-.author-checkbox input {accent-color:var(--blog-accent,#a6cff0);width:16px;height:16px;margin:2px 0;}
 .author-music-tracks {display:grid;gap:10px;}
 .author-music-track {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;}
 .author-music-track label {min-width:0;display:grid;gap:5px;font-size:12px;}

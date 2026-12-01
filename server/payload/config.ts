@@ -142,6 +142,11 @@ export function makePayloadConfig({ directory, secret, push = false, siteOrigin 
           text("showcase_cover"),
           { name: "vip_only", type: "checkbox", defaultValue: false },
           {
+            name: 'trial_chapter_count', type: 'number', defaultValue: 0,
+            validate: (value: unknown) => value == null ||
+              (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) || '试读篇章数必须是大于或等于 0 的整数。',
+          },
+          {
             name: "kind",
             type: "select",
             options: ["works", "resources", "software", "resource-center"],

@@ -101,11 +101,11 @@ export function createPayloadStore(payload: Payload, { directory, authorId, medi
     };
   async function hydrate(row: CmsRecord, readRecord = mediaRecord) {
     const ids = new Set([row.cover, row.showcase_cover, ...String(row.body || '').matchAll(/\/(?:assets|api\/media)\/([0-9a-f-]{36})/gi)].map(value=>Array.isArray(value)?value[1]:value).filter(id=>uuidPattern.test(id || '')));
-    const imageDimensions: Record<string, {width: number; height: number}> = {};
+    const imageDimensions: Record<string, {width: number; height: number; mime?: string}> = {};
     await Promise.all([...ids].map(async id=>{
       try {
         const file = await readRecord(id);
-        if(file.width > 0 && file.height > 0) imageDimensions[id] = {width:file.width,height:file.height};
+        if(file.width > 0 && file.height > 0) imageDimensions[id] = {width:file.width,height:file.height,mime:file.mimeType || undefined};
       } catch(error) {if((error as {status?: number}).status !== 404) throw error;}
     }));
     return {
@@ -345,7 +345,7 @@ export function createPayloadStore(payload: Payload, { directory, authorId, medi
           sort: ["-published_at", "date_created"],
           pagination: false,
           select: {...publicContentFields, kind: true, showcase_cover: true,
-            vip_only: true, file: true, external_url: true},
+            vip_only: true, trial_chapter_count: true, file: true, external_url: true},
         }),
       ]);
       return [

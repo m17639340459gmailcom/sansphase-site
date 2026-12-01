@@ -7,7 +7,7 @@ const id = "01234567-89ab-cdef-8123-456789abcdef";
 const owner = "author-test-session";
 const draft = {
   recordId: id, previewId: id, id: "private-book", title: "草稿", summary: "概览",
-  category: "教程", vipOnly: true, coverSrc: `/api/author/media/${id}?w=960`,
+  category: "教程", vipOnly: true, trialChapterCount: 1, coverSrc: `/api/author/media/${id}?w=960`,
   book: { revision: "draft-revision", chapters: [{ id: "chapter-one", title: "第一章", parts: 2 }] },
 };
 
@@ -23,6 +23,8 @@ test("loads a draft with only the author cookie and without caching or forwardin
     return Response.json({ preview: draft, unrelated: "not part of the preview" });
   };
   assert.deepEqual(await loadLocalBookDraft(backend, owner, id, stub), draft);
+  const { trialChapterCount: _ignored, ...legacy } = draft;
+  assert.equal((await loadLocalBookDraft(backend, owner, id, async () => Response.json({ preview: legacy }))).trialChapterCount, 0);
   const denyNetwork = () => { assert.fail("unauthorized or malformed input must stay local"); };
   for (const args of [[null, owner, id], [backend, "", id], [backend, `${owner}; x=other`, id], [backend, owner, "../private-book"]]) {
     assert.equal(await loadLocalBookDraft(...args, denyNetwork), null);

@@ -21,6 +21,7 @@ import { createReaderWorkflow } from '../reader-workflow.ts';
 import { createReaderInvitations } from '../reader-invitations.ts';
 import { assertReaderInvitationsReady } from './invitation-migration.ts';
 import { assertReaderAdminRemarksReady } from './reader-migration.ts';
+import { assertVipBookSchemaReady } from './vip-book-migration.ts';
 import { cleanReaderFiles } from '../reader-file-cleanup.ts';
 import { createMediaRetention } from './media-retention.ts';
 import { createCommunityRuntime } from '../community-runtime.ts';
@@ -71,6 +72,7 @@ export async function createPayloadRuntime(
   if (settings.push !== true) assertPayloadAuthSchemaReady(settings.directory);
   if (settings.push !== true) assertReaderInvitationsReady(settings.directory);
   if (settings.push !== true) assertReaderAdminRemarksReady(settings.directory);
+  if (settings.push !== true) assertVipBookSchemaReady(settings.directory);
   const payload = await getPayload({ config: makePayloadConfig(settings) });
   const loginLedger = createLoginLedger(settings.directory);
   const uidStore = createReaderUidStore(settings.directory);

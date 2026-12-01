@@ -20,8 +20,17 @@ const summary = z.object({
   coverHeight: z.int().positive().optional(),
   locked: z.boolean().default(false),
   vipOnly: z.boolean().default(false),
+  trialChapterCount: z.int().nonnegative().default(0),
 });
-const chapter = z.object({ id: chapterId, title: z.string(), parts: z.int().positive(), headings: z.array(heading).catch([]).default([]) });
+const chapter = z.object({
+  id: chapterId,
+  title: z.string(),
+  parts: z.int().nonnegative(),
+  headings: z.array(heading).catch([]).default([]),
+  requiresVip: z.boolean().default(false),
+  locked: z.boolean().default(false),
+}).refine(({ parts, locked, requiresVip }) => locked ? requiresVip && parts === 0 : parts > 0)
+  .transform((item) => item.locked ? { ...item, headings: [] } : item);
 const manifest = z.object({ revision: z.string().min(1), chapters: z.array(chapter).min(1) });
 const detail = summary.extend({
   book: manifest,
@@ -59,6 +68,7 @@ function catalogueEntry(book: z.infer<typeof summary>) {
     date: notePublishedAt(book.date)?.slice(0, 10) ?? "",
     locked: book.locked,
     vipOnly: book.vipOnly,
+    trialChapterCount: book.trialChapterCount,
     cover: siteContentMedia(book.coverSrc, "cover") ?? undefined,
     coverSize: book.coverWidth && book.coverHeight ? { width: book.coverWidth, height: book.coverHeight } : undefined,
   };
@@ -133,13 +143,14 @@ export async function readSiteBook(origin: string, cookie: string | null, id: st
     revision: book.book.revision,
     readingKey: String(book.recordId ?? book.id),
     chapters: book.book.chapters,
-    download: siteContentMedia(book.downloadUrl, "download"),
+    download: book.book.chapters.some((item) => item.locked) ? null : siteContentMedia(book.downloadUrl, "download"),
   } };
 }
 
 export async function readSiteBookPart(
   origin: string, cookie: string | null, id: string, revision: string, item: SiteBookChapter, selection: number | SiteBookPosition, request = fetch,
 ): Promise<{ status: "ready"; html: string; part: number; relocated: boolean } | { status: "sign-in" | "vip-required" | "changed" }> {
+  if (item.locked) return { status: "vip-required" };
   const position = typeof selection === "number" ? null : selection;
   const part = typeof selection === "number" ? selection : 0;
   if (!Number.isSafeInteger(part) || part < 0 || part >= item.parts) return { status: "changed" };

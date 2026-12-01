@@ -87,6 +87,148 @@ test('VIP chapter image and attachment are denied to a regular reader, including
   for(const id of [image,file])assert.equal((await fetch(base+id)).status,200);
 });
 
+test('an approved trial prefix serves its chapters and images while preserving login and VIP requirements', async t => {
+  const cover='11111111-1111-4111-8111-111111111111';
+  const trialImage='22222222-2222-4222-8222-222222222222';
+  const vipImage='33333333-3333-4333-8333-333333333333';
+  const file='44444444-4444-4444-8444-444444444444';
+  const attachment='55555555-5555-4555-8555-555555555555';
+  const row={
+    id:'book',kind:'resource-center',slug:'trial-book',title:'试读书籍',status:'published',vip_only:true,trial_chapter_count:1,cover,
+    body:`<section data-book-chapter="trial" data-book-title="试读章"><p>试读正文</p><img src="/api/media/${trialImage}"><img src="/api/media/${attachment}"></section>
+      <section data-book-chapter="restricted" data-book-title="会员章"><h2>会员专属小节</h2><p>会员专属正文</p><img src="/api/media/${vipImage}"></section>`,
+    file:{id:file,filename_download:'complete.pdf'},external_url:'https://example.test/complete-book',
+    attachments:[{directus_files_id:{id:attachment,filename_download:'supplement.pdf'}}],
+    imageDimensions:{[trialImage]:{width:1280,height:720,mime:'image/webp'}},
+  };
+  const store={
+    publicData:async()=>[[],null,[],[row]],
+    readMedia:async()=>new Response('bytes',{headers:{'content-type':'image/webp',etag:'"image-etag"'}}),
+  };
+  let viewer=null;
+  let revision=0;
+  const contentService=createContentService({url:'https://example.test',store,revision:()=>revision});
+  const server=createPreviewServer({contentService,readerService:{identity:async()=>viewer}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const api=(view,params={})=>base+'/api/content?'+new URLSearchParams({view,kind:'resource-center',id:row.slug,public:'1',...params});
+  const media=(id,suffix='')=>base+'/api/media/'+id+suffix;
+  const list=api('list');
+  const detail=api('detail');
+  const first=api('book-part',{chapter:'trial'});
+  const next=api('book-part',{chapter:'restricted'});
+  assert.equal((await fetch(list)).status,401);
+  assert.equal((await fetch(first)).status,401);
+  assert.equal((await fetch(media(trialImage,'?view=content'))).status,404);
+
+  viewer={role:'reader',vip:false};
+  const item=(await (await fetch(list)).json()).items[0];
+  assert.equal(item.trialChapterCount,1);
+  assert.equal(item.locked,false);
+  const detailReply=await fetch(detail);
+  assert.equal(detailReply.status,200);
+  assert.match(detailReply.headers.get('Cache-Control'),/no-store/);
+  const details=await detailReply.text();
+  const {book:manifest}=JSON.parse(details).item;
+  assert.equal(manifest.chapters[0].parts,1);
+  assert.deepEqual(manifest.chapters[1],{
+    id:'restricted',title:'会员章',requiresVip:true,locked:true,parts:0,headings:[],
+  });
+  assert.match((await (await fetch(first)).json()).html,/试读正文/);
+  const restricted=await fetch(next,{headers:{'If-None-Match':'*'}});
+  assert.equal(restricted.status,403);
+  assert.equal((await restricted.json()).code,'VIP_REQUIRED');
+  const legacy=await (await fetch(base+'/api/content')).json();
+  assert.equal(legacy['resource-center'][0].locked,true);
+  for (const body of [details,JSON.stringify(legacy),JSON.stringify(item)]) {
+    for(const secret of ['会员专属小节','会员专属正文',vipImage,file,attachment,'complete-book']) assert(!body.includes(secret));
+  }
+  assert.equal((await fetch(media(cover))).status,200);
+  assert.equal((await fetch(media(trialImage,'?view=content'))).status,200);
+  for (const id of [vipImage,file,attachment]) {
+    assert.equal((await fetch(media(id,'?download=1'),{headers:{'If-None-Match':'"image-etag"'}})).status,404);
+    assert.equal((await fetch(media(id,'?view=content'),{method:'HEAD'})).status,404);
+  }
+
+  for (const access of [{role:'reader',vip:true},{role:'owner'}]) {
+    viewer=access;
+    const complete=(await (await fetch(detail)).json()).item;
+    assert.equal(complete.book.chapters[1].requiresVip,true);
+    assert.equal(complete.book.chapters[1].headings[0].title,'会员专属小节');
+    assert.match((await (await fetch(next)).json()).html,/会员专属正文/);
+    assert.equal((await fetch(media(vipImage,'?view=content'))).status,200);
+    assert.equal((await fetch(media(file,'?download=1'))).status,200);
+  }
+  viewer={role:'reader',vip:false};
+  assert.equal((await fetch(media(vipImage),{headers:{'If-None-Match':'"image-etag"'}})).status,404);
+  assert.equal((await fetch(next)).status,403);
+
+  row.trial_chapter_count=0;
+  revision++;
+  assert.equal((await fetch(first)).status,403);
+  assert.equal((await fetch(media(trialImage),{headers:{'If-None-Match':'"image-etag"'}})).status,404);
+
+  row.vip_only=false;
+  row.trial_chapter_count=1;
+  revision++;
+  const unrestricted=(await (await fetch(detail)).json()).item;
+  assert.equal(unrestricted.trialChapterCount,0);
+  assert(unrestricted.book.chapters.every(chapter=>!chapter.requiresVip));
+  assert.match((await (await fetch(next)).json()).html,/会员专属正文/);
+});
+
+test('trial media promotes only verified raster images and preserves independent published references', async () => {
+  const trialImage='10000000-0000-4000-8000-000000000000';
+  const missingDimensions='20000000-0000-4000-8000-000000000000';
+  const document='30000000-0000-4000-8000-000000000000';
+  const otherBookFile='40000000-0000-4000-8000-000000000000';
+  const otherBookAttachment='50000000-0000-4000-8000-000000000000';
+  const sharedPublished='60000000-0000-4000-8000-000000000000';
+  const sharedMember='70000000-0000-4000-8000-000000000000';
+  const missingMime='80000000-0000-4000-8000-000000000000';
+  const image=(id)=>`<img src="/api/media/${id}">`;
+  const raster={width:1280,height:720,mime:'image/webp'};
+  const protectedBook={
+    id:'trial',slug:'trial-book',kind:'resource-center',status:'published',vip_only:true,trial_chapter_count:1,
+    cover:otherBookAttachment,
+    body:`<section data-book-chapter="trial" data-book-title="试读章"><p>${[trialImage,missingDimensions,document,otherBookFile,sharedPublished,sharedMember,missingMime].map(image).join('')}</p></section>
+      <section data-book-chapter="vip" data-book-title="会员章"><p>会员正文</p></section>`,
+    imageDimensions:{
+      [trialImage]:raster, [otherBookFile]:raster, [document]:{...raster,mime:'application/pdf'},
+      [sharedPublished]:raster, [sharedMember]:raster, [missingDimensions]:{mime:'image/webp'}, [missingMime]:{width:1280,height:720},
+    },
+  };
+  const otherBook={
+    id:'other',slug:'other-book',kind:'resource-center',status:'published',vip_only:true,
+    file:{id:otherBookFile}, attachments:[otherBookAttachment,sharedPublished,sharedMember].map(id=>({directus_files_id:{id}})),
+  };
+  const article={id:'article',slug:'public-article',status:'published',body:`<p>${image(sharedPublished)}</p>`};
+  const memberResource={id:'member',slug:'member-resource',kind:'software',status:'published',body:`<p>${image(sharedMember)}</p>`};
+  const store={publicData:async()=>[[article],null,[],[protectedBook,otherBook,memberResource]]};
+
+  const {publicMedia,memberMedia,vipMedia}=await createContentService({url:'https://example.test',store}).snapshot();
+  assert(memberMedia.has(trialImage));
+  for(const id of [missingDimensions,missingMime,document,otherBookFile,otherBookAttachment]) {
+    assert(vipMedia.has(id),`VIP retains ${id}`);
+    assert(!memberMedia.has(id),`ordinary readers may not read ${id}`);
+  }
+  assert(publicMedia.has(sharedPublished));
+  assert(!publicMedia.has(sharedMember));
+  assert(memberMedia.has(sharedMember));
+});
+
+test('trial counts must leave at least one chapter protected, including legacy heading-based books', () => {
+  const trial={...book,bodyHTML:'<h2>试读章</h2><p>试读正文</p><h2>会员章</h2><p>会员正文</p>'};
+  const detail=new URLSearchParams({view:'detail',kind:'resource-center',id:book.id});
+  const project=(trialChapterCount)=>visibleBootstrap({...data,'resource-center':[{...trial,trialChapterCount}]},{role:'reader',vip:false},{bookTrials:true});
+  const {chapters}=publicPage(project(1),detail).item.book;
+  assert.deepEqual(chapters.map(chapter=>[chapter.title,Boolean(chapter.locked)]),[['试读章',false],['会员章',true]]);
+  for(const invalid of [0,-1,1.1,'1',2,3,Number.MAX_SAFE_INTEGER]) {
+    assert.throws(()=>publicPage(project(invalid),detail),{status:403,code:'VIP_REQUIRED'});
+  }
+});
+
 test('VIP schema migration is backed up, preserves old books and can be repeated', async t => {
   const directory=await mkdtemp(resolve(tmpdir(),'vip-books-'));
   t.after(()=>rm(directory,{recursive:true,force:true}));

@@ -411,7 +411,13 @@ async function edit(selected, id) {
     `<div class="eyebrow">AUTHOR / ${names()[kind]}</div><h2 id="author-dialog-title">${id ? uiText("编辑", "Edit ") : uiText("新建", "New ")}${names()[kind]}</h2><p class="author-description">${current.status === "published" ? uiText("当前内容已发布。保存草稿不会改变访客看到的版本。", "This content is published. Saving a draft will not change the version visitors see.") : uiText("草稿仅作者可见，确认后再发布。", "Only the author can see drafts. Publish when ready.")}</p><form data-author-form="content">${field("title", uiText("标题", "Title"), current.title, 'required maxlength="200"')}${announcement ? "" : categoryFields}${area("summary", announcement ? uiText("公告说明", "Announcement details") : uiText("摘要", "Summary"), current.summary, 'rows="2" maxlength="2000"')}${announcement ? `${field("link", uiText("点击跳转网址（选填）", "Link URL (optional)"), current.link, 'type="url" placeholder="https://"')}${field("sort", uiText("显示顺序", "Display order"), current.sort || 0, 'type="number" min="0" max="9999"')}` : `${field("tags", uiText("标签（用逗号分隔）", "Tags (comma-separated)"), (current.tags || []).join("，"))}`}
     ${['works','resources'].includes(kind) ? catalogCoverFields() : `<div class="author-media-row">${uploadField(announcement ? "image" : "cover", announcement ? uiText("上传公告海报", "Upload poster") : uiText("上传封面", "Upload cover"))}<button type="button" data-clear-image>${uiText("清除图片", "Clear image")}</button><div class="cover-frame author-cover-preview  ${announcement ? "cover-frame--notice" : ""}"><img class="author-image-preview" ${previewAttributes(current[announcement ? "image" : "cover"], "cover")} alt="${announcement ? uiText("公告海报裁切预览", "Announcement crop preview") : uiText("文章封面裁切预览", "Post cover crop preview")}"></div></div><p class="author-description">${coverGuidance(kind)}</p>`}
 
-    ${kind === "resource-center" ? `<label class="author-vip-setting"><input type="checkbox" name="vip_only" ${current.vip_only ? "checked" : ""}><span><strong>${uiText("仅 VIP 可阅读", "VIP members only")}</strong><small>${uiText("普通登录用户仍可看到书名、简介与封面；正文、章节、插图和附件仅 VIP 可读取。", "Readers can see the title, summary and cover. Chapters, illustrations and files require VIP.")}</small></span></label>` : ""}
+    ${kind === "resource-center" ? `<div class="author-book-access">
+      <label class="author-checkbox"><input type="checkbox" name="vip_only" ${current.vip_only ? "checked" : ""}><span>${uiText("设置 VIP 篇章", "Restrict chapters to VIP")}</span></label>
+      <div class="author-book-trial" data-author-book-trial ${current.vip_only ? "" : "hidden"}>
+        ${field("trial_chapter_count", uiText("试读篇章数", "Free preview chapters"), current.trial_chapter_count ?? 0, `type="number" min="0" step="1" required aria-describedby="author-book-trial-help" ${current.vip_only ? "" : "disabled"}`)}
+        <p class="author-description" id="author-book-trial-help">${uiText("开放开头指定篇数，填 0 则整本仅 VIP 可读。书籍附件仅 VIP 可下载。", "Open the first chapters for preview. Enter 0 to reserve the whole book for VIP. Book attachments require VIP.")}</p>
+      </div>
+    </div>` : ""}
     ${announcement ? "" : `<div class="author-editor-wrap"><div class="author-editor-tools" role="toolbar" aria-label="${uiText("正文格式", "Body formatting")}"><button type="button" data-format="bold" aria-label="${uiText("加粗", "Bold")}"><b>B</b></button><button type="button" data-format="italic" aria-label="${uiText("斜体", "Italic")}"><i>I</i></button><button type="button" data-format="heading">${uiText("标题", "Title")}</button><button type="button" data-format="bulletList">${uiText("列表", "List")}</button><button type="button" data-format="blockquote">${uiText("引用", "Quote")}</button><button type="button" data-format="codeBlock">${uiText("代码", "Code")}</button><button type="button" data-format="undo">${uiText("撤销", "Undo")}</button><button type="button" data-format="redo">${uiText("重做", "Redo")}</button>${uploadField("body", uiText("正文图片", "Body image"))}${textTools()}</div><div class="author-editor" aria-label="${uiText("文章正文", "Article body")}"></div></div><div class="author-preview article-body" hidden></div><div class="author-media-row">${uploadField("attachment", kind === "articles" ? uiText("添加附件", "Add attachment") : kind === "works" ? `${uiText("上传软件文件（最多 ", "Upload software file (up to ")}${uploadSizeLabel(uploadLimits.maxFileBytes)}${uiText("）",")")}` : `${uiText("上传下载文件（最多 ", "Upload download file (up to ")}${uploadSizeLabel(uploadLimits.maxFileBytes)}${uiText("）",")")}`, false)}</div><div class="author-files"></div>${kind === "articles" ? "" : field("external_url", kind === "works" ? uiText("项目或演示链接（选填）", "Project or demo link (optional)") : kind === "resources" ? uiText("来源链接（选填）", "Source link (optional)") : uiText("官方网站（选填）", "Official website (optional)"), current.external_url, 'type="url" placeholder="https://"')}`}
     ${status()}<div class="author-form-actions"><button type="button" data-preview>${announcement ? "" : uiText("预览", "Preview")}</button><button type="submit" data-save>${uiText("保存草稿", "Save draft")}</button><button type="button" class="author-primary" data-publish>${uiText("发布", "Publish")}${current.status === "published" ? uiText("修改", " changes") : ""}</button>${current.status === "published" ? `<button type="button" data-unpublish>${uiText("撤回公开内容", "Unpublish")}</button>` : ""}</div></form>`,
     { size: announcement ? "compact" : "editor", back: "list" },
@@ -479,7 +485,10 @@ async function saveContent(action) {
       .map((x) => x.trim())
       .filter(Boolean),
     cover: current.cover || null,
-    ...(kind === 'resource-center' ? {vip_only: form.elements.vip_only.checked} : {}),
+    ...(kind === 'resource-center' ? {
+      vip_only: form.elements.vip_only.checked,
+      trial_chapter_count: form.elements.vip_only.checked ? form.elements.trial_chapter_count.valueAsNumber : 0,
+    } : {}),
     ...(["works","resources"].includes(kind)?{showcase_cover:current.showcase_cover || null}:{}),
     image: current.image || null,
     file: current.file || null,
@@ -630,6 +639,11 @@ authorEvents.addEventListener("click", (event) => {
 });
 shell.addEventListener("input", (event) => {
   if(["title","summary"].includes(event.target.name))refreshCoverPreviews();
+  if (event.target.name === "vip_only") {
+    const trialField = event.target.closest('.author-book-access').querySelector('[data-author-book-trial]');
+    trialField.hidden = !event.target.checked;
+    trialField.querySelector('input').disabled = trialField.hidden;
+  }
   if (event.target.name === "social_url") {
     const row=event.target.closest(".author-social-row"), platform=socialPlatform(event.target.value);
     row.querySelector(".author-platform-preview").innerHTML=socialIcon(event.target.value, icons.link);

@@ -30,11 +30,11 @@ export default async function ResourcesPage() {
   const alternateLocale = locale === "en" ? "zh" : "en";
   const books = catalogue ? (catalogue.status === "ready" ? catalogue.books : []).map((book) => {
     // No protected download, body or section manifest is sent to the browser shelf.
-    const { slug, href, title, description, date, category, subcategory, tags, cover, coverSize, vipOnly, locked } = book;
+    const { slug, href, title, description, date, category, subcategory, tags, cover, coverSize, vipOnly, locked, trialChapterCount } = book;
     return {
       slug, href, title, description, date, category, subcategory, tags, cover, coverSize,
       searchTerms: subcategory ? [subcategory] : undefined,
-      badge: vipOnly ? t(locked ? "vipLocked" : "vip") : undefined,
+      badge: trialChapterCount > 0 ? t("vipTrial") : vipOnly ? t(locked ? "vipLocked" : "vip") : undefined,
     };
   }) : demoBooks.map((book) => {
     const category = demoBookMainCategories[book.category];

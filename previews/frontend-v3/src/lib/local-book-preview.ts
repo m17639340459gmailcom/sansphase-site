@@ -51,6 +51,7 @@ const draftSchema = z.object({
   summary: z.string(),
   category: z.string(),
   vipOnly: z.boolean(),
+  trialChapterCount: z.number().int().nonnegative().nullish().transform((value) => value ?? 0),
   coverSrc: z.string(),
   book: z.object({ revision: z.string(), chapters: z.array(chapterSchema).min(1) }),
 });

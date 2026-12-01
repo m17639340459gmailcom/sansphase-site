@@ -4,12 +4,15 @@ import {createHash} from 'node:crypto';
 type ChildNode = ReturnType<typeof parseDocument>['children'][number];
 type ElementNode = ChildNode & {name: string; attribs: Record<string, string>; children: ChildNode[]};
 const isTag = (node: ChildNode): node is ElementNode => 'name' in node && 'attribs' in node && 'children' in node;
-type BookItem = {title: string; bodyHTML?: string};
+type BookItem = {title: string; bodyHTML?: string; vipOnly?: boolean; trialChapterCount?: number};
 type FragmentBlock = {id: string; offset: number; end: number; html: string};
 type Heading = {title: string; level: number; block: string; offset: number; part?: number};
-type Chapter = {id: string; title: string; nodes?: ChildNode[]; fragments?: FragmentBlock[][]; headings?: Heading[]};
+type ChapterSource = {id: string; title: string; nodes: ChildNode[]};
+type Chapter = {id: string; title: string; requiresVip: boolean; content: {fragments: FragmentBlock[][]; headings: Heading[]} | null};
 type BookModel = {revision: string; chapters: Chapter[]};
+const chapterCache=new WeakMap<BookItem, ChapterSource[]>();
 const cache=new WeakMap<BookItem, BookModel>();
+const trialCache=new WeakMap<BookItem, BookModel>();
 const text=(node: ChildNode): string=>node.type==='text'?node.data:(isTag(node)?node.children:[]).map(text).join('');
 const digest=(value: string)=>createHash('sha256').update(value).digest('hex').slice(0,16);
 const escape=(value: unknown)=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
@@ -23,18 +26,18 @@ function slice(node: ChildNode,start: number,end: number,cursor={value:0}): stri
  const attrs=Object.entries(node.attribs||{}).filter(([k])=>!k.startsWith('data-book')).map(([k,v])=>` ${k}="${escape(v)}"`).join('');
  return `<${node.name}${attrs}>${inside}</${node.name}>`;
 }
-function model(item: BookItem): BookModel {
- const cached=cache.get(item);if(cached)return cached;
+function chapterSources(item: BookItem): ChapterSource[] {
+ const cached=chapterCache.get(item);if(cached)return cached;
  const nodes=parseDocument(item.bodyHTML||'<p></p>').children;
  const explicit=nodes.filter((n): n is ElementNode=>isTag(n)&&n.name==='section'&&Boolean(n.attribs?.['data-book-chapter']));
- let chapters: Chapter[]=[];
+ let chapters: ChapterSource[]=[];
  if(explicit.length) chapters=explicit.map(n=>({id:n.attribs['data-book-chapter'],title:n.attribs['data-book-title']||'未命名章节',nodes:n.children}));
  else {
   for(const node of nodes) {
    if(node.type==='comment'||(node.type==='text'&&!node.data.trim()))continue;
    const heading=isTag(node)&&node.name==='h2';
    if(heading||!chapters.length) chapters.push({id:'chapter-'+digest(heading?text(node):'body'),title:heading?text(node):item.title,nodes:[]});
-   if(!heading)chapters.at(-1)!.nodes!.push(node);
+   if(!heading)chapters.at(-1)!.nodes.push(node);
   }
  }
  if(!chapters.length)chapters=[{id:'chapter-body',title:item.title,nodes:[]}];
@@ -42,8 +45,35 @@ function model(item: BookItem): BookModel {
  for(const [index,chapter] of chapters.entries()) {
   if(seenChapters.has(chapter.id))chapter.id+='-'+index;
   seenChapters.add(chapter.id);
+ }
+ chapterCache.set(item,chapters);return chapters;
+}
+
+export function bookChapterCount(item: BookItem) {
+ return chapterSources(item).length;
+}
+
+export function bookTrialChapterCount(item: BookItem) {
+ const count=item.trialChapterCount ?? 0;
+ return item.vipOnly === true && Number.isSafeInteger(count) && count>0 && count<bookChapterCount(item) ? count : 0;
+}
+
+export function bookTrialImageSources(item: BookItem) {
+ const count=bookTrialChapterCount(item);
+ const sources=new Set<string>();
+ if(!count)return sources;
+ function visit(node: ChildNode) {
+  if(!isTag(node))return;
+  if(node.name==='img'&&node.attribs.src)sources.add(node.attribs.src);
+  for(const child of node.children)visit(child);
+ }
+ for(const {nodes} of chapterSources(item).slice(0,count))for(const node of nodes)visit(node);
+ return sources;
+}
+
+function chapterContent(chapter: ChapterSource): NonNullable<Chapter['content']> {
   const fragments: FragmentBlock[][]=[],headings: Heading[]=[];let current: FragmentBlock[]=[],length=0;const used=new Set<string>();
-  for(const [i,node] of (chapter.nodes||[]).entries()) {
+  for(const [i,node] of chapter.nodes.entries()) {
    if(node.type==='text'&&!node.data.trim())continue;
    let id=(isTag(node)?node.attribs?.['data-book-block']:undefined)||'block-'+digest(render(node));
    if(used.has(id))id+='-'+i;used.add(id);
@@ -72,24 +102,37 @@ function model(item: BookItem): BookModel {
   const headingsByBlock=new Map<string, Heading[]>();
   for(const heading of headings){if(!headingsByBlock.has(heading.block))headingsByBlock.set(heading.block,[]);headingsByBlock.get(heading.block)!.push(heading);}
   fragments.forEach((fragment,part)=>{for(const block of fragment)for(const heading of headingsByBlock.get(block.id)||[])if(heading.offset>=block.offset&&heading.offset<block.end)heading.part=part;});
-  chapter.fragments=fragments;chapter.headings=headings;delete chapter.nodes;
- }
- const result={revision:digest(item.bodyHTML||''),chapters};cache.set(item,result);return result;
+  return {fragments,headings};
 }
-export function bookManifest(item: BookItem) {
- const {revision,chapters}=model(item);
- return {revision,chapters:chapters.map(c=>({id:c.id,title:c.title,parts:c.fragments!.length,headings:c.headings}))};
+function model(item: BookItem, trialOnly: boolean): BookModel {
+ const selectedCache=trialOnly?trialCache:cache;
+ const cached=selectedCache.get(item);if(cached)return cached;
+ const trialCount=bookTrialChapterCount(item);
+ const chapters=chapterSources(item).map((chapter,index)=>{
+  const requiresVip=item.vipOnly===true&&index>=trialCount;
+  return {id:chapter.id,title:chapter.title,requiresVip,content:trialOnly&&requiresVip?null:chapterContent(chapter)};
+ });
+ const revision=digest(trialOnly?JSON.stringify(chapters):item.bodyHTML||'');
+ const result={revision,chapters};selectedCache.set(item,result);return result;
 }
-export function bookPart(item: BookItem,{chapter:chapterId,part=0,block,offset=0}: {chapter?: string; part?: number | string; block?: string; offset?: number | string}={}) {
- const {revision,chapters}=model(item);const chapter=chapters.find(c=>c.id===chapterId);
+export function bookManifest(item: BookItem, trialOnly = false) {
+ const {revision,chapters}=model(item,trialOnly);
+ return {revision,chapters:chapters.map(({id,title,requiresVip,content})=>({
+  id,title,...(requiresVip ? {requiresVip,locked:!content} : {}),parts:content?.fragments.length ?? 0,headings:content?.headings ?? [],
+ }))};
+}
+export function bookPart(item: BookItem,{chapter:chapterId,part=0,block,offset=0}: {chapter?: string; part?: number | string; block?: string; offset?: number | string}={},trialOnly = false) {
+ const {revision,chapters}=model(item,trialOnly);const chapter=chapters.find(c=>c.id===chapterId);
  if(!chapter)throw failure();
+ if(!chapter.content)throw Object.assign(new Error('VIP membership required'),{status:403,code:'VIP_REQUIRED'});
+ const {fragments}=chapter.content;
  const requested=Number(part);
- let index=Math.min(chapter.fragments!.length-1,Math.max(0,Number.isFinite(requested)?Math.floor(requested):0));
+ let index=Math.min(fragments.length-1,Math.max(0,Number.isFinite(requested)?Math.floor(requested):0));
  let relocated=false;
  if(block){
-  const located=chapter.fragments!.findIndex(f=>f.some(b=>b.id===block&&b.offset<=Number(offset)&&b.end>Number(offset)));
+  const located=fragments.findIndex(f=>f.some(b=>b.id===block&&b.offset<=Number(offset)&&b.end>Number(offset)));
   if(located>=0)index=located;
-  else {const fallback=chapter.fragments!.findIndex(f=>f.some(b=>b.id===block));index=Math.max(0,fallback);relocated=true;}
+  else {const fallback=fragments.findIndex(f=>f.some(b=>b.id===block));index=Math.max(0,fallback);relocated=true;}
  }
- return {revision,chapter:chapter.id,title:chapter.title,part:index,parts:chapter.fragments!.length,relocated,html:chapter.fragments![index].map(b=>b.html).join('')};
+ return {revision,chapter:chapter.id,title:chapter.title,part:index,parts:fragments.length,relocated,html:fragments[index].map(b=>b.html).join('')};
 }
