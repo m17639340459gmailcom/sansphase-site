@@ -86,6 +86,19 @@ export async function readSiteCatalog(origin: string, kind: CatalogKind, query: 
   } };
 }
 
+export async function readSiteCatalogSummary(origin: string, kind: CatalogKind, id: string, cookie: string | null, request: typeof fetch = fetch): Promise<Result<CatalogItem>> {
+  if (!slug.safeParse(id).success) return { status: "missing" };
+  const result = await catalogResponse(origin, new URLSearchParams({ view: "list", kind, id }), cookie, request);
+  if (result.status !== "ok") return result;
+  const data = catalogList.safeParse(result.value);
+  if (!data.success || data.data.total !== data.data.items.length) return { status: "unavailable" };
+  const [item] = data.data.items;
+  if (!item) return { status: "missing" };
+  if (data.data.total !== 1 || item.id !== id) return { status: "unavailable" };
+  if (item.locked) return { status: "forbidden" };
+  return { status: "ok", value: toCard(item) };
+}
+
 export async function readSiteCatalogEntry(origin: string, kind: CatalogKind, id: string, cookie: string | null, request: typeof fetch = fetch): Promise<Result<CatalogDetail>> {
   if (!slug.safeParse(id).success) return { status: "missing" };
   const result = await catalogResponse(origin, new URLSearchParams({ view: "detail", kind, id }), cookie, request);

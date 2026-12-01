@@ -74,7 +74,9 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     await call('Page.navigate', { url: preview.origin + '/resources' });
     const search = "document.querySelector('#resource-shelf input[type=search]')";
     const select = "document.querySelector('#resource-shelf select')";
-    const guide = `document.querySelector('#resource-shelf a[href="/resources/articles/${preview.fixtures.slugs.resource}"]')`;
+    const guidePath = `/resources/articles/${preview.fixtures.slugs.resource}`;
+    const guide = `document.querySelector('#resource-shelf a[href="${guidePath}"]')`;
+    const count = "document.querySelector('#resource-shelf [role=status]').textContent.trim()";
     const mainCategory = label => `[...document.querySelectorAll('[aria-label="主分类"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`;
     const child = "document.querySelector('[aria-label=子分类] button')";
     await waitFor(`${select}?.value === 'shelf' && !!${guide}`);
@@ -89,9 +91,11 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     await waitFor(`${child}?.getAttribute('aria-pressed') === 'true'`);
     await evaluate(`${search}.focus()`);
     await call('Input.insertText', { text: 'GitHub 创建仓库' });
-    await waitFor(`${search}?.value === 'GitHub 创建仓库' && !!${guide} && document.querySelector('#resource-shelf [role=status]').textContent.trim() === '共 0 本'`);
-    await call('Input.insertText', { text: ' 无对应的教程' });
-    await waitFor(`!${guide}`);
+    await waitFor(`${search}?.value === 'GitHub 创建仓库' && !${guide} && ${count} === '共 0 项'`);
+    await evaluate(`${mainCategory('全部')}.click()`);
+    await waitFor(`!!${guide}?.querySelector('h3') && ${count} === '共 1 项 · 显示 1–1 项'`);
+    await evaluate(`${guide}.click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(guidePath)} && !!document.querySelector('[data-article-heading]')`);
 
     await installCookie(preview.origin, cookie);
     await call('Page.navigate', { url: `${preview.origin}/__local-test` });

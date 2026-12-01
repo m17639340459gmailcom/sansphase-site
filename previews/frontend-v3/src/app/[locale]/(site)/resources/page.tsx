@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
 import { BlogExplorer } from "@/components/blog/blog-explorer";
+import { PostCard } from "@/components/blog/post-card";
 import { ResourceAccessMessage } from "@/components/resources/resource-access-message";
-import { ResourceGuideLink } from "@/components/resources/resource-guide-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { localize, sansphaseLinks } from "@/data/sansphase";
 import { bookCategories, demoBookMainCategories, demoBooks } from "@/data/sansphase-library";
-import { githubGuidePath } from "@/lib/resource-center-guide";
+import { githubGuidePath, githubGuidePublicationDate, githubGuideSlug } from "@/lib/resource-center-guide";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
 import { siteBackendOrigin } from "@/lib/site-backend";
 import { readSiteBooks } from "@/lib/site-books";
+import { readSiteCatalogSummary } from "@/lib/site-catalog";
 import "../blog/[slug]/post-fx.css";
 
 export const dynamic = "force-dynamic";
@@ -26,17 +27,33 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 export default async function ResourcesPage() {
   const [locale, t] = await Promise.all([getLocale(), getTranslations("Library")]);
   const origin = siteBackendOrigin();
-  const catalogue = origin && await readSiteBooks(origin, (await headers()).get("cookie"));
+  const cookie = origin ? (await headers()).get("cookie") : null;
+  const [catalogue, article] = origin ? await Promise.all([
+    readSiteBooks(origin, cookie),
+    readSiteCatalogSummary(origin, "resources", githubGuideSlug, cookie),
+  ]) : [null, null];
   const alternateLocale = locale === "en" ? "zh" : "en";
   const alternate = await getTranslations({ locale: alternateLocale, namespace: "Library" });
-  const guide = {
+  const guideSource = article?.status === "ok" ? article.value : null;
+  const guideCover = guideSource?.cover ?? (origin
+    ? { src: "/share/cover.jpg", width: 1200, height: 630 }
+    : { src: "/images/home/feature-fullstack.webp", width: 1774, height: 887 });
+  // Visitors retain the existing public teaser. The original article and its
+  // managed cover still go through the same content access checks.
+  const guide = (!article || article.status === "signin" || guideSource) ? {
+    isArticle: true,
+    slug: githubGuideSlug,
     href: githubGuidePath,
-    title: t("guideTitle"),
-    description: t("guideSummary"),
-    label: t("guideLabel"),
-    tags: [t("guideLabel"), alternate("guideLabel")],
-    searchTerms: [alternate("guideTitle"), alternate("guideSummary")],
-  };
+    title: guideSource?.title ?? t("guideTitle"),
+    description: guideSource?.summary || t("guideSummary"),
+    date: guideSource?.date ?? githubGuidePublicationDate,
+    cover: guideCover.src,
+    coverSize: { width: guideCover.width, height: guideCover.height },
+    category: guideSource?.category || t("guideLabel"),
+    detail: t("guideLabel"),
+    tags: [...new Set([...(guideSource?.tags ?? []), t("guideLabel"), alternate("guideLabel")])],
+    searchTerms: [t("guideTitle"), t("guideSummary"), alternate("guideTitle"), alternate("guideSummary")],
+  } : null;
   const books = catalogue ? (catalogue.status === "ready" ? catalogue.books : []).map((book) => {
     // No protected download, body or section manifest is sent to the browser shelf.
     const { slug, href, title, description, date, category, subcategory, tags, cover, coverSize, vipOnly, locked, trialChapterCount } = book;
@@ -65,6 +82,7 @@ export default async function ResourcesPage() {
       badge: book.vipOnly ? t("vipDemo") : undefined,
     };
   });
+  const entries = guide ? [...books, guide] : books;
 
   return (
     <>
@@ -78,12 +96,18 @@ export default async function ResourcesPage() {
       <section id="resource-shelf" className="container-x scroll-mt-28 pb-16 pt-2 sm:pb-24">
         {catalogue && catalogue.status !== "ready" ? (
           <>
-            <div className="mb-3"><ResourceGuideLink guide={guide} /></div>
+            {guide && (
+              <ul className="mb-5 grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2">
+                <li className="h-full min-w-0">
+                  <PostCard post={guide} href={guide.href} locale={locale} detail={guide.detail} prefetch={false} wideCover />
+                </li>
+              </ul>
+            )}
             {catalogue.status === "sign-in"
               ? <ResourceAccessMessage state="sign-in" locale={locale} returnTo={sansphaseLinks.resources} />
               : <p role="status" className="rounded-2xl border border-line bg-bg-elevated p-6 text-base text-muted sm:p-8">{t("booksUnavailable")}</p>}
           </>
-        ) : <BlogExplorer posts={books} locale={locale} kind="resources" guide={guide}
+        ) : <BlogExplorer posts={entries} locale={locale} kind="resources"
           bookCategories={catalogue ? catalogue.bookCategories : undefined} />}
       </section>
     </>

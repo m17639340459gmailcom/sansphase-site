@@ -26,6 +26,17 @@ test('pages retain author order, filter across the full collection, and omit bod
  assert.equal(searched.total,1);
  assert.equal(publicPage(data,new URLSearchParams({view:'list',kind:'notes',page:'99999'})).page,84);
 });
+test('a list lookup by ID returns only the requested article summary',()=>{
+ const guide={id:'github-guide',title:'入门指南',summary:'教程简介',coverSrc:'/api/media/guide',bodyHTML:'<p>Article body</p>',attachments:[{name:'Attachment'}]};
+ const articles={...data,resources:[{...guide,id:'other-article'},guide]};
+ const params=new URLSearchParams({view:'list',kind:'resources',id:guide.id});
+ const page=publicPage(articles,params);
+ assert.deepEqual(page.items,[{id:guide.id,title:guide.title,summary:guide.summary,coverSrc:guide.coverSrc}]);
+ assert.equal(page.total,1);
+ assert.deepEqual(page.highlights,[]);
+ params.set('id','unpublished');
+ assert.deepEqual(publicPage(articles,params).items,[]);
+});
 test('detail returns exactly the requested public item and rejects unsupported queries',()=>{
  assert.equal(publicPage(data,new URLSearchParams({view:'detail',kind:'notes',id:'note-900'})).item.bodyHTML,data.notes[900].bodyHTML);
  for(const params of [{view:'detail',kind:'notes',id:'unpublished'},{view:'list',kind:'authors'},{view:'all',kind:'notes'}]) assert.throws(()=>publicPage(data,new URLSearchParams(params)),e=>e.status===404||e.status===400);
