@@ -150,6 +150,50 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
   assert.doesNotMatch(guestContinuation, /data-vip-copy-uid|\b98000[13]\b/);
 
   const ownerHeaders = { Cookie: ownerCookie, Origin: preview.origin, 'X-Author-Request': '1', 'Content-Type': 'application/json' };
+  await t.test('author shelf changes reach the reader shelf without moving the guide into book data', async () => {
+    const libraryPath = '/api/author/content/resource-center';
+    const guidePath = `/resources/articles/${preview.fixtures.slugs.resource}`;
+    async function write(path: string, body: object, method = 'POST') {
+      const response = await fetch(preview.origin + path, {
+        method, headers: ownerHeaders, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+      });
+      const data = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(data));
+      return data;
+    }
+    const initial = await get(`${libraryPath}?view=library`, ownerCookie);
+    assert.equal(initial.status, 200);
+    const { books, guide } = await initial.json() as {
+      books: { id: string; category: string; updatedAt: string }[];
+      guide: { id: string; title: string; status: string };
+    };
+    assert.equal(guide.status, 'published');
+    assert.ok(books.every(book => book.id !== guide.id));
+    const book = books.find(candidate => candidate.category === 'AI');
+    assert.ok(book);
+    await write(`${libraryPath}/library`, { operation: 'add-category', name: '文学' });
+    await write(`${libraryPath}/library`, { operation: 'add-subcategory', category: '文学', name: '随笔' });
+    await write(`${libraryPath}/${book.id}?view=classification`, {
+      category: '文学', subcategory: '随笔', expectedUpdated: book.updatedAt,
+    }, 'PATCH');
+    const initialIds = books.map(({ id }) => id);
+    const newIds = [...initialIds].reverse();
+    const saved = await write(`${libraryPath}/reorder`, { ids: newIds, expectedIds: initialIds });
+    assert.deepEqual(saved.ids, newIds);
+
+    const updatedShelf = await page('/resources', ordinaryCookie);
+    assert.match(updatedShelf, />文学<span/);
+    assert.ok(updatedShelf.includes(`href="${guidePath}"`));
+    const readerList = await get('/api/content?view=list&kind=resource-center', ordinaryCookie);
+    assert.equal(readerList.status, 200);
+    const catalogue = await readerList.json();
+    assert.ok(catalogue.bookCategories.some((entry: { name: string; children: string[] }) =>
+      entry.name === '文学' && entry.children.includes('随笔')));
+    assert.deepEqual(catalogue.items.map((entry: { recordId: string }) => entry.recordId),
+      newIds.filter(id => catalogue.items.some((entry: { recordId: string }) => entry.recordId === id)));
+    assert.ok(catalogue.items.some((entry: { recordId: string; category: string; subcategory: string }) =>
+      entry.recordId === book.id && entry.category === '文学' && entry.subcategory === '随笔'));
+  });
   const { readerId } = preview.fixtures;
   const granted = await fetch(`${preview.origin}/api/manage/readers/${readerId}/vip-grant`, {
     method: 'POST', headers: ownerHeaders, body: JSON.stringify({ confirmId: readerId }), signal: AbortSignal.timeout(15000),

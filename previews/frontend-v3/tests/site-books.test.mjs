@@ -86,6 +86,12 @@ test("the catalogue collects paginated published summaries, never book bodies", 
   assert.deepEqual(guest, { status: "sign-in" });
 });
 
+test("the catalogue retains maintained labels even when no books have been assigned", async () => {
+  const bookCategories = [{ name: "古籍", children: ["经部"] }, { name: "AI", children: [] }];
+  const result = await readSiteBooks(origin, cookie, async () => Response.json({ items: [], page: 1, pages: 1, total: 0, bookCategories }));
+  assert.deepEqual(result, { status: "ready", books: [], bookCategories });
+});
+
 test("an unavailable or inconsistent book catalogue returns the shelf error state", async () => {
   const serviceUnavailable = await readSiteBooks(origin, cookie, async () => new Response(null, { status: 503 }));
   assert.deepEqual(serviceUnavailable, { status: "unavailable" });

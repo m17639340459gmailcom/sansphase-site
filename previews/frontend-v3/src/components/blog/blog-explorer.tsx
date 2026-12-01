@@ -7,8 +7,9 @@ import { useId, useMemo, useRef, useState } from "react";
 import { PostCard, type PostCardEntry } from "@/components/blog/post-card";
 import { useIntroDone } from "@/components/fx/intro-store";
 import { ScrambleText } from "@/components/fx/scramble-text";
-import { POSTS_PER_PAGE, queryBlogPosts, type BlogSort } from "@/lib/blog-query";
-import { bookCategoryGroups, filterBookCategory } from "@/lib/book-category-query";
+import { ResourceGuideLink, type ResourceGuide } from "@/components/resources/resource-guide-link";
+import { blogSearchMatcher, POSTS_PER_PAGE, queryBlogPosts, type BlogSort } from "@/lib/blog-query";
+import { bookCategoryGroups, DEFAULT_BOOK_CATEGORIES, filterBookCategory, type BookCategoryDefinition } from "@/lib/book-category-query";
 import { cn } from "@/lib/utils";
 import { FeaturedPost } from "./featured-post";
 import { RollingNumber } from "./rolling-number";
@@ -49,12 +50,17 @@ export function BlogExplorer({
   posts,
   locale,
   kind = "blog",
+  guide,
+  bookCategories = DEFAULT_BOOK_CATEGORIES,
 }: {
   posts: readonly DirectoryEntry[];
   locale: string;
   kind?: "blog" | "resources";
+  guide?: ResourceGuide;
+  bookCategories?: readonly BookCategoryDefinition[];
 }) {
   const isLibrary = kind === "resources";
+  const defaultSort = isLibrary ? "shelf" : "newest";
   const t = useTranslations(isLibrary ? "Library.catalog" : "Blog");
   const tc = useTranslations("Common");
   const fx = useTranslations("FX.blog");
@@ -66,7 +72,7 @@ export function BlogExplorer({
   const searchInput = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<BlogSort>("newest");
+  const [sort, setSort] = useState<BlogSort>(defaultSort);
   const [page, setPage] = useState(1);
   const [tag, setTag] = useState<string | null>(null);
   const [subTag, setSubTag] = useState<string | null>(null);
@@ -77,14 +83,16 @@ export function BlogExplorer({
   const shown = introDone && inView;
 
   const uncategorizedLabel = isLibrary ? t("uncategorized") : "";
-  const categories = useMemo(() => isLibrary ? bookCategoryGroups(posts, uncategorizedLabel) : [], [isLibrary, posts, uncategorizedLabel]);
+  const categories = useMemo(() => isLibrary ? bookCategoryGroups(posts, uncategorizedLabel, bookCategories) : [],
+    [isLibrary, posts, uncategorizedLabel, bookCategories]);
   const tags = useMemo(() => isLibrary ? categories : collectTags(posts), [categories, isLibrary, posts]);
   const selectedCategory = categories.find((category) => category.key === tag);
   const pool = isLibrary
     ? filterBookCategory(posts, tag, subTag)
     : tag ? posts.filter((post) => post.tags.some((value) => tagKey(value) === tag)) : posts;
   const result = queryBlogPosts(pool, { search, sort, page, locale });
-  const hasFilters = search.length > 0 || sort !== "newest" || tag !== null;
+  const hasFilters = search.length > 0 || sort !== defaultSort || tag !== null;
+  const visibleGuide = guide && isLibrary && blogSearchMatcher(search)(guide) ? guide : null;
   const featured = !hasFilters && result.currentPage === 1 ? result.posts[0] : undefined;
   const gridPosts = featured ? result.posts.slice(1) : result.posts;
   const preview = tags.slice(0, TAG_PREVIEW);
@@ -96,7 +104,7 @@ export function BlogExplorer({
 
   function reset() {
     setSearch("");
-    setSort("newest");
+    setSort(defaultSort);
     setTag(null);
     setSubTag(null);
     setPage(1);
@@ -262,6 +270,7 @@ export function BlogExplorer({
                 aria-controls={`${controlId}-results`}
                 className="h-12 w-full cursor-pointer appearance-none rounded-xl bg-transparent pl-4 pr-10 text-sm text-fg outline-none"
               >
+                {isLibrary && <option value="shelf">{t("sortShelf")}</option>}
                 <option value="newest">{t("sortNewest")}</option>
                 <option value="oldest">{t("sortOldest")}</option>
                 <option value="title">{t("sortTitle")}</option>
@@ -275,10 +284,11 @@ export function BlogExplorer({
           </div>
         </div>
 
+        {visibleGuide && <div className="mt-2"><ResourceGuideLink guide={visibleGuide} /></div>}
         {tags.length > 0 && (
           <div role="group" aria-label={isLibrary ? t("mainCategory") : fx("tags")} className="mt-5 flex flex-wrap items-center gap-2">
             {[{ key: null, label: fx("allTags"), count: posts.length }, ...visibleTags].map((chip, index) =>
-              renderTag(chip, index, tag, selectTag))}
+              renderTag(isLibrary && chip.key === "古籍" ? { ...chip, label: t("classics") } : chip, index, tag, selectTag))}
             {hiddenTags > 0 && (
               <button
                 type="button"
@@ -339,7 +349,7 @@ export function BlogExplorer({
               <FeaturedPost
                 post={featured}
                 href={featured.href}
-                latestLabel={t("latest")}
+                latestLabel={t(isLibrary ? "shelfFeatured" : "latest")}
                 readLabel={isLibrary ? t("openBook") : fx("readArticle")}
                 locale={locale}
                 detail={featured.detail ?? readingLabel(featured)}
@@ -358,7 +368,7 @@ export function BlogExplorer({
           </AnimatePresence>
         </ul>
         <AnimatePresence>
-          {result.total === 0 && (
+          {result.total === 0 && !(search.trim() && visibleGuide) && (
             <motion.div
               key="empty"
               initial={{ opacity: 0, y: 16 }}

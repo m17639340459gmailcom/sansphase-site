@@ -146,9 +146,13 @@ test(
           duplicateAdmin: false,
         });
 
+        assert.equal(await evaluate("!!" + query(shell + ' [data-author-open="resources"]')), false);
+        assert.equal(await evaluate("!!" + query('a[href="#/profile-reviews"]')), true);
         await click(shell + ' [data-author-open="resource-center"]');
-        await wait("!!" + query(shell + " .author-item-list [data-edit]"), "existing books load");
-        await click(shell + " .author-item-list [data-edit]");
+        const shelf = shell + " [data-library-book][aria-pressed=true]";
+        await wait("!!" + query(shelf), "existing books load in the bookshelf");
+        assert.equal(await evaluate("!!" + query(shell + " .author-item-list")), false);
+        await click(shell + " [data-library-edit]");
         const access = shell + " .author-book-access";
         const vip = query(access + ' input[name="vip_only"]');
         const trial = query(access + " [data-author-book-trial]");
@@ -195,7 +199,7 @@ test(
         await click(back);
         await wait("!!" + query(discard), "changing VIP settings marks the book form dirty");
         await click(discard + " [data-discard]");
-        await wait("!!" + query(shell + " .author-item-list [data-edit]"), "book list reopens");
+        await wait("!!" + query(shelf), "bookshelf reopens");
         await click(back);
         await wait("!!" + query(hub), "author hub reopens from books");
 

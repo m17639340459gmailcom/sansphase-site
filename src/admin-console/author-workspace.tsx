@@ -7,14 +7,15 @@ import { mountEmbeddedAuthorWorkspace } from "../author-entry.mjs";
 declare const __SANSPHASE_ADMIN_PREVIEW__: boolean;
 declare const __SANSPHASE_ADMIN_V3__: boolean;
 
-const sections = new Set(["articles", "works", "resources", "software", "resource-center", "announcements"]);
+const sections = new Set(["articles", "works", "software", "resource-center", "announcements"]);
 
 export default function AuthorWorkspace() {
   const container = useRef<HTMLDivElement>(null);
   const workspace = useRef<ReturnType<typeof mountEmbeddedAuthorWorkspace>>(null);
   const kind = useMatch("/content/:kind")?.params.kind;
   const settings = useMatch("/site-settings");
-  const section = settings ? "profile" : kind && sections.has(kind) ? kind : undefined;
+  const contentSection = kind === "resources" ? "resource-center" : kind;
+  const section = settings ? "profile" : contentSection && sections.has(contentSection) ? contentSection : undefined;
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       currentLocation.pathname !== nextLocation.pathname && (workspace.current?.hasPendingWork() ?? false),

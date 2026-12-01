@@ -50,6 +50,10 @@ const list = z.object({
   page: z.int().positive(),
   pages: z.int().positive().max(100),
   total: z.int().nonnegative(),
+  bookCategories: z.array(z.object({
+    name: z.string().trim().min(1),
+    children: z.array(z.string().trim().min(1)),
+  })).optional().catch(undefined),
 });
 const membershipError = z.object({ code: z.literal("VIP_REQUIRED"), item: summary.optional() });
 type SiteBookSummary = ReturnType<typeof catalogueEntry>;
@@ -92,7 +96,8 @@ async function readBookListPage(origin: string, cookie: string | null, page: num
 }
 
 export async function readSiteBooks(origin: string, cookie: string | null, request = fetch): Promise<
-  { status: "ready"; books: SiteBookSummary[] } | { status: "sign-in" | "unavailable" }
+  { status: "ready"; books: SiteBookSummary[]; bookCategories?: z.infer<typeof list>["bookCategories"] } |
+  { status: "sign-in" | "unavailable" }
 > {
   try {
     const first = await readBookListPage(origin, cookie, 1, request);
@@ -110,7 +115,7 @@ export async function readSiteBooks(origin: string, cookie: string | null, reque
       }
     }
     if (new Set(items.map(({ id }) => id)).size !== items.length) return { status: "unavailable" };
-    return { status: "ready", books: items.map(catalogueEntry) };
+    return { status: "ready", books: items.map(catalogueEntry), bookCategories: first.bookCategories };
   } catch {
     return { status: "unavailable" };
   }

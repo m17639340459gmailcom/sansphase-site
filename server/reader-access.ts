@@ -40,5 +40,6 @@ export function visibleBootstrap(data: PublicData, authenticated: ReaderAccess, 
   }
   const visible: Record<string, unknown> = { ...data };
   for (const kind of restrictedKinds) visible[kind] = [];
+  delete visible.bookCategories;
   return visible;
 }

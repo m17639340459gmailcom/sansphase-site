@@ -2,6 +2,7 @@ import {filterItems} from '../src/core.mjs';
 import {createHash} from 'node:crypto';
 import {bookManifest,bookPart} from './book-delivery.ts';
 import {trialBookSource} from './reader-access.ts';
+import {bookTaxonomy} from './book-taxonomy.ts';
 
 type PublicItem = { id: string; title: string; category?: string; summary?: string; en?: string; summaryEn?: string; tags?: string[]; bodyHTML?: string; attachments?: unknown[]; locked?: boolean; coverSrc?: string; [key: string]: unknown };
 type PublicData = {source?: string; profile?: unknown; announcements?: unknown; [key: string]: unknown};
@@ -87,5 +88,6 @@ export function publicPage(data: PublicData,params: URLSearchParams) {
   totalPublished:items.length,
   categories:[...new Set(items.map(item=>item.category).filter(Boolean))].slice(0,100),
   highlights:['works','resources'].includes(kind)?items.filter(item=>item.coverSrc).slice(0,3).map(summary):[],
+  ...(kind==='resource-center'?{bookCategories:data.bookCategories??bookTaxonomy(undefined,items)}:{}),
  };
 }

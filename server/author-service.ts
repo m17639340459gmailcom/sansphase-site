@@ -11,7 +11,12 @@ import { pipeline } from "node:stream/promises";
 import { uuidPattern, safeLink } from "./content-service.ts";
 import { clientAddress } from './client-ip.ts';
 import { accountSessionLifetimeSeconds } from './auth-session-policy.ts';
-import { bookSubcategoryLimit, normalizeBookSubcategory, readBookLabels, writeBookLabels } from './book-taxonomy.ts';
+import {
+  bookCategoryLimit, bookChildrenLimit, bookLabelKey, bookSubcategoryLimit, bookTaxonomy,
+  canonicalBookClassification, normalizeBookLabel, normalizeBookSubcategory, readBookLabels,
+  storedBookCategories, writeBookLabels,
+} from './book-taxonomy.ts';
+import type { BookCategory } from './book-taxonomy.ts';
 import { bookChapterCount } from './book-delivery.ts';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { createPayloadStore } from './payload/store.ts';
@@ -31,6 +36,8 @@ type AuthorOptions = { url: string; authorId: string; siteOrigin?: string; store
 const errorStatus = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const cookieName = "sansphase_author_session";
+const githubGuideSlug = 'github-beginners-complete-guide';
+const bookKind = 'resource-center';
 const kinds: Record<string, { collection: string; kind?: string }> = {
   articles: { collection: "articles" },
   works: { collection: "library_entries", kind: "works" },
@@ -162,24 +169,96 @@ export function createAuthorService({
   const cookieHeader = (token: string) =>
     `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? accountSessionLifetimeSeconds : 0}${siteOrigin.startsWith("https:") ? "; Secure" : ""}`;
   if (!store) throw new Error('Author storage must be explicitly configured.');
-  let orderQueue: Promise<unknown> = Promise.resolve();
-  async function orderedRows(kind: string,token: string): Promise<ContentRow[]> {
+  // Taxonomy and ordering share the same JSON field. Book classification
+  // also shares an optimistic revision with the existing chapter editor.
+  let catalogueQueue: Promise<unknown> = Promise.resolve();
+  function serializeCatalogueWrite<T>(write: () => Promise<T>): Promise<T> {
+    const operation = catalogueQueue.then(write);
+    catalogueQueue = operation.catch(() => {});
+    return operation;
+  }
+  async function listRows(kind: string, token: string): Promise<ContentRow[]> {
     const spec=kinds[kind];
-    const rows=await store.list(spec.collection,{kind:spec.kind,sort:kind==='announcements'?'sort':['-published_at',kind==='articles'?'-date_created':'date_created']},token) as ContentRow[];
+    return await store.list(spec.collection,{kind:spec.kind,sort:kind==='announcements'?'sort':['-published_at',kind==='articles'?'-date_created':'date_created']},token) as ContentRow[];
+  }
+  async function orderedRows(kind: string, token: string): Promise<ContentRow[]> {
+    const rows = await listRows(kind, token);
     if(!orderedContentKinds.includes(kind))return rows;
     return applyContentOrder(rows,(await store.profile(token)).content_order?.[kind]);
   }
   async function reorder(kind: string,input: unknown,token: string) {
     if(!orderedContentKinds.includes(kind))throw fail('不支持的内容类型。',404);
-    // Serialize the single metadata write across kinds in this single-process site.
-    const operation=orderQueue.then(async()=>{
-      const ids=validateContentOrder(input,(await orderedRows(kind,token)).map(row=>row.id));
-      const profile=await store.profile(token);
+    return serializeCatalogueWrite(async () => {
+      const [rows, profile] = await Promise.all([listRows(kind, token), store.profile(token)]);
+      const ids = validateContentOrder(input, applyContentOrder(rows, profile.content_order?.[kind]).map(row => row.id));
       await store.saveProfile({content_order:{...profile.content_order,[kind]:ids}},token);
       return {ids};
     });
-    orderQueue=operation.catch(()=>{});
-    return operation;
+  }
+  const getClassification = (values: Record<string, unknown>) => ({
+    category: values.category,
+    subcategory: readBookLabels(values.tags).subcategory,
+  });
+  function libraryTaxonomy(stored: unknown, rows: ContentRow[]) {
+    return bookTaxonomy(stored, rows.flatMap(row => [
+      getClassification(row),
+      ...(row.pending_content ? [getClassification({ ...row, ...row.pending_content })] : []),
+    ]));
+  }
+  function libraryBook(row: ContentRow, categories: BookCategory[]) {
+    return {
+      id: row.id,
+      title: text(row.title),
+      status: text(row.status),
+      ...canonicalBookClassification(getClassification(row), categories),
+      updatedAt: contentRevision(row) || '',
+      hasDraft: !!row.pending_content,
+    };
+  }
+  async function library(token: string) {
+    const [rows, profile, resources] = await Promise.all([
+      listRows(bookKind, token), store.profile(token), listRows('resources', token),
+    ]);
+    const books = applyContentOrder(rows, profile.content_order?.[bookKind]);
+    const categories = libraryTaxonomy(profile.content_order?.bookTaxonomy, books);
+    const guide = resources.find(row => row.slug === githubGuideSlug);
+    return {
+      books: books.map(row => libraryBook(row, categories)),
+      categories,
+      guide: guide ? { id: guide.id, title: text(guide.title), status: text(guide.status) } : null,
+    };
+  }
+  async function addLibraryLabel(input: AuthorInput, token: string) {
+    const operation = input?.operation;
+    if (operation !== 'add-category' && operation !== 'add-subcategory') throw fail('不支持的标签操作。');
+    const name = normalizeBookLabel(input.name);
+    if (!name || bookLabelKey(name) === 'all') throw fail('请填写有效的标签名称，最多 80 个字符。');
+    return serializeCatalogueWrite(async () => {
+      const [rows, profile] = await Promise.all([listRows(bookKind, token), store.profile(token)]);
+      const stored = profile.content_order?.bookTaxonomy;
+      const authored = storedBookCategories(stored);
+      const categories = libraryTaxonomy(stored, rows);
+      if (operation === 'add-category') {
+        if (categories.some(group => bookLabelKey(group.name) === bookLabelKey(name))) throw fail('这个主标签已存在。', 409);
+        if (authored.length >= bookCategoryLimit) throw fail('已达到主标签数量上限。');
+        authored.push({ name, children: [] });
+      } else {
+        const parentKey = bookLabelKey(input.category);
+        const parent = categories.find(group => bookLabelKey(group.name) === parentKey);
+        if (!parent) throw fail('请选择已有的主标签。');
+        if (parent.children.some(child => bookLabelKey(child) === bookLabelKey(name))) throw fail('该主标签下已有同名子标签。', 409);
+        let authoredParent = authored.find(group => bookLabelKey(group.name) === parentKey);
+        if (!authoredParent) {
+          if (authored.length >= bookCategoryLimit) throw fail('已达到主标签数量上限。');
+          authoredParent = { name: parent.name, children: [] };
+          authored.push(authoredParent);
+        }
+        if (authoredParent.children.length >= bookChildrenLimit) throw fail('该主标签已达到子标签数量上限。');
+        authoredParent.children.push(name);
+      }
+      await store.saveProfile({ content_order: { ...profile.content_order, bookTaxonomy: authored } }, token);
+      return { categories: libraryTaxonomy(authored, rows) };
+    });
   }
   async function authorize(token: string, strict = false) {
     if (!token || !authorId) throw fail("请先登录作者账号。", 401);
@@ -246,8 +325,41 @@ export function createAuthorService({
     const spec = kinds[kind];
     if (!spec || !uuidPattern.test(id)) throw fail("内容不存在。", 404);
     const row = await store.get(spec.collection, id, token) as ContentRow;
-    if (spec.kind && row.kind !== spec.kind) throw fail("内容不存在。", 404);
+    if (!row || (spec.kind && row.kind !== spec.kind)) throw fail("内容不存在。", 404);
     return row;
+  }
+  function classifyBook(id: string, input: AuthorInput, token: string) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail('请求格式无效。');
+    if (input.subcategory !== undefined && typeof input.subcategory !== 'string') throw fail('请选择已有的子标签。');
+    return serializeCatalogueWrite(async () => {
+      const row = await getItem(bookKind, id, token);
+      if (!input.expectedUpdated || input.expectedUpdated !== contentRevision(row))
+        throw fail('内容已在其他窗口修改，请重新打开后编辑。', 409);
+      const [rows, profile] = await Promise.all([listRows(bookKind, token), store.profile(token)]);
+      const categories = libraryTaxonomy(profile.content_order?.bookTaxonomy, rows);
+      const parent = categories.find(group => bookLabelKey(group.name) === bookLabelKey(input.category));
+      if (!parent) throw fail('请选择已有的主标签。');
+      const subcategoryKey = bookLabelKey(input.subcategory);
+      const subcategory = parent.children.find(name => bookLabelKey(name) === subcategoryKey);
+      if (typeof input.subcategory === 'string' && input.subcategory.trim() && !subcategory)
+        throw fail('请选择该主标签下已有的子标签。');
+      const category = parent.name;
+      const base = readBookLabels(row.tags);
+      const draft = row.pending_content;
+      const draftLabels = draft ? readBookLabels(draft.tags ?? row.tags) : null;
+      if (row.category === category && base.subcategory === subcategory &&
+          (!draft || (draft.category === category && draftLabels?.subcategory === subcategory)))
+        return libraryBook(row, categories);
+      const patch = {
+        category,
+        tags: writeBookLabels(base.tags, subcategory),
+        ...(draft && draftLabels ? {
+          pending_content: { ...draft, category, tags: writeBookLabels(draftLabels.tags, subcategory) },
+        } : {}),
+      };
+      const saved = await store.save(kinds[bookKind].collection, id, patch, token) as ContentRow;
+      return libraryBook(saved, categories);
+    });
   }
   async function save(kind: string, id: string | undefined, body: AuthorInput, token: string) {
     const spec = kinds[kind];
@@ -481,10 +593,23 @@ export function createAuthorService({
         if (parts[0] === "content" && kinds[parts[1]]) {
           const kind = parts[1],
             spec = kinds[kind],
-            id = parts[2];
+            id = parts[2],
+            view = parsed.searchParams.get('view');
+          if (kind === bookKind) {
+            if (req.method === 'GET' && parts.length === 2 && view === 'library') {
+              res.setHeader('Cache-Control', 'private, no-store');
+              send(await library(token)); return;
+            }
+            if (req.method === 'POST' && id === 'library' && parts.length === 3) {
+              send(await addLibraryLabel(await json(req, 4096), token)); return;
+            }
+            if (req.method === 'PATCH' && id && parts.length === 3 && view === 'classification') {
+              send(await classifyBook(id, await json(req, 4096), token)); return;
+            }
+          }
           if (req.method === "GET" && !id) {
             send(
-              (await orderedRows(kind,token)).map(({ pending_content, ...row }) => parsed.searchParams.get('view') === 'summary' ? {
+              (await orderedRows(kind,token)).map(({ pending_content, ...row }) => view === 'summary' ? {
                 id: row.id, title: row.title, status: row.status, category: row.category || '', slug: row.slug || '',
                 updatedAt: contentRevision(row) || row.date_created || null, hasDraft: !!pending_content,
               } : { ...withEditorTags(row), hasDraft: !!pending_content }),
@@ -499,18 +624,24 @@ export function createAuthorService({
             send(await reorder(kind,await json(req),token));return;
           }
           if(req.method==='DELETE' && id && parts.length===3) {
-            const row=await getItem(kind,id,token),input=await json(req);
-            if(input.confirmId!==id)throw fail('请确认要删除的内容。');
-            if(!input.expectedUpdated || input.expectedUpdated!==contentRevision(row))
-              throw fail('内容已在其他窗口修改，请重新打开后编辑。',409);
-            await store.remove(spec.collection,id,input.expectedUpdated as string,token);
+            const input = await json(req);
+            const remove = async () => {
+              const row = await getItem(kind, id, token);
+              if(input.confirmId!==id)throw fail('请确认要删除的内容。');
+              if(!input.expectedUpdated || input.expectedUpdated!==contentRevision(row))
+                throw fail('内容已在其他窗口修改，请重新打开后编辑。',409);
+              await store.remove(spec.collection,id,input.expectedUpdated as string,token);
+            };
+            await (kind === bookKind ? serializeCatalogueWrite(remove) : remove());
             send({deleted:true,id});return;
           }
           if (
             (req.method === "POST" && !id) ||
             (req.method === "PATCH" && id)
           ) {
-            send(await save(kind, id, await json(req), token));
+            const input = await json(req);
+            const write = () => save(kind, id, input, token);
+            send(await (kind === bookKind ? serializeCatalogueWrite(write) : write()));
             return;
           }
         }

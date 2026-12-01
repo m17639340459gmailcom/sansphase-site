@@ -6,6 +6,7 @@ import {mountBookEditor,BookBlockIdentity} from './book-editor.ts';
 import {captureImagePosition,insertImageAtPosition} from './editor-image-position.mjs';
 import {mountDiscardSurface} from './author-discard-surface.mjs';
 import {mountAuthorOrder} from './author-order.mjs';
+import {mountAuthorLibrary} from './author-library.ts';
 import {authorError} from './author-errors.mjs';
 import {readMusicTracks,musicTracksMarkup} from './music-settings.mjs';
 import {rememberedAccount,rememberSuccessfulLogin} from './login-preferences.mjs';
@@ -31,7 +32,7 @@ import { escapeHTML as esc } from "./core.mjs";
 const inline = typeof __SANSPHASE_ADMIN_REDESIGN__ !== "undefined" && __SANSPHASE_ADMIN_REDESIGN__;
 const names = () => ({
   articles: uiText("博客文章", "Blog posts"),
-  resources: uiText("资料", "Materials"),
+  resources: uiText("教程", "Tutorial"),
   works: uiText("作品", "Work"),
   software: uiText("软件推荐", "Software"),
   "resource-center": uiText("资源中心", "Resource center"),
@@ -54,6 +55,7 @@ let editor, cardColorPicker,
   pendingAfterLogin,
   pendingNavigation;
 let ordering,orderBaseline=[];
+let resourceLibrary;
 let disposeEditorToolbar;
 let bookEditor,imagePosition;
 let discardReturnFocus;
@@ -93,7 +95,7 @@ export function mountEmbeddedAuthorWorkspace(container, section, previewOrigin) 
   container.append(shell);
   void open({ kind: section });
   return {
-    hasPendingWork: () => dirty || busy || !discardPrompt.hidden,
+    hasPendingWork: () => dirty || busy || resourceLibrary?.isBusy() || !discardPrompt.hidden,
     /** @param {() => void} proceed @param {() => void} reset */
     confirmNavigation(proceed, reset) {
       if (!discardPrompt.hidden && cancelNavigation) {
@@ -178,6 +180,7 @@ function show(html, { size = "compact", back = "hub" } = {}) {
   hideDiscard(false);
   disposeEditorToolbar?.(); disposeEditorToolbar=undefined;
   ordering?.dispose();ordering=undefined;orderBaseline=[];
+  resourceLibrary?.dispose();resourceLibrary=undefined;
   cardColorPicker?.dispose(); cardColorPicker=undefined;
   editor?.destroy();
   editor = undefined;
@@ -192,7 +195,8 @@ function show(html, { size = "compact", back = "hub" } = {}) {
   const backButton = shell.querySelector("[data-author-back]");
   backButton.hidden = !back;
   backButton.innerHTML =
-    icons.left + (back === "list" ? uiText(" 返回内容列表", " Back to content list") : inline ? " 返回作者面板" : uiText(" 返回作者模式", " Back to author mode"));
+    icons.left + (back === "resource-library" ? uiText(" 返回资源中心", " Back to resource center") :
+      back === "list" ? uiText(" 返回内容列表", " Back to content list") : inline ? " 返回作者面板" : uiText(" 返回作者模式", " Back to author mode"));
   host.innerHTML = html;
   shell.querySelector(".author-discard").hidden = true;
   dialog.show();
@@ -209,6 +213,7 @@ function close() {
   hideDiscard(false);
   disposeEditorToolbar?.(); disposeEditorToolbar=undefined;
   ordering?.dispose();ordering=undefined;
+  resourceLibrary?.dispose();resourceLibrary=undefined;
   cardColorPicker?.dispose(); cardColorPicker=undefined;
   editor?.destroy();
   editor = undefined;
@@ -216,7 +221,7 @@ function close() {
   dialog.hide();
 }
 function requestLeave(next, cancel) {
-  if (busy || !discardPrompt.hidden) { cancel?.(); return; }
+  if (busy || resourceLibrary?.isBusy() || !discardPrompt.hidden) { cancel?.(); return; }
   if (dirty) {
     openConfirmation(uiText('还有未保存的修改。继续编辑，或放弃修改后离开。','You have unsaved changes. Keep editing, or discard them before leaving.'),uiText('放弃修改','Discard changes'),next,'discard',cancel);
   } else next();
@@ -248,24 +253,29 @@ function hideDiscard(restoreFocus=true) {
 const requestClose = () => { if (loginPreparation) close(); else requestLeave(close); };
 function requestBack() {
   const back=shell.dataset.back,selected=kind;
-  if(back)requestLeave(()=>task(()=>back==='list'?library(selected):hub()));
+  if(back)requestLeave(()=>task(()=>back==='resource-library'?bookLibrary():back==='list'?library(selected):hub()));
 }
 async function task(action) {
-  if (busy) return;
+  if (busy || resourceLibrary?.isBusy()) return;
   const active = workspace;
+  const activeLibrary = resourceLibrary;
+  const libraryRoot = activeLibrary && host.querySelector('[data-author-library]');
   busy = true;
+  libraryRoot?.setAttribute('inert', '');
   host
-    .querySelectorAll('[data-save],[data-publish],[data-unpublish],[data-delete-content],[data-save-order],[type="submit"]')
+    .querySelectorAll('[data-save],[data-publish],[data-unpublish],[data-delete-content],[data-save-order],[type="submit"]:not([data-author-library] *)')
     .forEach((b) => (b.disabled = true));
   try {
     await action();
   } catch (error) {
     if (active === workspace && error.name !== 'AbortError') feedback(error.message, true);
   } finally {
+    libraryRoot?.removeAttribute('inert');
     if (active === workspace) {
       busy = false;
+      if (activeLibrary && activeLibrary === resourceLibrary) dirty = activeLibrary.hasChanges();
       host
-        .querySelectorAll('[data-save],[data-publish],[data-unpublish],[data-delete-content],[data-save-order],[type="submit"]')
+        .querySelectorAll('[data-save],[data-publish],[data-unpublish],[data-delete-content],[data-save-order],[type="submit"]:not([data-author-library] *)')
         .forEach((b) => (b.disabled = false));
       if(ordering)host.querySelector('[data-save-order]').disabled=!dirty;
       loginControl?.release();
@@ -283,7 +293,7 @@ async function updateSite() {
 }
 function login() {
   show(
-    `<h2 id="author-dialog-title">${uiText("登录", "Sign in")}</h2><p class="author-description">${uiText("管理文章、资料和个人设置。", "Manage posts, resources and personal settings.")}</p><form data-author-form="login" method="post" action="/api/author/login" autocomplete="on">${field("email", uiText("账号邮箱", "Account email"), rememberedAccount(), 'id="author-email" type="email" autocomplete="username" required')}${field("password", uiText("密码", "Password"), "", 'id="author-password" type="password" autocomplete="current-password" required')}${loginVerificationControlHTML(uiText('zh','en')==='en')}<p class="author-description">${uiText("账号会在本机记住；密码可由浏览器安全保存和自动填充。", "This device remembers your email. Your browser can securely save and fill your password.")}</p>${status()}<button class="author-primary" type="submit">${uiText("登录 ", "Sign in ")}${icons.right}</button></form>`,
+    `<h2 id="author-dialog-title">${uiText("登录", "Sign in")}</h2><p class="author-description">${uiText("管理文章、资源中心和个人设置。", "Manage posts, the resource center and personal settings.")}</p><form data-author-form="login" method="post" action="/api/author/login" autocomplete="on">${field("email", uiText("账号邮箱", "Account email"), rememberedAccount(), 'id="author-email" type="email" autocomplete="username" required')}${field("password", uiText("密码", "Password"), "", 'id="author-password" type="password" autocomplete="current-password" required')}${loginVerificationControlHTML(uiText('zh','en')==='en')}<p class="author-description">${uiText("账号会在本机记住；密码可由浏览器安全保存和自动填充。", "This device remembers your email. Your browser can securely save and fill your password.")}</p>${status()}<button class="author-primary" type="submit">${uiText("登录 ", "Sign in ")}${icons.right}</button></form>`,
     { size: "login", back: "" },
   );
   loginControl=mountLoginVerificationControl(host.querySelector('[data-author-form="login"]'),'author',{english:()=>uiText('zh','en')==='en',onError:value=>feedback(value,true)});
@@ -294,7 +304,7 @@ function hub() {
   const announcement = entry("announcements", uiText("公告", "Announcements"), "bell", uiText("文字 · 海报 · 轮换", "Text · Posters · Rotation"));
   const title = inline ? "博客作者面板" : uiText("作者模式", "Author mode");
   const settings = inline ? "网站设置" : uiText("个人设置", "Personal settings");
-  const description = inline ? "编辑博客、作品、资料和网站设置。" : uiText("管理内容，继续创作。", "Manage your content. Keep creating.");
+  const description = inline ? "编辑博客、作品、资源中心和网站设置。" : uiText("管理内容，继续创作。", "Manage your content. Keep creating.");
   const standaloneSections = inline ? "" : `<section class="author-menu-group author-menu-admin" aria-label="${uiText("站点管理", "Site management")}"><h3>${uiText("站点管理", "Site management")}</h3><div class="author-menu-grid">${entry("admin", uiText("后台管理", "Account management"), "user", uiText("注册账号 · 停用 · 撤销登录", "Readers · Disable · Revoke"))}</div></section>`;
   const logout = inline ? "" : `<div class="author-menu-footer"><button type="button" data-author-logout>${uiText("退出作者模式", "Sign out")}</button></div>`;
   show(`<header class="author-hub-heading">
@@ -306,9 +316,8 @@ function hub() {
     ${inline ? "" : announcement}
     ${entry("articles", uiText("博客文章", "Blog posts"), "document", uiText("写作 · 草稿 · 发布", "Write · Draft · Publish"))}
     ${entry("works", uiText("作品", "Work"), "grid", uiText("我的软件 · 介绍 · 下载", "My software · Details · Downloads"))}
-    ${entry("resources", uiText("资料", "Materials"), "download", uiText("介绍 · 文件 · 链接", "Details · Files · Links"))}
     ${entry("software", uiText("软件推荐", "Software"), "grid", uiText("软件介绍与下载", "Software details and downloads"))}
-    ${entry("resource-center", uiText("资源中心", "Resource center"), "download", uiText("书籍 · 章节 · 续写", "Books · Chapters · Writing"))}
+    ${entry("resource-center", uiText("资源中心", "Resource center"), "download", uiText("书籍 · 分类 · 教程", "Books · Categories · Tutorials"))}
     ${inline ? announcement : ""}
     </div>
   </section>
@@ -322,8 +331,9 @@ function hub() {
   </section>${standaloneSections}${status()}${logout}`, { back: "" });
 }
 async function library(selected = "articles") {
+  if (selected === "resource-center" || selected === "resources") return bookLibrary();
   kind = selected;
-  const sortable=['articles','works','resources','software','resource-center'].includes(selected);
+  const sortable=['articles','works','software'].includes(selected);
   show(
     `<div class="eyebrow">${uiText("AUTHOR / 内容管理", "AUTHOR / CONTENT")}</div><h2 id="author-dialog-title">${names()[kind]}</h2><div class="author-list-tools"><button type="button" data-new>${icons.plus}${uiText(" 新建", " New ")}${names()[kind]}</button>${sortable?`<button type="button" data-save-order disabled>${uiText('保存顺序','Save order')}</button><button type="button" data-reload-order>${uiText('重新加载','Reload')}</button>`:''}</div>${sortable?`<p class="author-order-hint" id="author-order-hint">${uiText('拖动左侧手柄调整顺序，保存后生效。','Drag the left handle to reorder, then save.')}<span class="sr-only">${uiText('也可以选中手柄，用上下方向键调整。','You can also focus a handle and use the up and down arrow keys.')}</span></p>`:''}${status()}<div class="author-item-list" aria-busy="true"></div>`,
     { size: "list" },
@@ -347,6 +357,52 @@ async function library(selected = "articles") {
       feedback(dirty?uiText('顺序已调整，点击“保存顺序”生效。','Order changed. Select Save order to apply.'):uiText('已恢复当前保存的顺序。','The saved order has been restored.'));
     }});
   }
+}
+async function bookLibrary() {
+  const endpoint = 'content/resource-center';
+  kind = 'resource-center';
+  show(
+    `<h2 id="author-dialog-title">${names()[kind]}</h2>${status()}
+    <div class="author-library" data-author-library aria-busy="true">
+      <p class="author-description">${uiText('正在加载书架…', 'Loading the bookshelf…')}</p>
+    </div>`,
+    { size: "list" },
+  );
+  const root = host.querySelector('[data-author-library]');
+  let data;
+  try {
+    data = await api(endpoint + '?view=library');
+  } catch (error) {
+    if (!root.isConnected || error.name === 'AbortError') return;
+    root.setAttribute('aria-busy', 'false');
+    root.innerHTML = `<button type="button" data-retry-library>${uiText('重新加载', 'Reload')}</button>`;
+    throw error;
+  }
+  if (!root.isConnected || kind !== 'resource-center') return;
+  resourceLibrary = mountAuthorLibrary(root, data, {
+    edit: (type, id) => requestLeave(() => task(() => edit(type, id))),
+    reload: () => requestLeave(() => task(bookLibrary)),
+    onDirty: (pending) => { dirty = pending; },
+    onMove: (changed) => feedback(changed ? uiText('请保存调整后的顺序。', 'Save to apply the adjusted order.') :
+      uiText('已恢复当前保存的顺序。', 'The saved order has been restored.')),
+    saveOrder: async (ids, expectedIds) =>
+      (await api(endpoint + '/reorder', 'POST', { ids, expectedIds })).ids,
+    saveClassification: (book, classification) => api(
+      endpoint + '/' + encodeURIComponent(book.id) + '?view=classification',
+      'PATCH', { ...classification, expectedUpdated: book.updatedAt },
+    ),
+    addTag: async (tag) => (await api(endpoint + '/library', 'POST', tag)).categories,
+    async onSaved(type) {
+      if (type !== 'tag') await updateSite();
+      if (!root.isConnected) return;
+      feedback(type === 'order' ? uiText('顺序已保存。', 'Order saved.') :
+        type === 'classification' ? uiText('书籍归类已保存。', 'Book classification saved.') :
+          uiText('标签已添加。', 'Tag added.'));
+    },
+    onError(error) {
+      if (error.name !== 'AbortError') feedback(error.message, true);
+    },
+  });
 }
 const uploadField = (target, label, imageOnly = true) =>
   `<label class="author-upload">${icons.plus} ${label}<input type="file" data-upload="${target}" ${imageOnly ? 'accept="image/png,image/jpeg,image/webp,image/gif"' : ""}></label>`;
@@ -388,19 +444,23 @@ function requestDelete() {
   }),'delete');
 }
 async function edit(selected, id) {
-  kind = selected;
-  current = id
-    ? await api(`content/${kind}/${id}`)
+  const request = authorSessionRequest;
+  const activeView = host.firstElementChild;
+  const item = id
+    ? await api(`content/${selected}/${encodeURIComponent(id)}`)
     : {
         status: "draft",
         title: "",
         slug: "",
         summary: "",
-        category: kind === "articles" ? uiText("随笔", "Journal") : kind === "resource-center" ? "" : names()[kind],
+        category: selected === "articles" ? uiText("随笔", "Journal") : selected === "resource-center" ? "" : names()[selected],
         tags: [],
         body: "",
         attachments: [],
       };
+  if (request !== authorSessionRequest || host.firstElementChild !== activeView) return;
+  kind = selected;
+  current = item;
   uploads = [...(current.attachments || [])];
   const announcement = kind === "announcements";
   const slugField = field("slug", uiText("网址名称", "URL slug"), current.slug, uiText("required pattern=\"[a-z0-9]+(-[a-z0-9]+)*\" placeholder=\"例如 my-first-note\"", "required pattern=\"[a-z0-9]+(-[a-z0-9]+)*\" placeholder=\"e.g. my-first-note\""));
@@ -420,7 +480,7 @@ async function edit(selected, id) {
     </div>` : ""}
     ${announcement ? "" : `<div class="author-editor-wrap"><div class="author-editor-tools" role="toolbar" aria-label="${uiText("正文格式", "Body formatting")}"><button type="button" data-format="bold" aria-label="${uiText("加粗", "Bold")}"><b>B</b></button><button type="button" data-format="italic" aria-label="${uiText("斜体", "Italic")}"><i>I</i></button><button type="button" data-format="heading">${uiText("标题", "Title")}</button><button type="button" data-format="bulletList">${uiText("列表", "List")}</button><button type="button" data-format="blockquote">${uiText("引用", "Quote")}</button><button type="button" data-format="codeBlock">${uiText("代码", "Code")}</button><button type="button" data-format="undo">${uiText("撤销", "Undo")}</button><button type="button" data-format="redo">${uiText("重做", "Redo")}</button>${uploadField("body", uiText("正文图片", "Body image"))}${textTools()}</div><div class="author-editor" aria-label="${uiText("文章正文", "Article body")}"></div></div><div class="author-preview article-body" hidden></div><div class="author-media-row">${uploadField("attachment", kind === "articles" ? uiText("添加附件", "Add attachment") : kind === "works" ? `${uiText("上传软件文件（最多 ", "Upload software file (up to ")}${uploadSizeLabel(uploadLimits.maxFileBytes)}${uiText("）",")")}` : `${uiText("上传下载文件（最多 ", "Upload download file (up to ")}${uploadSizeLabel(uploadLimits.maxFileBytes)}${uiText("）",")")}`, false)}</div><div class="author-files"></div>${kind === "articles" ? "" : field("external_url", kind === "works" ? uiText("项目或演示链接（选填）", "Project or demo link (optional)") : kind === "resources" ? uiText("来源链接（选填）", "Source link (optional)") : uiText("官方网站（选填）", "Official website (optional)"), current.external_url, 'type="url" placeholder="https://"')}`}
     ${status()}<div class="author-form-actions"><button type="button" data-preview>${announcement ? "" : uiText("预览", "Preview")}</button><button type="submit" data-save>${uiText("保存草稿", "Save draft")}</button><button type="button" class="author-primary" data-publish>${uiText("发布", "Publish")}${current.status === "published" ? uiText("修改", " changes") : ""}</button>${current.status === "published" ? `<button type="button" data-unpublish>${uiText("撤回公开内容", "Unpublish")}</button>` : ""}</div></form>`,
-    { size: announcement ? "compact" : "editor", back: "list" },
+    { size: announcement ? "compact" : "editor", back: ['resource-center', 'resources'].includes(kind) ? "resource-library" : "list" },
   );
   if(current.id)host.querySelector('.author-form-actions').insertAdjacentHTML('beforeend',deleteButton());
   if (!announcement) {
@@ -638,6 +698,7 @@ authorEvents.addEventListener("click", (event) => {
     });
 });
 shell.addEventListener("input", (event) => {
+  if (event.target.closest('[data-author-library]')) return;
   if(["title","summary"].includes(event.target.name))refreshCoverPreviews();
   if (event.target.name === "vip_only") {
     const trialField = event.target.closest('.author-book-access').querySelector('[data-author-book-trial]');
@@ -722,6 +783,7 @@ shell.addEventListener("click", (event) => {
   if (target.hasAttribute("data-author-back")) requestBack();
   if (target.hasAttribute("data-new")) requestLeave(()=>task(() => edit(kind)));
   if(target.hasAttribute('data-reload-order'))requestLeave(()=>task(()=>library(kind)));
+  if(target.hasAttribute('data-retry-library'))requestLeave(()=>task(bookLibrary));
   if(target.hasAttribute('data-save-order')&&ordering)task(async()=>{
     const saved=await api(`content/${kind}/reorder`,'POST',{ids:ordering.ids(),expectedIds:orderBaseline});
     orderBaseline=saved.ids;dirty=false;
@@ -820,6 +882,7 @@ shell.addEventListener("click", (event) => {
   }
 });
 shell.addEventListener("submit", (event) => {
+  if (event.target.closest('[data-author-library]')) return;
   event.preventDefault();
   const form = event.target;
   task(async () => {
@@ -994,7 +1057,7 @@ authorEvents.addEventListener(
   true,
 );
 window.addEventListener("beforeunload", (event) => {
-  if (dirty) {
+  if (dirty || resourceLibrary?.isBusy()) {
     event.preventDefault();
     event.returnValue = "";
   }

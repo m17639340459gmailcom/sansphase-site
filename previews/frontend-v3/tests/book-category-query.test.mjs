@@ -31,3 +31,18 @@ test("main, child and search combine while unclassified titles remain accessible
   assert.deepEqual(queryBlogPosts(filterBookCategory(books, "ai", null), { search: "影像" }).posts.map(({ slug }) => slug), ["video"]);
   assert.equal(queryBlogPosts(filterBookCategory(books, "ai", "入门"), { search: "影像" }).total, 0);
 });
+
+test("maintained labels remain selectable at zero count alongside existing categories", () => {
+  const configured = [
+    { name: "古籍", children: ["入门", "经部"] },
+    { name: "AI", children: ["工具", "入门"] },
+    { name: "语言", children: [] },
+  ];
+  const groups = bookCategoryGroups(books, "未分类", configured);
+  assert.deepEqual(groups.map(({ label, count }) => [label, count]),
+    [["古籍", 1], ["AI", 2], ["语言", 0], ["哲学", 1], ["未分类", 1]]);
+  assert.deepEqual(groups[0].children.map(({ label, count }) => [label, count]), [["入门", 1], ["经部", 0]]);
+  assert.deepEqual(groups[1].children.map(({ label, count }) => [label, count]), [["工具", 0], ["入门", 1], ["影像", 1]]);
+  assert.deepEqual(filterBookCategory(books, "古籍", "经部"), []);
+  assert.deepEqual(filterBookCategory(books, "语言", null), []);
+});

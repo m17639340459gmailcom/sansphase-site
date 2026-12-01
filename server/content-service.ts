@@ -7,7 +7,7 @@ import { normalizeSocialLink } from "../src/social-links.mjs";
 import { richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
 import { cleanMusic, cleanAppearance } from "./profile-settings.ts";
 import {createPublicSnapshotCache} from './public-snapshot.ts';
-import { readBookLabels } from "./book-taxonomy.ts";
+import { bookTaxonomy, canonicalBookClassification, readBookLabels } from "./book-taxonomy.ts";
 import { bookTrialChapterCount, bookTrialImageSources } from "./book-delivery.ts";
 import type { createPayloadStore } from './payload/store.ts';
 
@@ -24,7 +24,7 @@ type ContentRow = {
 type ProfileRow = { name?: string; signature?: string; bio?: string; avatar?: string; background?: string;
   music_settings?: Parameters<typeof cleanMusic>[0]; appearance?: Parameters<typeof cleanAppearance>[0];
   social_links?: Array<{ label?: string; url?: string }>;
-  content_order?: Record<string, string[]> };
+  content_order?: Record<string, unknown> };
 type PublicRows = [ContentRow[], ProfileRow | null, ContentRow[], ContentRow[], number?];
 type ContentStore = Pick<ReturnType<typeof createPayloadStore>, 'publicData' | 'preview' | 'readMedia'>;
 type ContentOptions = { url: string; token?: string; fetcher?: typeof fetch; store?: ContentStore; revision?: () => unknown };
@@ -362,7 +362,12 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
     }
     for(const kind of ['works','resources','software','resource-center'] as LibraryKind[])
       data[kind]=applyContentOrder(data[kind],profile?.content_order?.[kind],'recordId');
-    return { data, ...summarizeLibrary(library || [], Boolean(store)), media:new Set([...publicMedia,...memberMedia,...vipMedia]), publicMedia,
+    const bookCategories = bookTaxonomy(profile?.content_order?.bookTaxonomy, data['resource-center']);
+    data['resource-center'] = data['resource-center'].map(book => {
+      const { category, subcategory } = canonicalBookClassification(book, bookCategories);
+      return { ...book, category, ...(subcategory ? { subcategory } : {}) };
+    });
+    return { data: { ...data, bookCategories }, ...summarizeLibrary(library || [], Boolean(store)), media:new Set([...publicMedia,...memberMedia,...vipMedia]), publicMedia,
       memberMedia:new Set([...publicMedia,...memberMedia]), vipMedia, expiresAt:nextPublicationAt ?? Infinity };
   }
   const snapshot=revision ? createPublicSnapshotCache({load:buildSnapshot,revision}) : buildSnapshot;

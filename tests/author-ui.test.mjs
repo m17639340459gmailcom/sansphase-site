@@ -48,6 +48,17 @@ test("author hub groups actions; background editing preserves profile; back navi
       writes.push(JSON.parse(options.body));
       return { ok: true, json: async () => profile };
     }
+    if (path === "/api/author/content/resource-center?view=library") {
+      return { ok: true, json: async () => ({
+        books: [], categories: [], guide: { id: '1', title: 'GitHub 小白入门指南', status: 'published' },
+      }) };
+    }
+    if (path === "/api/author/content/resources/1") {
+      return { ok: true, json: async () => ({
+        id: '1', title: 'GitHub 小白入门指南', slug: 'github-intro-guide',
+        status: 'published', body: '<p>保留原有教程的正文</p>',
+      }) };
+    }
     return {
       ok: true,
       json: async () =>
@@ -89,7 +100,6 @@ test("author hub groups actions; background editing preserves profile; back navi
     for (const kind of [
       "articles",
       "works",
-      "resources",
       "software",
       "resource-center",
       "announcements",
@@ -100,18 +110,28 @@ test("author hub groups actions; background editing preserves profile; back navi
       "admin",
     ])
       assert(d.querySelector(`[data-author-open="${kind}"]`), kind);
+    assert.equal(d.querySelector('[data-author-open="resources"]'), null, 'the old Materials management entry is gone');
     click('.author-dialog-backdrop');
     assert.notEqual(d.querySelector('#author-dialog').getAttribute('aria-hidden'),'true','outside clicks keep the hub open');
     escape();await settle();
     assert.equal(d.querySelector('#author-dialog-title').textContent,'作者模式','Escape at the hub never exits the author panel');
-    for(const section of ['articles','works','resources','software','resource-center','announcements','profile','background','music','appearance']){
+    for(const section of ['articles','works','software','resource-center','announcements','profile','background','music','appearance']){
       click(`[data-author-open="${section}"]`);await settle();
       const heading=d.querySelector('#author-dialog-title').textContent;
       click('.author-dialog-backdrop');click('.author-panel');
       assert.notEqual(d.querySelector('#author-dialog').getAttribute('aria-hidden'),'true');
       assert.equal(d.querySelector('#author-dialog-title').textContent,heading,'blank clicks preserve the current author screen');
-      if(['articles','works','resources','software','resource-center','announcements'].includes(section)){
-        click('[data-new]');await settle();
+      if(['articles','works','software','resource-center','announcements'].includes(section)){
+        if(section==='resource-center'){
+          click('[data-library-edit-guide]');await settle();
+          assert.equal(d.querySelector('#author-dialog-title').textContent,'编辑教程');
+          assert.equal(d.querySelector('[name="slug"]').value,'github-intro-guide');
+          assert.match(d.querySelector('.author-editor').textContent,/保留原有教程的正文/);
+          assert.match(d.querySelector('[data-author-back]').textContent,/返回资源中心/);
+          escape();await settle();
+          assert.equal(d.querySelector('#author-dialog-title').textContent,heading);
+        }
+        click(section==='resource-center'?'[data-library-new]':'[data-new]');await settle();
         if(section==='resource-center'){
           assert.match(d.querySelector('[name="category"]').closest('label').textContent,/主分类标签/);
           assert.match(d.querySelector('[name="subcategory"]').closest('label').textContent,/子分类标签/);

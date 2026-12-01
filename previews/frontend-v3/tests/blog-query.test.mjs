@@ -53,6 +53,14 @@ test("newest and oldest order every page by publication date", () => {
     posts.slice(0, 12).map((post) => post.slug));
 });
 
+test("shelf order preserves the author’s input order through search and pagination", () => {
+  const shelf = [...posts.slice(12), ...posts.slice(0, 12).toReversed()];
+  const filtered = shelf.filter(({ tags }) => tags.includes("TypeScript"));
+  const pages = [1, 2].flatMap((page) => queryBlogPosts(shelf, { sort: "shelf", search: "typescript", page }).posts);
+  assert.deepEqual(pages.map(({ slug }) => slug), filtered.map(({ slug }) => slug));
+  assert.equal(queryBlogPosts(shelf, { sort: "newest" }).posts[0].slug, "post-25");
+});
+
 test("title sorting is locale-aware and keeps numbered titles in natural order", () => {
   const english = queryBlogPosts(posts.toReversed(), { sort: "title", locale: "en" });
   assert.deepEqual(english.posts.map((post) => post.title), posts.slice(0, 12).map((post) => post.title));

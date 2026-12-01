@@ -64,6 +64,29 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
       assert.equal(installed.success, true);
     }
     await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 650, deviceScaleFactor: 1, mobile: false });
+    await installCookie(ordinaryCookie);
+    await call('Page.navigate', { url: preview.origin + '/resources' });
+    const search = "document.querySelector('#resource-shelf input[type=search]')";
+    const select = "document.querySelector('#resource-shelf select')";
+    const guide = `document.querySelector('#resource-shelf a[href="/resources/articles/${preview.fixtures.slugs.resource}"]')`;
+    const mainCategory = label => `[...document.querySelectorAll('[aria-label="主分类"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`;
+    const child = "document.querySelector('[aria-label=子分类] button')";
+    await waitFor(`${select}?.value === 'shelf' && !!${guide}`);
+    await waitFor(`(() => {
+      ${mainCategory('AI')}.click();
+      return ${mainCategory('AI')}.getAttribute('aria-pressed') === 'true';
+    })()`);
+    await waitFor(`${child}?.textContent.startsWith('AI 智能体')`);
+    assert.equal(await evaluate(`document.querySelector('[aria-label=子分类]').compareDocumentPosition(document.querySelector('#resource-shelf h2')) & Node.DOCUMENT_POSITION_PRECEDING`), 2);
+    assert.equal(await evaluate("document.querySelector('[aria-label=子分类]').textContent.includes('该分类全部')"), false);
+    await evaluate(`${child}.click()`);
+    await waitFor(`${child}?.getAttribute('aria-pressed') === 'true'`);
+    await evaluate(`${search}.focus()`);
+    await call('Input.insertText', { text: 'GitHub 创建仓库' });
+    await waitFor(`${search}?.value === 'GitHub 创建仓库' && !!${guide} && document.querySelector('#resource-shelf [role=status]').textContent.trim() === '共 0 本'`);
+    await call('Input.insertText', { text: ' 无对应的教程' });
+    await waitFor(`!${guide}`);
+
     await installCookie(cookie);
     await call('Page.navigate', { url: `${preview.origin}/__local-test` });
     await waitFor(`location.origin === ${JSON.stringify(preview.origin)} && location.pathname === '/__local-test' && !!document.querySelector('h1')`);

@@ -17,9 +17,9 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     assert.equal(guestShelf.status, 200, site.diagnostics());
     const guestShelfHTML = await guestShelf.text();
     const guestShelfContent = parseDocument(guestShelfHTML).children;
-    const guestGuide = DomUtils.findOne(node => node.name === 'a' && node.attribs.href === path, guestShelfContent);
-    assert.ok(guestGuide, 'visitors can reach the guide from the resource center');
-    assert.match(DomUtils.textContent(guestGuide), /GitHub 小白入门指南/);
+    const guestGuides = DomUtils.findAll(node => node.name === 'a' && node.attribs.href === path, guestShelfContent);
+    assert.equal(guestGuides.length, 1, 'visitors have one guide entrance in the resource center');
+    assert.match(DomUtils.textContent(guestGuides[0]), /GitHub 小白入门指南/);
     const translatedShelf = await fetch(site.origin + '/en/resources');
     assert.equal(translatedShelf.status, 200, site.diagnostics());
     const translatedGuide = DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/en' + path,
@@ -58,12 +58,19 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     assert.match(DomUtils.innerText(shelf), /浏览已发布的书籍，按目录逐章阅读。/);
     const bookshelves = DomUtils.findAll(node => node.attribs.id === 'resource-shelf', shelf);
     assert.equal(bookshelves.length, 1);
-    assert.equal(DomUtils.findAll(node => node.name === 'input' && node.attribs.type === 'search', shelf).length, 1);
+    const searches = DomUtils.findAll(node => node.name === 'input' && node.attribs.type === 'search', bookshelves[0].children);
+    assert.equal(searches.length, 1);
+    const bookResults = DomUtils.findOne(node => node.attribs.id === searches[0].attribs['aria-controls'], bookshelves[0].children);
+    assert.ok(bookResults);
+    const shelfOrder = DomUtils.findOne(node => node.name === 'option' && node.attribs.value === 'shelf', bookshelves[0].children);
+    assert.ok(shelfOrder && Object.hasOwn(shelfOrder.attribs, 'selected'));
     assert.equal(DomUtils.findAll(node => node.attribs.role === 'group', bookshelves[0].children).length, 1);
     assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/resources/' + publicBook, bookshelves[0].children));
     assert.equal(DomUtils.findOne(node => node.attribs.id === 'resource-articles', shelf), null);
-    assert.equal(DomUtils.findOne(node => node.name === 'a' && /^\/resources\/articles\//.test(node.attribs.href ?? ''), bookshelves[0].children), null);
-    assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === path, shelf), 'signed-in readers can find the guide above the shelf');
+    assert.equal(DomUtils.findOne(node => node.name === 'a' && /^\/resources\/articles\//.test(node.attribs.href ?? ''), bookResults.children), null);
+    const guideLinks = DomUtils.findAll(node => node.name === 'a' && node.attribs.href === path, bookshelves[0].children);
+    assert.equal(guideLinks.length, 1, 'signed-in readers have one guide entrance beside the bookshelf controls');
+    assert.match(DomUtils.textContent(guideLinks[0]), /教程.*GitHub 小白入门指南/s);
     const followupDetail = await fetch(`${site.origin}/api/content?view=detail&kind=resources&id=${resourceFollowup}`, { headers });
     assert.equal(followupDetail.status, 200);
     const { item: followup } = await followupDetail.json();
