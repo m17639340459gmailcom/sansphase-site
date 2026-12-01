@@ -50,7 +50,7 @@ function setUp(t, overrides = {}) {
 
 test('book names are selectable and usable without dragging; order save sends the original baseline', async (t) => {
   const { root, calls, changes, click } = setUp(t);
-  const names = () => [...root.querySelectorAll('[data-library-book]')].map((button) => button.textContent.trim());
+  const names = () => [...root.querySelectorAll('[data-library-book] strong')].map((title) => title.textContent);
   assert.deepEqual(names(), ['第一本书', '第二本书']);
   assert.equal(root.querySelector('[data-library-book="1"]').getAttribute('aria-pressed'), 'true');
   click('[data-library-book="2"]');
@@ -80,7 +80,16 @@ test('switching a main tag clears the old subtag and saves against the selected 
 });
 
 test('new tags become selectable and unsaved text is guarded', async (t) => {
-  const { root, calls, changes } = setUp(t);
+  const { root, calls, changes, click } = setUp(t);
+  const toggle = root.querySelector('[data-library-toggle-tags]');
+  const form = root.querySelector('[data-library-add-tag]');
+  assert.equal(root.querySelector('[data-library-new]').nextElementSibling, toggle);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(toggle.getAttribute('aria-controls'), form.id);
+  assert.equal(form.hidden, true);
+  click('[data-library-toggle-tags]');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(form.hidden, false);
   const name = root.querySelector('[name="library-tag-name"]');
   name.value = '哲学';
   name.dispatchEvent(new root.ownerDocument.defaultView.Event('input', { bubbles: true }));
@@ -90,6 +99,8 @@ test('new tags become selectable and unsaved text is guarded', async (t) => {
   assert.deepEqual(calls.at(-1), ['tag', { operation: 'add-category', name: '哲学' }]);
   assert.ok([...root.querySelector('[name="library-category"]').options].some((option) => option.value === '哲学'));
   assert.equal(changes.at(-1), false);
+  assert.equal(form.hidden, true);
+  assert.equal(root.ownerDocument.activeElement, toggle);
 });
 
 test('subtags stay with their parent and adding one preserves staged book changes', async (t) => {
@@ -101,6 +112,7 @@ test('subtags stay with their parent and adding one preserves staged book change
   });
   click('[data-library-move="1"]');
   select('library-category', '古籍');
+  click('[data-library-toggle-tags]');
   select('library-tag-type', 'sub');
   select('library-tag-parent', '古籍');
   const name = root.querySelector('[name="library-tag-name"]');
@@ -114,6 +126,27 @@ test('subtags stay with their parent and adding one preserves staged book change
   assert.ok([...root.querySelector('[name="library-subcategory"]').options].some((option) => option.value === '史部'));
   select('library-category', 'AI');
   assert.ok(![...root.querySelector('[name="library-subcategory"]').options].some((option) => option.value === '史部'));
+});
+
+test('the bookshelf finds a title without changing selection or saved order', (t) => {
+  const { root, changes, click } = setUp(t);
+  const search = root.querySelector('[data-library-search]');
+  const searchFor = (query) => {
+    search.value = query;
+    search.dispatchEvent(new root.ownerDocument.defaultView.Event('input', { bubbles: true }));
+  };
+  const visibleIds = () => [...root.querySelectorAll('[data-library-book]')].map(button => button.dataset.libraryBook);
+  searchFor('第二');
+  assert.deepEqual(visibleIds(), ['2']);
+  click('[data-library-book="2"]');
+  assert.match(root.querySelector('#author-library-selected-title').textContent, /第二本书/);
+  searchFor('无此书');
+  assert.deepEqual(visibleIds(), []);
+  assert.equal(root.querySelector('[data-library-empty]').hidden, false);
+  searchFor('');
+  assert.deepEqual(visibleIds(), ['1', '2']);
+  assert.equal(root.querySelector('[data-library-book="2"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(changes.at(-1), false);
 });
 
 test('a rejected classification remains dirty and keeps the prior server version', async (t) => {

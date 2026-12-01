@@ -1,4 +1,4 @@
-import { escapeHTML as esc } from './core.mjs';
+import { escapeHTML as esc, filterItems } from './core.mjs';
 import { uiText } from './ui-language.mjs';
 
 type Classification = { category: string; subcategory: string };
@@ -43,13 +43,34 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
   root.innerHTML = `
     <div class="author-list-tools author-library-toolbar">
       <button type="button" class="author-primary" data-library-new>${uiText('新建书籍', 'New book')}</button>
+      <button type="button" data-library-toggle-tags aria-expanded="false" aria-controls="author-library-tag-form">${uiText('新增标签', 'Add tag')}</button>
       <button type="button" data-library-save-order>${uiText('保存顺序', 'Save order')}</button>
       <button type="button" data-library-reload>${uiText('重新加载', 'Reload')}</button>
     </div>
+    <form id="author-library-tag-form" class="author-library-tags" data-library-add-tag hidden>
+      <label>${uiText('类型', 'Type')}<select name="library-tag-type">
+        <option value="main">${uiText('主标签', 'Main tag')}</option>
+        <option value="sub">${uiText('子标签', 'Subtag')}</option>
+      </select></label>
+      <label data-library-parent hidden>${uiText('所属主标签', 'Parent tag')}<select name="library-tag-parent"></select></label>
+      <label>${uiText('标签名称', 'Tag name')}<input name="library-tag-name" required maxlength="80"></label>
+      <div class="author-library-actions">
+        <button type="submit" data-library-create-tag>${uiText('添加', 'Add')}</button>
+        <button type="button" data-library-cancel-tag>${uiText('取消', 'Cancel')}</button>
+      </div>
+    </form>
     <div class="author-library-layout">
       <section class="author-library-shelf" aria-labelledby="author-library-books-title">
-        <header><h3 id="author-library-books-title">${uiText('书架', 'Bookshelf')}</h3><span>${uiText(`共 ${ids.length} 本`, `${ids.length} books`)}</span></header>
+        <header>
+          <div class="author-library-shelf-heading"><h3 id="author-library-books-title">${uiText('书架', 'Bookshelf')}</h3><span data-library-count aria-live="polite"></span></div>
+          <input class="author-library-search" type="search" data-library-search aria-label="${uiText('搜索书名', 'Search book titles')}" placeholder="${uiText('搜索书名', 'Search book titles')}" autocomplete="off">
+        </header>
         <ul data-library-books></ul>
+        <p class="author-description" data-library-empty hidden></p>
+        ${data.guide ? `<footer class="author-library-guide">
+          <h3>${uiText('教程', 'Tutorial')}</h3>
+          <button type="button" data-library-edit-guide>${esc(data.guide.title)}</button>
+        </footer>` : ''}
       </section>
       <section class="author-library-details" aria-labelledby="author-library-selected-title">
         <h3 id="author-library-selected-title"></h3>
@@ -68,30 +89,18 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
           </div>
         </form>
       </section>
-      <details class="author-library-tags">
-        <summary>${uiText('新增分类标签', 'Add a category tag')}</summary>
-        <form data-library-add-tag>
-          <label>${uiText('类型', 'Type')}<select name="library-tag-type">
-            <option value="main">${uiText('主标签', 'Main tag')}</option>
-            <option value="sub">${uiText('子标签', 'Subtag')}</option>
-          </select></label>
-          <label data-library-parent hidden>${uiText('所属主标签', 'Parent tag')}<select name="library-tag-parent"></select></label>
-          <label>${uiText('标签名称', 'Tag name')}<input name="library-tag-name" required maxlength="80"></label>
-          <button type="submit" data-library-create-tag>${uiText('添加', 'Add')}</button>
-        </form>
-      </details>
-      ${data.guide ? `<section class="author-library-guide" aria-labelledby="author-library-guide-title">
-        <h3 id="author-library-guide-title">${uiText('教程', 'Tutorial')}</h3>
-        <button type="button" data-library-edit-guide>${esc(data.guide.title)}</button>
-      </section>` : ''}
     </div>`;
 
   const find = <Element extends HTMLElement>(selector: string) => root.querySelector<Element>(selector)!;
   const list = find<HTMLUListElement>('[data-library-books]');
+  const search = find<HTMLInputElement>('[data-library-search]');
+  const count = find('[data-library-count]');
+  const empty = find('[data-library-empty]');
   const classificationForm = find<HTMLFormElement>('[data-library-classify]');
   const category = find<HTMLSelectElement>('[name="library-category"]');
   const subcategory = find<HTMLSelectElement>('[name="library-subcategory"]');
   const tagForm = find<HTMLFormElement>('[data-library-add-tag]');
+  const tagToggle = find<HTMLButtonElement>('[data-library-toggle-tags]');
   const tagType = find<HTMLSelectElement>('[name="library-tag-type"]');
   const tagParent = find<HTMLSelectElement>('[name="library-tag-parent"]');
   const tagName = find<HTMLInputElement>('[name="library-tag-name"]');
@@ -104,10 +113,23 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
   const hasChanges = () => orderChanged() || classificationChanged() || Boolean(tagName.value.trim());
 
   function renderBooks() {
-    list.innerHTML = ids.map((id) => {
-      const book = books.get(id)!;
-      return `<li><button type="button" data-library-book="${esc(id)}" aria-pressed="${id === selected}">${esc(book.title)}</button></li>`;
+    const visible = filterItems(ids.map(id => books.get(id)!), 'all', search.value);
+    list.innerHTML = visible.map((book) => {
+      const classification = [book.category || uiText('未归类', 'Uncategorized'), book.subcategory].filter(Boolean).join(' / ');
+      return `<li><button type="button" data-library-book="${esc(book.id)}" aria-pressed="${book.id === selected}">
+        <strong>${esc(book.title)}</strong><small>${esc(classification)} · ${statusText(book)}</small>
+      </button></li>`;
     }).join('');
+    count.textContent = search.value.trim() ? uiText(`${visible.length} / ${ids.length} 本`, `${visible.length} of ${ids.length}`) :
+      uiText(`共 ${ids.length} 本`, `${ids.length} books`);
+    empty.hidden = visible.length > 0;
+    if (!empty.hidden) empty.textContent = ids.length ? uiText('未找到匹配的书名。', 'No matching book titles.') : uiText('书架上还没有书籍。', 'The bookshelf is empty.');
+  }
+
+  function showTagForm(open: boolean) {
+    tagForm.hidden = !open;
+    tagToggle.setAttribute('aria-expanded', String(open));
+    (open ? tagName : tagToggle).focus({ preventScroll: true });
   }
 
   function setSubcategories(value = '') {
@@ -158,12 +180,14 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
     find('[data-library-reset-classification]').hidden = !classifying;
     disable('[data-library-reset-classification]', false);
     disable('[data-library-create-tag]', !addingTag || (addingChild && !tagParent.value));
+    disable('[data-library-cancel-tag]', false);
     category.disabled = locked;
     subcategory.disabled = locked || !category.value || subcategory.options.length < 2;
     tagType.disabled = locked;
     tagParent.disabled = locked || !addingChild;
     tagParent.required = addingChild;
     tagName.disabled = locked;
+    search.disabled = locked || !ids.length;
     find('[data-library-parent]').hidden = !addingChild;
     root.setAttribute('aria-busy', String(locked));
     actions.onDirty(hasChanges());
@@ -228,6 +252,12 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
       actions.edit('resource-center', selected);
     } else if (target.hasAttribute('data-library-new')) {
       actions.edit('resource-center');
+    } else if (target === tagToggle) {
+      showTagForm(tagForm.hidden);
+    } else if (target.hasAttribute('data-library-cancel-tag')) {
+      tagForm.reset();
+      showTagForm(false);
+      refreshControls();
     } else if (target.hasAttribute('data-library-edit-guide') && data.guide) {
       actions.edit('resources', data.guide.id);
     } else if (target.hasAttribute('data-library-reload')) {
@@ -236,7 +266,8 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
   }
 
   function input(event: Event) {
-    if (event.target === tagName) refreshControls();
+    if (event.target === search) renderBooks();
+    if (event.target === search || event.target === tagName) refreshControls();
   }
 
   function change(event: Event) {
@@ -256,6 +287,7 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
         const saved = await actions.saveClassification(book, draft);
         if (disposed) return;
         books.set(saved.id, saved);
+        renderBooks();
         showBook();
         await actions.onSaved?.('classification');
       });
@@ -272,6 +304,7 @@ export function mountAuthorLibrary(root: HTMLElement, data: Library, actions: Li
         setClassification(category.value, subcategory.value);
         setTagParent(tagParent.value);
         tagName.value = '';
+        showTagForm(false);
         await actions.onSaved?.('tag');
       });
     }

@@ -152,6 +152,36 @@ test(
         const shelf = shell + " [data-library-book][aria-pressed=true]";
         await wait("!!" + query(shelf), "existing books load in the bookshelf");
         assert.equal(await evaluate("!!" + query(shell + " .author-item-list")), false);
+        const tagToggle = shell + " [data-library-toggle-tags]";
+        const tagForm = shell + " [data-library-add-tag]";
+        const libraryShelf = shell + " .author-library-shelf";
+        const bookActions = shell + " .author-library-details";
+        await call("Emulation.setDeviceMetricsOverride", {
+          width: 1218, height: 800, deviceScaleFactor: 1, mobile: false,
+        });
+        assert.deepEqual(await evaluate(`(() => {
+          const shelf = ${query(libraryShelf)}.getBoundingClientRect();
+          const details = ${query(bookActions)}.getBoundingClientRect();
+          const cards = [...document.querySelectorAll('[data-library-books] li')];
+          return {
+            wideShelf: shelf.width > details.width * 2,
+            topAligned: Math.abs(shelf.top - details.top) < 1,
+            multiColumn: cards[0].offsetLeft !== cards[1].offsetLeft,
+            tagNext: ${query(shell + ' [data-library-new]')}.nextElementSibling === ${query(tagToggle)},
+          };
+        })()`), { wideShelf: true, topAligned: true, multiColumn: true, tagNext: true });
+        await click(tagToggle);
+        assert.equal(await evaluate(`!${query(tagForm)}.hidden && ${query(tagToggle)}.getAttribute('aria-expanded') === 'true'`), true);
+        await click(shell + ' [data-library-cancel-tag]');
+        assert.equal(await evaluate(`${query(tagForm)}.hidden && document.activeElement === ${query(tagToggle)}`), true);
+        await call("Emulation.setDeviceMetricsOverride", {
+          width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+        });
+        await wait(`${query(libraryShelf)}.getBoundingClientRect().bottom <= ${query(bookActions)}.getBoundingClientRect().top`, "phone layout puts book actions below the shelf");
+        assert.equal(await evaluate('document.documentElement.scrollWidth > innerWidth'), false);
+        await call("Emulation.setDeviceMetricsOverride", {
+          width: 1440, height: 960, deviceScaleFactor: 1, mobile: false,
+        });
         await click(shell + " [data-library-edit]");
         const access = shell + " .author-book-access";
         const vip = query(access + ' input[name="vip_only"]');
