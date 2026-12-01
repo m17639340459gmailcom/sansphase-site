@@ -16,6 +16,16 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     const guestShelf = await fetch(site.origin + '/resources');
     assert.equal(guestShelf.status, 200, site.diagnostics());
     const guestShelfHTML = await guestShelf.text();
+    const guestShelfContent = parseDocument(guestShelfHTML).children;
+    const guestGuide = DomUtils.findOne(node => node.name === 'a' && node.attribs.href === path, guestShelfContent);
+    assert.ok(guestGuide, 'visitors can reach the guide from the resource center');
+    assert.match(DomUtils.textContent(guestGuide), /GitHub 小白入门指南/);
+    const translatedShelf = await fetch(site.origin + '/en/resources');
+    assert.equal(translatedShelf.status, 200, site.diagnostics());
+    const translatedGuide = DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/en' + path,
+      parseDocument(await translatedShelf.text()).children);
+    assert.ok(translatedGuide, 'the guide link preserves the selected language');
+    assert.match(DomUtils.textContent(translatedGuide), /GitHub for beginners/);
     const bookGate = await fetch(site.origin + '/resources/' + publicBook);
     assert.equal(bookGate.status, 200, site.diagnostics());
     const defaultShareImage = DomUtils.findOne(node => node.name === 'meta' && node.attribs.property === 'og:image', parseDocument(await bookGate.text()).children);
@@ -52,7 +62,8 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     assert.equal(DomUtils.findAll(node => node.attribs.role === 'group', bookshelves[0].children).length, 1);
     assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/resources/' + publicBook, bookshelves[0].children));
     assert.equal(DomUtils.findOne(node => node.attribs.id === 'resource-articles', shelf), null);
-    assert.equal(DomUtils.findOne(node => node.name === 'a' && /^\/resources\/articles\//.test(node.attribs.href ?? ''), shelf), null);
+    assert.equal(DomUtils.findOne(node => node.name === 'a' && /^\/resources\/articles\//.test(node.attribs.href ?? ''), bookshelves[0].children), null);
+    assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === path, shelf), 'signed-in readers can find the guide above the shelf');
     const followupDetail = await fetch(`${site.origin}/api/content?view=detail&kind=resources&id=${resourceFollowup}`, { headers });
     assert.equal(followupDetail.status, 200);
     const { item: followup } = await followupDetail.json();

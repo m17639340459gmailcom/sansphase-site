@@ -6,6 +6,8 @@ import { ResourceAccessMessage } from "@/components/resources/resource-access-me
 import { PageHeader } from "@/components/ui/page-header";
 import { localize, sansphaseLinks } from "@/data/sansphase";
 import { bookCategories, demoBookMainCategories, demoBooks } from "@/data/sansphase-library";
+import { Link } from "@/i18n/navigation";
+import { githubGuidePath } from "@/lib/resource-center-guide";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
 import { siteBackendOrigin } from "@/lib/site-backend";
 import { readSiteBooks } from "@/lib/site-books";
@@ -63,7 +65,11 @@ export default async function ResourcesPage() {
         accent={t("accent")}
         body={t(origin ? "publishedIntro" : "intro")}
         index={catalogue && catalogue.status !== "ready" ? undefined : t("booksCount", { count: books.length })}
-      />
+      >
+        <Link href={githubGuidePath} className="w-fit max-w-2xl text-sm font-medium leading-6 text-accent underline underline-offset-4 hover:decoration-2">
+          {t("guideTitle")}
+        </Link>
+      </PageHeader>
       <section id="resource-shelf" className="container-x scroll-mt-28 pb-16 pt-2 sm:pb-24">
         {catalogue && catalogue.status === "sign-in"
           ? <ResourceAccessMessage state="sign-in" locale={locale} returnTo={sansphaseLinks.resources} />

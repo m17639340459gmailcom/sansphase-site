@@ -16,13 +16,14 @@ test("V3 removes the learning routes and exposes one resource center navigation 
   assert.match(navigation, /key:\s*"resources",\s*href:\s*sansphaseLinks\.resources/);
 });
 
-test("the resource center uses the original book shelf and keeps the article detail route", async () => {
+test("the resource center links to the guide from the header above the original book shelf", async () => {
   const [shelf, detail] = await Promise.all(["page.tsx", "articles/[slug]/page.tsx"].map(
     (route) => readFile(source(`app/[locale]/(site)/resources/${route}`), "utf8"),
   ));
   assert.equal(githubGuidePath, `/resources/articles/${githubGuideSlug}`);
   assert.equal((shelf.match(/id="resource-shelf"/g) ?? []).length, 1);
   assert.match(shelf, /<BlogExplorer\b[^>]*kind="resources"/);
-  assert.doesNotMatch(shelf, /resource-articles|<ConnectedCatalog\b|githubGuidePath|MaterialsDirectory|search\.tab/);
+  assert.match(shelf, /<PageHeader\b[\s\S]*?<Link\b[^>]*href=\{githubGuidePath\}[^>]*>[\s\S]*?t\("guideTitle"\)[\s\S]*?<\/PageHeader>[\s\S]*?id="resource-shelf"/);
+  assert.doesNotMatch(shelf, /resource-articles|<ConnectedCatalog\b|MaterialsDirectory|search\.tab/);
   assert.match(detail, /<ConnectedCatalogEntry[^>]+kind="resources"[\s\S]*?slug !== githubGuideSlug\) notFound\(\)/);
 });
