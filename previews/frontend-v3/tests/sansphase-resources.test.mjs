@@ -86,7 +86,7 @@ test("each book contains three complete local chapters with distinct bilingual f
         assert.ok(!seen.has(href));
         seen.add(href);
         const markdown = await readFile(new URL(`../public${href}`, import.meta.url), "utf8");
-        assert.ok(markdown.startsWith(`# ${chapter.title[locale]}\n`), href);
+        assert.equal(markdown.split(/\r?\n/, 1)[0], `# ${chapter.title[locale]}`, href);
         assert.ok((markdown.match(/^## /gm) ?? []).length >= 2, href);
         assert.doesNotMatch(markdown, /https?:\/\//i, href);
       }

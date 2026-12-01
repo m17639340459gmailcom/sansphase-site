@@ -47,7 +47,8 @@ test("loads fragments of only the selected chapter and rejects a mixed draft rev
     requested.push(part);
     return { revision: draft.book.revision, chapter: chapter.id, part, parts: 2, html: `<p>第 ${part + 1} 部分</p>` };
   };
-  assert.equal(await loadLocalBookChapter(backend, owner, draft, chapter, async (url) => Response.json(await results(url))), "<p>第 1 部分</p><p>第 2 部分</p>");
+  assert.deepEqual(await loadLocalBookChapter(backend, owner, draft, chapter, async (url) => Response.json(await results(url))),
+    ["<p>第 1 部分</p>", "<p>第 2 部分</p>"]);
   assert.deepEqual(requested, [0, 1]);
   assert.equal(await loadLocalBookChapter(backend, owner, draft, chapter, async (url) => {
     const result = await results(url);
