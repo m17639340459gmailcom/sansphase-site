@@ -21,6 +21,8 @@ jobs:
         run: npm ci --prefix previews/hero-upgrade
       - if: ${{ hashFiles('previews/hero-upgrade/package-lock.json') != '' }}
         run: pnpm check:types:frontend-v2
+      - if: ${{ hashFiles('previews/frontend-v3/package-lock.json') != '' }}
+        run: npm ci --include=dev --no-audit --no-fund --prefix previews/frontend-v3
       - run: pnpm build
       - run: sh -n deploy/certbot-renew-hook.sh
       - run: pnpm test
