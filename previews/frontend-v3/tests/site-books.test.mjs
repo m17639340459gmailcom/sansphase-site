@@ -9,7 +9,7 @@ const hook = registerHooks({
     return nextResolve(local.includes(specifier) ? specifier + ".ts" : specifier, context);
   },
 });
-const { readSiteBooks, readSiteBook, readSiteBookPart, readSiteBookChapter } = await import("../src/lib/site-books.ts");
+const { readSiteBooks, readSiteBook, readSiteBookPart, readBrowserBookPart } = await import("../src/lib/site-books.ts");
 const { siteBookPosition, siteBookPositionQuery } = await import("../src/lib/site-book-position.ts");
 const { bookChapterReadingTime } = await import("../src/lib/book-reading-time.ts");
 hook.deregister();
@@ -107,7 +107,10 @@ test("an unavailable or inconsistent book catalogue returns the shelf error stat
 });
 
 test("book detail respects guest, missing, and active VIP eligibility from the backend", async () => {
-  const load = (response) => readSiteBook(origin, cookie, id, async () => response);
+  const load = (response, selectedChapter = "") => readSiteBook(origin, cookie, id, selectedChapter, async (url) => {
+    assert.deepEqual(Object.fromEntries(url.searchParams), { view: "detail", kind: "resource-center", id, chapter: selectedChapter });
+    return response;
+  });
   assert.deepEqual(await load(new Response(null, { status: 401 })), { status: "sign-in" });
   assert.deepEqual(await load(new Response(null, { status: 404 })), { status: "missing" });
   const locked = await load(Response.json({ code: "VIP_REQUIRED", item: { ...summary, locked: true, book, downloadUrl: media + "?download=1" } }, { status: 403 }));
@@ -122,7 +125,8 @@ test("book detail respects guest, missing, and active VIP eligibility from the b
   assert.equal(allowed.book.chapters[0].id, chapter.id);
   const withIdentity = await load(Response.json({ item: { ...summary, recordId: 381, book } }));
   assert.equal(withIdentity.book.readingKey, "381");
-  assert.deepEqual(await readSiteBook(origin, cookie, "../invalid", async () => assert.fail("no request expected")), { status: "missing" });
+  assert.deepEqual(await load(Response.json({ item: { ...summary, book } }), "unknown-chapter"), { status: "missing" });
+  assert.deepEqual(await readSiteBook(origin, cookie, "../invalid", "", async () => assert.fail("no request expected")), { status: "missing" });
 });
 
 test("mixed books retain trial navigation and keep locked chapter details out of the reader", async () => {
@@ -141,7 +145,7 @@ test("mixed books retain trial navigation and keep locked chapter details out of
   const shelf = await readSiteBooks(origin, cookie, async () => Response.json({ items: [mixed], page: 1, pages: 1, total: 1 }));
   assert.equal(shelf.books[0].trialChapterCount, 1);
   assert.equal(shelf.books[0].locked, false);
-  const ordinary = await readSiteBook(origin, cookie, id, async () => withMixedBook([chapter, premiumChapter]));
+  const ordinary = await readSiteBook(origin, cookie, id, chapter.id, async () => withMixedBook([chapter, premiumChapter]));
   assert.equal(ordinary.status, "ready");
   assert.equal(ordinary.book.trialChapterCount, 1);
   assert.equal(ordinary.book.chapters[0].parts, 3);
@@ -149,9 +153,10 @@ test("mixed books retain trial navigation and keep locked chapter details out of
   assert.deepEqual(ordinary.book.chapters[1], { ...premiumChapter, headings: [] });
   assert.equal(ordinary.book.download, null);
   const noRequest = async () => assert.fail("locked chapters must not request body fragments");
-  assert.deepEqual(await readSiteBookChapter(origin, cookie, id, book.revision, ordinary.book.chapters[1], 0, noRequest), { status: "vip-required" });
+  assert.deepEqual(await readSiteBookPart(origin, cookie, id, book.revision, ordinary.book.chapters[1], 0, noRequest), { status: "vip-required" });
 
-  const member = await readSiteBook(origin, cookie, id, async () => withMixedBook([chapter, { ...premiumChapter, locked: false, parts: 1 }]));
+  const member = await readSiteBook(origin, cookie, id, premiumChapter.id,
+    async () => withMixedBook([chapter, { ...premiumChapter, locked: false, parts: 1 }]));
   assert.equal(member.status, "ready");
   assert.equal(member.book.download, media + "?download=1");
   assert.equal(member.book.chapters[1].requiresVip, true);
@@ -188,31 +193,46 @@ test("bookmark coordinates use the existing relocation request and cannot choose
   assert.deepEqual(result, { status: "ready", html: "<p>原位置</p>", part: 2, relocated: true });
 });
 
-test("a chapter loads all its private fragments in order and restores a later bookmark", async () => {
+test("the initial request restores only the fragment containing a later bookmark", async () => {
   const requests = [];
   const position = { block: "previous-bookmark", offset: 14 };
-  const result = await readSiteBookChapter(origin, cookie, id, book.revision, chapter, position, async (url, init) => {
+  const result = await readSiteBookPart(origin, cookie, id, book.revision, chapter, position, async (url, init) => {
     assert.equal(init.cache, "no-store");
     assert.match(init.headers.get("cookie"), /sansphase_reader_session=reader.session/);
-    const block = url.searchParams.get("block");
-    if (block) assert.equal(url.searchParams.get("offset"), "14");
-    const part = block ? 2 : Number(url.searchParams.get("part"));
-    requests.push(part);
-    return Response.json({ chapter: chapter.id, revision: book.revision, part, parts: chapter.parts,
-      html: `<p>章节片段 ${part + 1}</p>`, relocated: Boolean(block) });
+    requests.push(Object.fromEntries(url.searchParams));
+    return Response.json({ chapter: chapter.id, revision: book.revision, part: 2, parts: chapter.parts,
+      html: "<p>章节片段 3</p>", relocated: true });
   });
-  assert.deepEqual(requests, [2, 0, 1]);
-  assert.deepEqual(result, { status: "ready", fragments: ["<p>章节片段 1</p>", "<p>章节片段 2</p>", "<p>章节片段 3</p>"], part: 2, relocated: true });
+  assert.deepEqual(requests, [{
+    view: "book-part", kind: "resource-center", id, chapter: chapter.id, part: "0", block: "previous-bookmark", offset: "14",
+  }]);
+  assert.deepEqual(result, { status: "ready", html: "<p>章节片段 3</p>", part: 2, relocated: true });
 });
 
-test("a chapter fails closed if any fragment changes edition or access is revoked", async () => {
-  const read = (error) => readSiteBookChapter(origin, cookie, id, book.revision, chapter, 0, async (url) => {
-    const part = Number(url.searchParams.get("part"));
-    if (part === 2 && error) return error;
-    return Response.json({ chapter: chapter.id, revision: part === 2 ? "changed" : book.revision,
-      part, parts: chapter.parts, html: `<p>章节片段 ${part + 1}</p>` });
+test("a later browser fragment uses a single private request and honors access or edition changes", async (t) => {
+  const signal = new AbortController().signal;
+  const expected = { chapter: chapter.id, revision: book.revision, part: 2, parts: chapter.parts, html: "<p>章节片段 3</p>" };
+  const responses = [
+    Response.json(expected),
+    Response.json({ ...expected, revision: "changed" }),
+    new Response(null, { status: 401 }),
+    Response.json({ code: "VIP_REQUIRED" }, { status: 403 }),
+  ];
+  const request = t.mock.method(globalThis, "fetch", async (path, options) => {
+    const url = new URL(path, origin);
+    assert.equal(url.pathname, "/api/content");
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      view: "book-part", kind: "resource-center", id, chapter: chapter.id, part: "2",
+    });
+    assert.deepEqual(options, { credentials: "same-origin", cache: "no-store", redirect: "error", signal });
+    assert.ok(responses.length, "no automatic request beyond the selected fragment");
+    return responses.shift();
   });
+  const read = () => readBrowserBookPart(id, book.revision, chapter, 2, signal);
+  assert.deepEqual(await read(), { status: "ready", html: expected.html, part: 2, relocated: false });
   assert.deepEqual(await read(), { status: "changed" });
-  assert.deepEqual(await read(new Response(null, { status: 401 })), { status: "sign-in" });
-  assert.deepEqual(await read(Response.json({ code: "VIP_REQUIRED" }, { status: 403 })), { status: "vip-required" });
+  assert.deepEqual(await read(), { status: "sign-in" });
+  assert.deepEqual(await read(), { status: "vip-required" });
+  assert.deepEqual(await readBrowserBookPart(id, book.revision, chapter, 3, signal), { status: "changed" });
+  assert.equal(request.mock.callCount(), 4);
 });
