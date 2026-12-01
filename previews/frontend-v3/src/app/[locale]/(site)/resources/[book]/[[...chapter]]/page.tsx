@@ -4,6 +4,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ReadingEntryScroll } from "@/components/layout/reading-entry-scroll";
 import { BookVipAccess } from "@/components/resources/book-vip-access";
 import { ResourceAccessMessage } from "@/components/resources/resource-access-message";
 import { ResourceBookReader } from "@/components/resources/resource-book-reader";
@@ -176,6 +177,7 @@ async function PublishedBookAccess({ origin, cookie, locale, state, title, retur
 }) {
   const t = await getTranslations("Library");
   return <>
+    <ReadingEntryScroll />
     <PageHeader eyebrow={t("navTitle")} title={t("chapters")} />
     <div className="container-x pb-12 pt-5 sm:pb-16">
       {state === "vip-required"

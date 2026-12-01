@@ -5,6 +5,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { ArticleBody } from "@/components/blog/article-body";
 import { ArticleHeading } from "@/components/blog/article-heading";
 import { PublishedArticleIllustrations } from "@/components/blog/published-article-illustrations";
+import { ReadingEntryScroll } from "@/components/layout/reading-entry-scroll";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tag } from "@/components/ui/tag";
 import { sansphaseLinks } from "@/data/sansphase";
@@ -84,6 +85,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
 
   const layout = (
     <>
+      <ReadingEntryScroll positioned={Boolean(reading?.target || (reading?.part ?? 0) > 0)} comparison={Boolean(comparison)} />
       {(!chapter || localSample) && (
         <PageHeader
           eyebrow={t(draft ? "draftPreview" : published ? "navTitle" : "sample")}

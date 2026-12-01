@@ -1,7 +1,9 @@
 import { scrollToTarget } from "@/components/fx/lenis";
 
+export const CLASSICAL_READING_PANE = "[data-classical-grid] > article";
+
 export function comparisonReadingPane(element: Element | null) {
-  return element?.closest<HTMLElement>("[data-classical-grid] > article") ?? null;
+  return element?.closest<HTMLElement>(CLASSICAL_READING_PANE) ?? null;
 }
 
 export function hasIndependentReadingScroll(pane: HTMLElement | null): pane is HTMLElement {

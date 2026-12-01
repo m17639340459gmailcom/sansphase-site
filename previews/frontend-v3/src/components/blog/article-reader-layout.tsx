@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode } from "react";
+import { ReadingEntryScroll } from "@/components/layout/reading-entry-scroll";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { TableOfContents, TocDisclosure, type TocItem } from "./table-of-contents";
@@ -16,6 +17,7 @@ export function ArticleReaderLayout({ backHref, backLabel, heading, toc, tocLabe
 
   return (
     <div data-article-reader className="container-x pt-24 sm:pt-28">
+      <ReadingEntryScroll />
       <div className={cn("mx-auto grid max-w-[52rem] items-start gap-y-4", contents && "lg:max-w-[68rem] lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-x-8")}>
         <div className={contents ? "lg:col-start-2" : undefined}>
           <Link href={backHref} prefetch={false} className="inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent">

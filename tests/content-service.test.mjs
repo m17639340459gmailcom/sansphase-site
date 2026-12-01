@@ -106,7 +106,7 @@ test("publication activity counts all four catalogues on their first published B
     row('blog', 'notes', '2026-01-04'),
   ]);
   const { data, resourceActivity } = await service.snapshot();
-  assert.deepEqual(resourceActivity, { days: [
+  assert.deepEqual(resourceActivity, { readingTotal: 1, days: [
     {date:'2026-01-01',resourceCenter:0,materials:1,works:1,software:0},
     {date:'2026-01-02',resourceCenter:1,materials:1,works:0,software:1},
     {date:'2026-01-03',resourceCenter:0,materials:1,works:0,software:0},
@@ -118,6 +118,11 @@ test("publication activity counts all four catalogues on their first published B
 test("explicit resource activity publishes only anonymous counters and leaves existing gates untouched", async (t) => {
   const { service } = fixture([
     {id:'one',kind:'resources',slug:'one',title:'Private resource title',status:'published',published_at:'2026-01-01T08:00:00Z'},
+    {id:'guide',kind:'resources',slug:'github-beginners-complete-guide',title:'Guide title',status:'published',published_at:'2026-01-01T08:00:00Z'},
+    {id:'published-book',kind:'resource-center',slug:'published-book',title:'Book title',status:'published',published_at:'2026-01-01T08:00:00Z'},
+    {id:'published-book',kind:'resource-center',slug:'published-book',title:'Book title',status:'published',published_at:'2026-01-01T08:00:00Z'},
+    {id:'vip-book',kind:'resource-center',slug:'vip-book',title:'VIP title',status:'published',published_at:'2026-01-01T08:00:00Z',vip_only:true},
+    {id:'draft-book',kind:'resource-center',slug:'draft-book',title:'Draft title',status:'draft',published_at:'2026-01-01T08:00:00Z'},
     {id:'two',kind:'works',slug:'two',title:'Work title',status:'published',published_at:'2026-01-01T08:00:00Z'},
     {id:'three',kind:'software',slug:'three',title:'Software title',status:'published',published_at:'2026-01-01T08:00:00Z'},
   ]);
@@ -133,7 +138,10 @@ test("explicit resource activity publishes only anonymous counters and leaves ex
   const response=await fetch(activity,{headers:{Cookie:'owner=1'}});
   assert.equal(response.status,200);
   assert.equal(response.headers.get('cache-control'),'private, no-store');
-  assert.deepEqual(await response.json(),{resourceActivity:{days:[{date:'2026-01-01',resourceCenter:0,materials:1,works:1,software:1}]}});
+  assert.deepEqual(await response.json(),{resourceActivity:{
+    days:[{date:'2026-01-01',resourceCenter:1,materials:2,works:1,software:1}],
+    readingTotal:2,
+  }});
   assert.equal(await (await fetch(activity,{method:'HEAD'})).text(),'');
   for (const path of [activity+'&preview=secret',activity+'&previewKind=resource-center',activity+'&activity=resources',base+'?view=bootstrap&activity=resources']) {
     assert.equal((await fetch(path)).status,400);

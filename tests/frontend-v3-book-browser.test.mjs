@@ -138,7 +138,8 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
 
     const publicChapter = `/resources/${preview.fixtures.slugs.publicBook}/local-one`;
     await call('Page.navigate', { url: preview.origin + publicChapter });
-    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && !!document.querySelector('[data-book-directory] details')`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && document.readyState === 'complete' && !!document.querySelector('[data-book-directory] details') && document.documentElement.matches('.lenis:not(.lenis-stopped)')`);
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const shortDirectory = await evaluate(`(() => {
       const pane = document.querySelector('[data-book-directory]');
       pane.querySelector('details').open = false;
@@ -149,6 +150,14 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     assert.equal(shortDirectory.short, true, 'the short directory has no internal overflow');
     await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: shortDirectory.x, y: shortDirectory.y, deltaX: 0, deltaY: 95 });
     await waitFor(`scrollY > ${shortDirectory.scrollY}`);
+
+    const publicOverview = `/resources/${preview.fixtures.slugs.publicBook}`;
+    await evaluate(`document.querySelector('nav a[href="${publicOverview}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicOverview)} && !document.getElementById('published-book-body') && scrollY === 0`);
+    await evaluate("window.scrollTo({ top: 500, behavior: 'instant' })");
+    assert.ok(await evaluate('scrollY') > 100, 'the chapter link is followed from a scrolled overview');
+    await evaluate(`document.querySelector('article a[href="${publicChapter}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && !!document.querySelector('[data-book-directory] details') && scrollY === 0`);
 
     await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 450, deviceScaleFactor: 1, mobile: false });
     await evaluate("document.querySelector('[data-book-directory] details').open = true");
@@ -198,6 +207,9 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     await evaluate(`[...document.querySelectorAll('article button')].find(button => button.textContent.trim() === '添加或取消当前位置的书签').click()`);
     const publicSnapshots = `JSON.parse(localStorage.getItem('sansphase-book-reading-v1'))?.[${JSON.stringify(publicRecordId)}]`;
     await waitFor(`${publicSnapshots}?.bookmarks.some(mark => mark.chapter === 'local-one' && mark.part === 1)`);
+
+    await evaluate(`document.querySelector('nav a[href="${publicChapter}"][aria-current="page"]').click()`);
+    await waitFor(`location.search === '' && !!${firstSection} && scrollY === 0`);
 
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
     await waitFor(`getComputedStyle(${chapterNav}).position === 'static' && getComputedStyle(document.querySelector('[data-book-directory]')).overflowY === 'visible'`);
@@ -522,5 +534,14 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     await waitFor(`!!${partThree} && !${nextScan}.disabled`);
     assert.equal(await evaluate(`!${partFour} && ${scanPage} === '2 / 2' && ${textAtReadingPosition(secondText)}`), true);
     assert.deepEqual(continuationRequests, [['yingshi', 1], ['yingshi', 2]], 'a fragment without another scan does not trigger a whole-chapter search');
+
+    const chapterAddress = JSON.stringify(chapter);
+    const scanChapterAddress = JSON.stringify(chapterWithScans);
+    const selectChapter = address => `[...${directory}.querySelectorAll('a')].find(link => link.getAttribute('href') === ${address}).click()`;
+    assert.ok(await evaluate(`${article}.scrollTop > 100`));
+    await evaluate(selectChapter(chapterAddress));
+    await waitFor(`location.pathname === ${chapterAddress} && !!${original} && ${article}.scrollTop === 0 && scrollY === 0`);
+    await evaluate(selectChapter(scanChapterAddress));
+    await waitFor(`location.pathname === ${scanChapterAddress} && !!${firstText} && ${article}.scrollTop === 0 && scrollY === 0`);
   });
 });

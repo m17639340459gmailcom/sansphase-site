@@ -56,17 +56,37 @@ test('V3 wheel reads to the bottom and back after opening the GitHub guide from 
       await call('Page.navigate', { url: preview.origin });
       // Readers cannot click through the homepage curtain while it owns the scroll lock.
       await waitFor(`!!document.querySelector(${card}) && document.documentElement.matches('.lenis:not(.lenis-stopped):not([data-intro="play"]):not([data-intro="opening"])')`);
+      await read(`document.querySelector(${card}).scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      assert.ok(await read('scrollY') > 300, 'the article opens from a scrolled home page');
       const initialDocument = await read('performance.timeOrigin');
       await read(`document.querySelector(${card}).click()`);
-      await waitFor(`location.pathname === ${JSON.stringify(detail)} && !!document.querySelector('main .prose-tdx')`);
+      await waitFor(`location.pathname === ${JSON.stringify(detail)} && !!document.querySelector('main .prose-tdx') && scrollY === 0`);
       assert.equal(await read('performance.timeOrigin'), initialDocument);
-      assert.equal(await read('scrollY'), 0);
       const nextLimit = await read(maximum);
       assert.ok(nextLimit > 400, 'the detail must provide a meaningful scroll range');
       await wheel(nextLimit * 2);
       await waitFor(`scrollY >= (${maximum}) - 5`);
+      await call('Page.reload');
+      await waitFor(`performance.timeOrigin !== ${initialDocument} && document.readyState === 'complete' && !!document.querySelector('main .prose-tdx')`);
+      await waitFor('scrollY === 0');
+      await wheel(nextLimit * 2);
+      await waitFor(`scrollY >= (${maximum}) - 5`);
       await wheel(-nextLimit * 2);
       await waitFor('scrollY <= 5');
+
+      const headingId = await read("[...document.querySelectorAll('main .prose-tdx h2[id]')].at(-1).id");
+      await call('Page.navigate', { url: preview.origin + '/about' });
+      const articlePath = `/blog/${preview.fixtures.slugs.article}`;
+      const articleLink = JSON.stringify(`main a[href="${articlePath}"]`);
+      await waitFor(`!!document.querySelector(${articleLink})`);
+      await read(`document.querySelector(${articleLink}).scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      assert.ok(await read('scrollY') > 100, 'the blog link is followed from a scrolled catalogue');
+      await read(`document.querySelector(${articleLink}).click()`);
+      await waitFor(`location.pathname === ${JSON.stringify(articlePath)} && !!document.querySelector('[data-article-heading]') && scrollY === 0`);
+
+      await call('Page.navigate', { url: preview.origin + detail + '#' + encodeURIComponent(headingId) });
+      await waitFor(`location.pathname === ${JSON.stringify(detail)} && document.readyState === 'complete' && scrollY > 100`);
+      await waitFor(`document.getElementById(${JSON.stringify(headingId)}).getBoundingClientRect().top < innerHeight`);
     });
   }
 });

@@ -376,6 +376,14 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
       }
       const topics = rendered.match(/<section\b[^>]*\bid="reading-topics"[^>]*>[\s\S]*?<\/section>/)?.[0];
       assert.match(topics ?? '', /href="\/about\?category=[^"#]+#blog"/);
+      const topicSection = DomUtils.findOne(node => node.name === 'section' && node.attribs.id === 'reading-topics', elements);
+      assert.ok(topicSection, 'the homepage displays reading topics');
+      const topicMeters = DomUtils.findAll(node => node.attribs.role === 'meter', topicSection.children);
+      assert.equal(topicMeters.length, 2, 'blog topics and the resource center are both represented');
+      assert.ok(topicMeters.every(node => node.attribs['aria-valuemax'] === '3'));
+      const resourceMeter = topicMeters.find(node => node.attribs['aria-label'] === '资源中心');
+      assert.equal(resourceMeter?.attribs['aria-valuenow'], '2', 'count one book and the guide without including legacy material or VIP books');
+      assert.match(topics ?? '', /href="\/resources"/);
       const dailyTotals = days.map(day => [day.date, day.works + day.materials + day.resourceCenter + day.software] as const);
       const total = dailyTotals.reduce((sum, [, count]) => sum + count, 0);
       const grid = DomUtils.findOne(node => node.attribs['aria-label'] === `近一年，共发布 ${total} 项`, elements);
