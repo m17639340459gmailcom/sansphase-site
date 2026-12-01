@@ -3,13 +3,12 @@
 import { Bookmark, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { scrollToTarget } from "@/components/fx/lenis";
 import { Link } from "@/i18n/navigation";
+import { bookReadingTop, comparisonReadingPane, scrollBookTo } from "@/lib/book-reading-viewport";
 import { PUBLISHED_BOOK_BODY_ID, siteBookPosition, siteBookPositionQuery, type SiteBookPosition } from "@/lib/site-book-position";
 import { createBookProgress, type BookAnchor } from "@/shared/site/book-progress";
 
 const empty = { progress: null, bookmarks: [] } as ReturnType<typeof createBookProgress>["value"];
-const positionTop = 150;
 const actionClass = "inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline";
 
 function bookProgress(key: string) {
@@ -22,7 +21,8 @@ function blocks(body: HTMLElement) {
 }
 
 function visiblePosition(body: HTMLElement): (SiteBookPosition & { part: number }) | null {
-  const items = blocks(body);
+  const positionTop = bookReadingTop(comparisonReadingPane(body));
+  const items = blocks(body).filter((block) => !block.hidden && !block.hasAttribute("data-classical-scan-anchor"));
   const visible = items.find((block) => block.getBoundingClientRect().bottom > positionTop) ?? items.at(-1);
   if (!visible) return null;
   const position = siteBookPosition(visible.dataset.bookBlock, visible.dataset.bookOffset);
@@ -31,17 +31,28 @@ function visiblePosition(body: HTMLElement): (SiteBookPosition & { part: number 
 }
 
 function fragmentStart(body: HTMLElement, part: number) {
-  return body.querySelector<HTMLElement>(`[data-book-part="${part}"] [data-book-block]`) ?? body;
+  return body.querySelector<HTMLElement>(`[data-book-part="${part}"] [data-book-block]:not([hidden], [data-classical-scan-anchor])`) ?? body;
 }
 
 function restorePosition(body: HTMLElement, position: SiteBookPosition, part: number, relocated: boolean) {
-  const matches = blocks(body).filter((block) => block.dataset.bookBlock === position.block);
+  const pane = comparisonReadingPane(body);
+  const items = blocks(body);
+  const matches = items.filter((block) => block.dataset.bookBlock === position.block);
   const block = matches.find((candidate) => {
     const beginning = Number(candidate.dataset.bookOffset);
     return beginning <= position.offset && position.offset < beginning + Math.max(candidate.textContent.length, 1);
   }) ?? matches[0];
   if (!block) {
-    if (relocated) scrollToTarget(fragmentStart(body, part), { offset: -positionTop, immediate: true });
+    if (relocated) scrollBookTo(pane, fragmentStart(body, part));
+    return;
+  }
+  if (block.hidden) {
+    // Old bookmarks can still point to an image that now lives in the comparison pane.
+    const index = items.indexOf(block);
+    const nearby = items.slice(index + 1).find((item) => !item.hidden)
+      ?? items.slice(0, index).reverse().find((item) => !item.hidden)
+      ?? body;
+    scrollBookTo(pane, nearby);
     return;
   }
   let remaining = Math.max(0, position.offset - Number(block.dataset.bookOffset));
@@ -52,12 +63,12 @@ function restorePosition(body: HTMLElement, position: SiteBookPosition, part: nu
       const range = document.createRange();
       range.setStart(text, remaining);
       range.setEnd(text, remaining + 1);
-      scrollToTarget(range.getBoundingClientRect().top + window.scrollY, { offset: -positionTop, immediate: true });
+      scrollBookTo(pane, range.getBoundingClientRect());
       return;
     }
     remaining -= text.length;
   }
-  scrollToTarget(block, { offset: -positionTop, immediate: true });
+  scrollBookTo(pane, block);
 }
 
 type Chapter = { id: string; href: string; title: string };
@@ -95,6 +106,7 @@ export function PublishedBookReadingTools({ reading, chapter, chapters }: {
   useEffect(() => {
     const body = document.getElementById(PUBLISHED_BOOK_BODY_ID);
     if (!body || !chapterId || part === undefined) return;
+    const pane = comparisonReadingPane(body);
     const anchor = siteBookPosition(targetBlock, targetOffset);
     let frame = 0;
     let pending: number | undefined;
@@ -109,15 +121,17 @@ export function PublishedBookReadingTools({ reading, chapter, chapters }: {
     };
     if (anchor) frame = window.requestAnimationFrame(() => restorePosition(body, anchor, part, relocated));
     else if (part > 0) frame = window.requestAnimationFrame(() => {
-      scrollToTarget(fragmentStart(body, part), { offset: -positionTop, immediate: true });
+      scrollBookTo(pane, fragmentStart(body, part));
     });
     queueSave();
     window.addEventListener("scroll", queueSave, { passive: true });
+    pane?.addEventListener("scroll", queueSave, { passive: true });
     window.addEventListener("pagehide", save);
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(pending);
       window.removeEventListener("scroll", queueSave);
+      pane?.removeEventListener("scroll", queueSave);
       window.removeEventListener("pagehide", save);
     };
   }, [key, chapterId, part, revision, relocated, targetBlock, targetOffset]);

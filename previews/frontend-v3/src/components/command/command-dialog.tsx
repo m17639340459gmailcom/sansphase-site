@@ -21,6 +21,7 @@ import { BorderBeam } from "@/components/fx/border-beam";
 import { ScrambleText } from "@/components/fx/scramble-text";
 import { isCjk } from "@/components/fx/split";
 import { TerminalPath } from "@/components/fx/terminal-path";
+import { sansphaseLinks } from "@/data/sansphase";
 import { useRouter } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import styles from "./command.module.css";
@@ -217,6 +218,7 @@ function Palette({ data, phase, seed, onClose, onExited, onClosed }: CommandDial
   const prefetch = current?.href;
   useEffect(() => {
     if (!prefetch?.startsWith("/")) return;
+    if (prefetch === sansphaseLinks.resources || prefetch.startsWith(`${sansphaseLinks.resources}/`)) return;
     const timer = window.setTimeout(() => router.prefetch(prefetch), 120);
     return () => window.clearTimeout(timer);
   }, [prefetch, router]);

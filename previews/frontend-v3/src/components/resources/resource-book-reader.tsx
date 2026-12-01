@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Download, LockKeyhole } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Download, LockKeyhole } from "lucide-react";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import type { ComponentProps, ReactNode } from "react";
@@ -9,10 +9,15 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Tag } from "@/components/ui/tag";
 import { sansphaseLinks } from "@/data/sansphase";
 import { Link } from "@/i18n/navigation";
+import { isClassicalBook, type ClassicalScanPage } from "@/lib/classical-book-layout";
 import { PUBLISHED_BOOK_BODY_ID } from "@/lib/site-book-position";
 import { cn, formatDate } from "@/lib/utils";
 import { BookDirectoryPane, type BookDirectorySection } from "./book-directory-pane";
+import { ClassicalScanPane } from "./classical-scan-pane";
+import { ClassicalScanVisibility } from "./classical-scan-visibility";
+import { ActiveBookPartContent, PublishedBookChapterParts, type InitialBookPart } from "./published-book-chapter-parts";
 import { PublishedBookReadingTools, type PublishedBookReading } from "./published-book-reading-tools";
+import "./classical-book-reader.css";
 
 type ReaderChapter = { id: string; href: string; title: string; summary?: string; number?: number; locked?: boolean; requiresVip?: boolean };
 type ReaderBook = {
@@ -29,6 +34,7 @@ type ChapterHeading = Pick<ComponentProps<typeof ArticleHeading>, "author" | "co
   bookPublicationDate?: string;
 };
 const chapterLink = "flex min-h-11 items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-sm text-muted transition-colors hover:text-fg aria-[current=page]:border-accent/30 aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent";
+const classicalScanPaneId = "classical-scan-pane";
 const bookReadingToolLabels = [
   "resumeReading", "bookmarks", "toggleBookmark", "localBookmarks", "removeBookmark",
   "noBookmarks", "bookmarksUnavailable", "positionMoved",
@@ -40,7 +46,7 @@ async function BookReadingToolsLocale({ children }: { children: ReactNode }) {
   return <NextIntlClientProvider messages={{ Library: messages }}>{children}</NextIntlClientProvider>;
 }
 
-export async function ResourceBookReader({ book, chapterIndex, chapterHeading, body, download, cover, draft = false, published = false, bookDownload, reading, subsections, vipAccess, localSample = false }: {
+export async function ResourceBookReader({ book, chapterIndex, chapterHeading, body, download, cover, draft = false, published = false, bookDownload, reading, subsections, vipAccess, localSample = false, scanPages = [], initialPart }: {
   book: ReaderBook;
   chapterIndex: number;
   chapterHeading?: ChapterHeading;
@@ -54,6 +60,8 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
   subsections?: readonly BookDirectorySection[];
   vipAccess?: ReactNode;
   localSample?: boolean;
+  scanPages?: readonly ClassicalScanPage[];
+  initialPart?: InitialBookPart;
 }) {
   const chapter = book.chapters[chapterIndex];
   const previous = book.chapters[chapterIndex - 1];
@@ -61,6 +69,8 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
   const [t, locale] = await Promise.all([getTranslations("Library"), getLocale()]);
   const bookPublicationDate = chapterHeading?.bookPublicationDate;
   const hasTrial = Boolean(book.trialChapterCount);
+  const classical = !localSample && isClassicalBook(book.category);
+  const comparison = classical && chapter && !chapter.locked;
 
   function chapterAccessLabel(item: ReaderChapter) {
     if (!hasTrial) return null;
@@ -72,7 +82,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
     );
   }
 
-  return (
+  const layout = (
     <>
       {(!chapter || localSample) && (
         <PageHeader
@@ -82,19 +92,22 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
           className={localSample ? "reading-sample-book-banner pt-28 sm:pt-32" : "pt-28 sm:pt-32"}
         />
       )}
-      <div className={cn("container-x pb-12 sm:pb-16", chapter && !localSample ? "pt-24 sm:pt-28" : "pt-5")} data-reader-parent={draft ? undefined : chapter ? book.href : sansphaseLinks.resources} data-reading-sample-container={localSample || undefined}>
-        <div className={cn("mx-auto", chapter && "max-w-[68rem]")}>
-        <Link href={chapter && !draft ? book.href : sansphaseLinks.resources} data-reading-sample-back={localSample || undefined} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent">
+      <div className={cn("container-x pb-12 sm:pb-16", chapter && !localSample ? "pt-24 sm:pt-28" : "pt-5")} data-reader-parent={draft ? undefined : chapter ? book.href : sansphaseLinks.resources} data-reading-sample-container={localSample || undefined} data-classical-workspace={comparison ? "" : undefined}>
+        <div className={cn("mx-auto", chapter && !comparison && "max-w-[68rem]")}>
+        <Link href={chapter && !draft ? book.href : sansphaseLinks.resources} prefetch={false} data-reading-sample-back={localSample || undefined} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent">
           <ArrowLeft aria-hidden className="size-4" />
           {t(chapter && !draft ? "overview" : "back")}
         </Link>
-        <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-8" data-reading-sample-grid={localSample || undefined}>
+        <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-8" data-reading-sample-grid={localSample || undefined} data-classical-grid={comparison ? "" : undefined}>
           <nav aria-label={t("chapters")} id={localSample ? "sample-book-directory" : undefined} className="rounded-2xl border border-line bg-bg-elevated p-4 lg:sticky lg:top-28 lg:flex lg:max-h-[calc(100dvh-8rem)] lg:flex-col">
-            <p className="mb-2 flex shrink-0 items-center gap-2 px-3 py-2 text-sm font-medium">
-              <BookOpen aria-hidden className="size-4 text-accent" />
-              {t("chapters")}
-            </p>
-            <BookDirectoryPane chapterId={chapter?.id} headings={subsections}>
+            <BookDirectoryPane
+              key={classical ? chapter?.id ?? "overview" : undefined}
+              chapterId={chapter?.id}
+              headings={subsections}
+              title={t("chapters")}
+              collapsible={classical}
+              headingAction={comparison ? <ClassicalScanVisibility paneId={classicalScanPaneId} show={t("scanShow")} hide={t("scanHide")} /> : undefined}
+            >
               <Link href={book.href} prefetch={false} aria-current={!chapter ? "page" : undefined} className={chapterLink}>
                 {t("overview")}
               </Link>
@@ -129,7 +142,17 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
             </BookDirectoryPane>
           </nav>
 
-          <article data-article-reader={chapter ? "" : undefined} className="article-reader-surface" data-reading-sample-article={localSample || undefined}>
+          {comparison && (
+            <ClassicalScanPane key={`${chapter.id}:${reading?.revision ?? ""}`} id={classicalScanPaneId} pages={scanPages} labels={{
+              title: t("scanTitle"),
+              empty: t("scanPending"),
+              previous: t("scanPrevious"),
+              next: t("scanNext"),
+              loaded: t("scanLoaded"),
+            }} />
+          )}
+
+          <article data-article-reader={chapter ? "" : undefined} className="article-reader-surface" data-reading-sample-article={localSample || undefined} tabIndex={comparison ? 0 : undefined} data-lenis-prevent={comparison ? "" : undefined}>
             {chapter ? (
               <ArticleHeading
                 title={chapter.title}
@@ -162,8 +185,13 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
               <div className="mt-6">{vipAccess}</div>
             ) : chapter ? (
               <>
-                <ArticleBody id={reading ? PUBLISHED_BOOK_BODY_ID : undefined} className="[&_tr>*:first-child]:whitespace-nowrap">{body}</ArticleBody>
-                {reading && <PublishedArticleIllustrations key={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} bodyId={PUBLISHED_BOOK_BODY_ID} localSample={localSample} />}
+                <ArticleBody id={reading ? PUBLISHED_BOOK_BODY_ID : undefined} className="[&_tr>*:first-child]:whitespace-nowrap">
+                  {initialPart ? <ActiveBookPartContent labels={{
+                    earlier: t("loadEarlierPart"), later: t("loadLaterPart"), loading: t("loadingPart"), retry: t("retryPart"),
+                    reload: t("reloadChapter"), "sign-in": t("signInRequired"), "vip-required": t("vipRequired"), changed: t("editionChanged"),
+                  }} /> : body}
+                </ArticleBody>
+                {reading && <PublishedArticleIllustrations key={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} bodyId={PUBLISHED_BOOK_BODY_ID} localSample={localSample} observeChanges={Boolean(initialPart)} />}
                 {download && (
                   <a href={download} download className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline">
                     <Download aria-hidden className="size-4" /> {t("downloadChapter")}
@@ -217,4 +245,13 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
       </div>
     </>
   );
+
+  const reader = classical ? (
+    <div data-classical-reader>{layout}</div>
+  ) : layout;
+  return initialPart ? (
+    <PublishedBookChapterParts key={`${initialPart.slug}/${initialPart.chapter}/${initialPart.revision}/${initialPart.index}`} initial={initialPart} classical={classical}>
+      {reader}
+    </PublishedBookChapterParts>
+  ) : reader;
 }

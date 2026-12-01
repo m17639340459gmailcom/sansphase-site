@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useLocale } from "next-intl";
 import { scrollToTarget } from "@/components/fx/lenis";
+import { sansphaseLinks } from "@/data/sansphase";
 import { getPathname, Link, usePathname } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 
@@ -49,7 +50,7 @@ type Props = Omit<ComponentProps<typeof Link>, "href" | "onNavigate" | "scroll">
 export function NavPageLink({ href, onNavigate, ...props }: Props) {
   const selectPage = useNavPageScroll();
   return (
-    <Link {...props} href={href} scroll={false} onNavigate={(event) => {
+    <Link {...props} href={href} prefetch={href === sansphaseLinks.resources ? false : props.prefetch} scroll={false} onNavigate={(event) => {
       selectPage(href, event, props.replace);
       onNavigate?.();
     }} />

@@ -29,7 +29,7 @@ const chapter = z.object({
   headings: z.array(heading).catch([]).default([]),
   requiresVip: z.boolean().default(false),
   locked: z.boolean().default(false),
-}).refine(({ parts, locked, requiresVip }) => locked ? requiresVip && parts === 0 : parts > 0)
+}).refine(({ parts, locked, requiresVip }) => !locked || (requiresVip && parts === 0))
   .transform((item) => item.locked ? { ...item, headings: [] } : item);
 const manifest = z.object({ revision: z.string().min(1), chapters: z.array(chapter).min(1) });
 const detail = summary.extend({
@@ -128,9 +128,9 @@ type BookResult =
   | { status: "sign-in" }
   | { status: "missing" };
 
-export async function readSiteBook(origin: string, cookie: string | null, id: string, request = fetch): Promise<BookResult> {
+export async function readSiteBook(origin: string, cookie: string | null, id: string, selectedChapter: string, request = fetch): Promise<BookResult> {
   if (!bookId.safeParse(id).success) return { status: "missing" };
-  const response = await requestBook(origin, cookie, { view: "detail", id }, request);
+  const response = await requestBook(origin, cookie, { view: "detail", id, chapter: selectedChapter }, request);
   if (response.status === 401) return { status: "sign-in" };
   if (response.status === 404) return { status: "missing" };
   if (response.status === 403) {
@@ -143,6 +143,8 @@ export async function readSiteBook(origin: string, cookie: string | null, id: st
   const result = z.object({ item: detail }).safeParse(await response.json());
   if (!result.success || result.data.item.id !== id || result.data.item.locked) return { status: "missing" };
   const book = result.data.item;
+  const selected = book.book.chapters.find(({ id }) => id === selectedChapter);
+  if (selectedChapter && (!selected || (!selected.locked && !selected.parts))) return { status: "missing" };
   return { status: "ready", book: {
     ...catalogueEntry(book),
     revision: book.book.revision,
@@ -152,15 +154,18 @@ export async function readSiteBook(origin: string, cookie: string | null, id: st
   } };
 }
 
-export async function readSiteBookPart(
-  origin: string, cookie: string | null, id: string, revision: string, item: SiteBookChapter, selection: number | SiteBookPosition, request = fetch,
-): Promise<{ status: "ready"; html: string; part: number; relocated: boolean } | { status: "sign-in" | "vip-required" | "changed" }> {
-  if (item.locked) return { status: "vip-required" };
+type BookPartResult = { status: "ready"; html: string; part: number; relocated: boolean } | { status: "sign-in" | "vip-required" | "changed" };
+type BookPartSource = Pick<SiteBookChapter, "id" | "parts">;
+
+async function requestBookPart(
+  id: string, revision: string, item: BookPartSource, selection: number | SiteBookPosition,
+  request: (query: Record<string, string>) => Promise<Response>,
+): Promise<BookPartResult> {
   const position = typeof selection === "number" ? null : selection;
   const part = typeof selection === "number" ? selection : 0;
   if (!Number.isSafeInteger(part) || part < 0 || part >= item.parts) return { status: "changed" };
   const query = { view: "book-part", id, chapter: item.id, part: String(part), ...(position && { block: position.block, offset: String(position.offset) }) };
-  const response = await requestBook(origin, cookie, query, request);
+  const response = await request(query);
   if (response.status === 401) return { status: "sign-in" };
   if (response.status === 404) return { status: "changed" };
   if (response.status === 403) {
@@ -175,25 +180,16 @@ export async function readSiteBookPart(
   return { status: "ready", html: result.data.html, part: result.data.part, relocated: result.data.relocated };
 }
 
-export async function readSiteBookChapter(
+export async function readSiteBookPart(
   origin: string, cookie: string | null, id: string, revision: string, item: SiteBookChapter, selection: number | SiteBookPosition, request = fetch,
-): Promise<{ status: "ready"; fragments: string[]; part: number; relocated: boolean } | { status: "sign-in" | "vip-required" | "changed" }> {
-  const selected = await readSiteBookPart(origin, cookie, id, revision, item, selection, request);
-  if (selected.status !== "ready") return selected;
+): Promise<BookPartResult> {
+  if (item.locked) return { status: "vip-required" };
+  return requestBookPart(id, revision, item, selection, (query) => requestBook(origin, cookie, query, request));
+}
 
-  // Transport fragments share one reading page. Keep concurrent requests
-  // bounded and only render if every fragment matches the authorized edition.
-  const fragments: string[] = [];
-  const batchSize = 4;
-  for (let start = 0; start < item.parts; start += batchSize) {
-    const batch = await Promise.all(Array.from({ length: Math.min(batchSize, item.parts - start) }, (_, index) => {
-      const part = start + index;
-      return part === selected.part ? selected : readSiteBookPart(origin, cookie, id, revision, item, part, request);
-    }));
-    for (const fragment of batch) {
-      if (fragment.status !== "ready") return fragment;
-      fragments.push(fragment.html);
-    }
-  }
-  return { status: "ready", fragments, part: selected.part, relocated: selected.relocated };
+export function readBrowserBookPart(id: string, revision: string, item: BookPartSource, part: number, signal: AbortSignal) {
+  return requestBookPart(id, revision, item, part, (query) => fetch(
+    `/api/content?${new URLSearchParams({ ...query, kind: "resource-center" })}`,
+    { credentials: "same-origin", cache: "no-store", redirect: "error", signal },
+  ));
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bookManifest,bookPart} from '../server/book-delivery.ts';
 import {publicPage} from '../server/content-delivery.ts';
+import {visibleBootstrap} from '../server/reader-access.ts';
 const body='<section data-book-chapter="chapter-one" data-book-title="第一章"><p data-book-block="paragraph-one">'+ '正文内容'.repeat(8000)+'</p></section><section data-book-chapter="chapter-two" data-book-title="第二章"><p data-book-block="paragraph-two">后续章节</p></section>';
 const item={id:'test-book',recordId:'book-record',title:'一本书',bodyHTML:body};
 test('chapter outline includes headings in unloaded fragments and stable jump anchors',()=>{
@@ -39,6 +40,38 @@ test('public resources send metadata and only the requested book fragment, with 
  const params=new URLSearchParams({view:'book-part',kind:'resource-center',id:item.id,chapter:'chapter-two'});
  assert(publicPage(data,params).html.includes('后续章节'));
  assert.throws(()=>publicPage({'resource-center':[]},params),{status:404});
+});
+
+test('book overview and selected-chapter detail omit all inactive headings and share the part revision',()=>{
+ const book={...item,vipOnly:true,trialChapterCount:1,bodyHTML:
+   body.replace('<p data-book-block="paragraph-one">','<h2>试读小节</h2><p data-book-block="paragraph-one">')
+   .replace('<p data-book-block="paragraph-two">','<h2>正式小节</h2><p data-book-block="paragraph-two">')};
+ const data={'resource-center':[book]};
+ const detail=(snapshot,chapter)=>publicPage(snapshot,new URLSearchParams({
+   view:'detail',kind:'resource-center',id:book.id,chapter,
+ })).item.book;
+ const requestPart=chapter=>new URLSearchParams({view:'book-part',kind:'resource-center',id:book.id,chapter,part:'0'});
+ const overview=detail(data,'');
+ assert.deepEqual(overview.chapters.map(({title,parts,headings})=>[title,parts,headings]),[['第一章',0,[]],['第二章',0,[]]]);
+ const active=detail(data,'chapter-one');
+ assert(active.chapters[0].parts>1);
+ assert.deepEqual(active.chapters[0].headings.map(h=>h.title),['试读小节']);
+ assert.deepEqual(active.chapters[1].headings,[]);
+ assert.equal(active.chapters[1].parts,0);
+ const first=publicPage(data,requestPart('chapter-one'));
+ assert.equal(first.revision,overview.revision);
+ assert.equal(first.revision,active.revision);
+ assert(!first.html.includes('后续章节'));
+ const trial=visibleBootstrap(data,{role:'reader',vip:false},{bookTrials:true});
+ assert.throws(()=>publicPage(trial,requestPart('chapter-two')),{status:403});
+ const restricted=detail(trial,'chapter-two');
+ assert.deepEqual(restricted.chapters.map(c=>[c.parts,c.headings]),[[0,[]],[0,[]]]);
+ assert.equal(restricted.chapters[1].locked,true);
+ const trialFirst=publicPage(trial,requestPart('chapter-one'));
+ assert.equal(trialFirst.revision,restricted.revision);
+ const newerTrial=visibleBootstrap({'resource-center':[{...book,bodyHTML:book.bodyHTML.replace('后续章节','正式章节更新')}]},
+   {role:'reader',vip:false},{bookTrials:true});
+ assert.equal(detail(newerTrial,'').revision,trialFirst.revision);
 });
 
 test('invalid fragment indices cannot cause a server error and legacy whitespace does not create an empty chapter',()=>{

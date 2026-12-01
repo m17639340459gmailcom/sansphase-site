@@ -2,7 +2,7 @@ import sanitizeHtml from "sanitize-html";
 import { MAX_BODY_LENGTH } from './content-limits.ts';
 import {normalizeBodyLinks} from '../src/body-links.mjs';
 import { normalizeSocialLink } from "../src/social-links.mjs";
-import { richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
+import { bookParagraphRole, bookScanRole, richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
 import { cleanMusic, cleanAppearance } from "./profile-settings.ts";
 import { backgroundLibrary, changeBackground } from "./background-library.ts";
 import {applyContentOrder,validateContentOrder,orderedContentKinds} from './content-order.ts';
@@ -113,8 +113,9 @@ export function validateArticle(input: AuthorInput, kind: ContentKind, previous?
       allowedTags: [...sanitizeHtml.defaults.allowedTags, "img"],
       allowedAttributes: {
         ...richTextAttributes,
+        ...(kind === "resource-center" ? { p: [...richTextAttributes.p, bookParagraphRole] } : {}),
         a: ["href", "title"],
-        img: ["src", "alt", "width", "height", "data-book-block"],
+        img: ["src", "alt", "width", "height", "data-book-block", ...(kind === "resource-center" ? [bookScanRole] : [])],
         code: ["class"],
         td: ["colspan", "rowspan"],
         th: ["colspan", "rowspan"],

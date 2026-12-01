@@ -105,5 +105,45 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
       '<section data-book-chapter="trial-three" data-book-title="第三章 · 正式篇"><h2>下一篇章</h2><p>LOCAL TRIAL THIRD PRIVATE TEXT</p></section>',
     ].join(''),
   } });
+  if (process.env.SANSPHASE_PREVIEW_CLASSICAL_BOOK === '1') {
+    const scanFixtures = process.env.SANSPHASE_PREVIEW_CLASSICAL_SCAN_FIXTURES === '1'
+      ? await Promise.all([
+        upload('local-scan-page-one.png', siteMark, 'image/png', '影像交互测试 · 第一页'),
+        upload('local-scan-page-two.png', siteMark, 'image/png', '影像交互测试 · 第二页'),
+        upload('local-scan-book-figure.png', siteMark, 'image/png', '影像交互测试 · 独立插图'),
+      ])
+      : null;
+    await payload.create({ collection: 'library_entries', data: {
+      title: '庄子 · 逍遥游', slug: 'local-zhuangzi', status: 'published',
+      summary: '《逍遥游》选段，用于本地古籍排版演示。',
+      category: '古籍', tags: writeBookLabels([], '道家'), kind: 'resource-center', vip_only: false,
+      published_at: new Date().toISOString(),
+      body: [
+        '<section data-book-chapter="xiaoyaoyou" data-book-title="逍遥游">',
+        '<h2>鲲鹏</h2>',
+        '<p><strong>北冥有鱼，其名为鲲。鲲之大，不知其几千里也。化而为鸟，其名为鹏。</strong></p>',
+        '<p><strong>解读</strong>：开篇从北海的大鱼写起。鲲化为鹏，由水而天，故事的视野随之推远。</p>',
+        '<p>插图待补</p>',
+        '<h2>水与舟</h2>',
+        '<blockquote><p>且夫水之积也不厚，则其负大舟也无力。</p></blockquote>',
+        '<p><strong>解读</strong>：大船需要深水托起。庄子用这个比方，说明大鹏远行也有赖于足够的风力。</p>',
+        '</section>',
+        ...(scanFixtures ? [
+          '<section data-book-chapter="yingshi" data-book-title="本地影像交互测试">',
+          '<p>原书影像</p>',
+          `<img src="/api/media/${scanFixtures[0].id}" alt="本地测试影像第一页" width="180" height="180">`,
+          '<p data-book-block="local-scan-text-one">第一页对应的正文。</p>',
+          ...Array.from({ length: 16 }, () => `<p>${'这段文字用于验证阅读第一页时，右栏滚动，影像保持不动。'.repeat(5)}</p>`),
+          '<p>原书影像</p>',
+          `<img src="/api/media/${scanFixtures[1].id}" alt="本地测试影像第二页" width="180" height="180">`,
+          '<p data-book-block="local-scan-text-two">第二页对应的正文。</p>',
+          '<p>普通插图接在正文里。</p>',
+          `<img src="/api/media/${scanFixtures[2].id}" alt="独立正文插图" width="180" height="180">`,
+          ...Array.from({ length: 16 }, () => `<p>${'这段文字用于验证翻到第二页以后，读者可以继续向下阅读。'.repeat(5)}</p>`),
+          '</section>',
+        ] : []),
+      ].join(''),
+    } });
+  }
   return { ownerId: String(owner.id), readerId: readerIds[0], vipId: readerIds[1], expiredReaderId: readerIds[2], memberFileId: String(memberFile.id), vipFileId: String(vipFile.id), vipIllustrationId: String(vipIllustration.id), trialIllustrationId: String(trialIllustration.id), trialLockedIllustrationId: String(trialLockedIllustration.id), slugs };
 }

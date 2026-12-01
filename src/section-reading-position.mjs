@@ -1,5 +1,5 @@
 // Follow the reading position without moving the page or changing directory disclosure.
-export function createSectionPositionTracker({content,sidebar,toolbar=null,headingSelector='.section-body h2,.section-body h3,.section-body h4',getChapter,getFirstPart,isPaused=()=>false}) {
+export function createSectionPositionTracker({content,sidebar,toolbar=null,scrollPane=/** @type {HTMLElement | null} */(null),headingSelector='.section-body h2,.section-body h3,.section-body h4',getChapter,getFirstPart,isPaused=()=>false}) {
  const doc=content.ownerDocument,win=doc.defaultView;
  let entries=[],buttons=[],chapterButton=null,currentButton=null,currentHidden=false,followPending=false,frame=0,disposed=false;
  function refresh(){
@@ -40,11 +40,15 @@ export function createSectionPositionTracker({content,sidebar,toolbar=null,headi
   if(chapter){
    // A bookmark may begin halfway through a subsection whose title is not loaded.
    chapter.headings?.forEach((h,index)=>{if(Number.isInteger(h.part)&&h.part<getFirstPart())selected=index;});
-   const line=Math.max(170,(toolbar?.getBoundingClientRect().bottom??0)+20);
+   const pane=scrollPane&&win.getComputedStyle(scrollPane).overflowY==='auto'?scrollPane:null;
+   const line=Math.max(170,(toolbar?.getBoundingClientRect().bottom??0)+20,(pane?.getBoundingClientRect().top??0)+42);
    for(const entry of entries){if(entry.node.getBoundingClientRect().top<=line)selected=entry.index;else break;}
    // Only at the actual page end may a short final subsection win early.
    // Merely seeing the article bottom still leaves the previous subsection active.
-   if(entries.length&&win.scrollY>0&&doc.documentElement.scrollHeight<=win.scrollY+win.innerHeight+1)selected=entries.at(-1).index;
+   const atEnd=pane
+    ?pane.scrollTop>0&&pane.scrollHeight<=pane.scrollTop+pane.clientHeight+1
+    :win.scrollY>0&&doc.documentElement.scrollHeight<=win.scrollY+win.innerHeight+1;
+   if(entries.length&&atEnd)selected=entries.at(-1).index;
   }
   buttons.forEach((button,index)=>{
    const active=Boolean(chapter)&&index===selected;
@@ -60,8 +64,9 @@ export function createSectionPositionTracker({content,sidebar,toolbar=null,headi
  function resized(){followPending=true;schedule();}
  const resize=win.ResizeObserver?new win.ResizeObserver(schedule):null;resize?.observe(content);
  win.addEventListener('scroll',schedule,{passive:true});win.addEventListener('resize',resized);
+ scrollPane?.addEventListener('scroll',schedule,{passive:true});
  sidebar.addEventListener('click',schedule);
  sidebar.addEventListener('toggle',schedule,true);
  content.addEventListener('load',schedule,true);
- return {refresh,update,schedule,destroy(){disposed=true;win.cancelAnimationFrame(frame);resize?.disconnect();win.removeEventListener('scroll',schedule);win.removeEventListener('resize',resized);sidebar.removeEventListener('click',schedule);sidebar.removeEventListener('toggle',schedule,true);content.removeEventListener('load',schedule,true);}};
+ return {refresh,update,schedule,destroy(){disposed=true;win.cancelAnimationFrame(frame);resize?.disconnect();win.removeEventListener('scroll',schedule);win.removeEventListener('resize',resized);scrollPane?.removeEventListener('scroll',schedule);sidebar.removeEventListener('click',schedule);sidebar.removeEventListener('toggle',schedule,true);content.removeEventListener('load',schedule,true);}};
 }

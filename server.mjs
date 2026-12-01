@@ -1,5 +1,5 @@
 import {byteRange} from './server/http-range.ts';
-import {publicBootstrap,publicPage,publicPageResponse} from './server/content-delivery.ts';
+import {legacyContent,publicBootstrap,publicPage,publicPageResponse} from './server/content-delivery.ts';
 import {publicKind,visibleBootstrap} from './server/reader-access.ts';
 import {bookManifest,bookPart} from './server/book-delivery.ts';
 import {createBookReadLimit} from './server/book-read-limit.ts';
@@ -349,7 +349,7 @@ export function createPreviewServer({
           const bookTrials = path === '/api/content' && ['list','detail','book-part'].includes(view);
           const visible = readerService ? visibleBootstrap(snapshot,access,{bookTrials}) : snapshot;
           const data = path === '/api/content'
-            ? view ? publicPage(visible,requestURL.searchParams) : {...visible}
+            ? view ? publicPage(visible,requestURL.searchParams) : legacyContent(visible)
             : publicBootstrap(visible);
           if (authorService) data.author = await authorService.identity(req);
           // Sampling is chosen for this response only, without cookies or IDs.

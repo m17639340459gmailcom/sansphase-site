@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createAdminConsolePreview } from "../scripts/preview-admin-console.ts";
 import { evaluateInWebGLBrowser } from "./helpers/webgl-browser.mjs";
 
@@ -230,6 +231,39 @@ test(
         await wait("!!" + query(discard), "changing VIP settings marks the book form dirty");
         await click(discard + " [data-discard]");
         await wait("!!" + query(shelf), "bookshelf reopens");
+        await click(shell + " [data-library-new]");
+        const classicalTools = query(shell + " .author-classical-tools");
+        const originalRole = shell + ' [data-classical-role="original"]';
+        const commentaryRole = shell + ' [data-classical-role="commentary"]';
+        const scanUpload = query(shell + ' [data-upload="book-scan"]');
+        await wait(`!!${classicalTools} && ${classicalTools}.hidden`, "ordinary books use the regular toolbar");
+        await evaluate(`(() => {
+          const category = ${query(shell + ' input[name="category"]')};
+          category.value = '古籍';
+          category.dispatchEvent(new Event("input", { bubbles: true }));
+          ${query(editor)}.focus();
+          document.execCommand('insertText', false, '北冥有魚');
+        })()`);
+        await wait(`!${classicalTools}.hidden && !${query(originalRole)}.disabled && !${scanUpload}.disabled`, "classical category enables the three editing tools");
+        await click(originalRole);
+        await wait(`${query(originalRole)}.getAttribute('aria-pressed') === 'true' && ${query(editor + ' p')}.dataset.bookRole === 'original'`, "the original text button marks the current paragraph");
+        const png = (await readFile(new URL('../public/apple-touch-icon.png', import.meta.url))).toString('base64');
+        await evaluate(`(() => {
+          const transfer = new DataTransfer();
+          const bytes = Uint8Array.from(atob(${JSON.stringify(png)}), value => value.charCodeAt(0));
+          transfer.items.add(new File([bytes], 'browser-scan.png', { type: 'image/png' }));
+          ${scanUpload}.files = transfer.files;
+          ${scanUpload}.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await wait(`!!${query(editor + ' img[data-book-role="scan"] + p[data-book-role="original"]')}`, "uploaded scan is anchored before the selected paragraph");
+        await click(commentaryRole);
+        await wait(`${query(editor + ' p')}.dataset.bookRole === 'commentary'`, "commentary uses the same paragraph tools");
+        await click(commentaryRole);
+        await wait(`!${query(editor + ' p')}.dataset.bookRole`, "clicking the active role restores normal text");
+        await click(back);
+        await wait("!!" + query(discard), "the classical edits mark the book as dirty");
+        await click(discard + " [data-discard]");
+        await wait("!!" + query(shelf), "bookshelf reopens after closing the local test draft");
         await click(back);
         await wait("!!" + query(hub), "author hub reopens from books");
 

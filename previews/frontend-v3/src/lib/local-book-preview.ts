@@ -108,5 +108,5 @@ export async function loadLocalBookChapter(
       result.data.part !== part || result.data.parts !== chapter.parts) return null;
     fragments.push(result.data.html);
   }
-  return fragments.join("");
+  return fragments;
 }

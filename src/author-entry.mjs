@@ -2,7 +2,7 @@ import {uiText} from './ui-language.mjs';
 import {normalizeBodyLinks} from './body-links.mjs';
 import {mountEditorToolbar} from './author-editor-toolbar.mjs';
 import {AuthorEditorViewport} from './author-editor-viewport.ts';
-import {mountBookEditor,BookBlockIdentity} from './book-editor.ts';
+import {mountBookEditor,mountClassicalBookTools,BookBlockIdentity} from './book-editor.ts';
 import {captureImagePosition,insertImageAtPosition} from './editor-image-position.mjs';
 import {mountDiscardSurface} from './author-discard-surface.mjs';
 import {mountAuthorOrder} from './author-order.mjs';
@@ -404,8 +404,10 @@ async function bookLibrary() {
     },
   });
 }
+const scanMimeTypes = ['image/png','image/jpeg','image/webp'];
+const bodyImageUpload = '[data-upload="body"],[data-upload="book-scan"]';
 const uploadField = (target, label, imageOnly = true) =>
-  `<label class="author-upload">${icons.plus} ${label}<input type="file" data-upload="${target}" ${imageOnly ? 'accept="image/png,image/jpeg,image/webp,image/gif"' : ""}></label>`;
+  `<label class="author-upload">${icons.plus} ${label}<input type="file" data-upload="${target}" ${imageOnly ? `accept="${target==='book-scan'?scanMimeTypes.join(','):'image/png,image/jpeg,image/webp,image/gif'}"` : ""}></label>`;
 function textTools() {
   return `<details class="author-text-options"><summary>${uiText("文字颜色与字体", "Text colors and fonts")}</summary><div class="author-text-palette" aria-label="${uiText("文字颜色", "Text color")}">${[["",uiText("默认", "Default")],["#bfdfff",uiText("星蓝", "Star blue")],["#dac5ff",uiText("淡紫", "Lavender")],["#afe5d7",uiText("薄荷", "Mint")],["#f3c9b1",uiText("暖杏", "Apricot")],["#f4b8c8",uiText("浅玫红", "Rose")]].map(([color,label])=>`<button type="button" data-text-color="${color}" aria-label="${label}${uiText("文字", " text")}" style="--swatch:${color || '#eef4fc'}"><span></span>${label}</button>`).join('')}</div><div class="author-text-fonts">${[["Microsoft YaHei",uiText("中文常规", "Chinese sans serif")],["New Tegomin",uiText("英文手写", "English handwritten")],["Georgia",uiText("英文衬线", "English serif")],["Consolas",uiText("等宽", "Monospace")]].map(([font,label])=>`<button type="button" data-text-font="${font}">${label}</button>`).join('')}</div><div class="author-text-fonts" aria-label="${uiText("字号", "Font size")}">${[14,16,18,20,24,28,32].map(size=>`<button type="button" data-text-size="${size}">${size}</button>`).join('')}</div></details>`;
 }
@@ -508,7 +510,9 @@ async function edit(selected, id) {
     });
     disposeEditorToolbar=mountEditorToolbar(host.querySelector('.author-editor-tools'), editor);
     if(kind==='resource-center') {
-      bookEditor=mountBookEditor(host,editor,current.body,{text:uiText,onDirty:()=>{dirty=true;},onChapterChange:chapter=>{imagePosition=undefined;refreshChapterPreview(chapter.title);},onTitleChange:chapter=>refreshChapterPreview(chapter.title),isBusy:()=>busy,confirmDelete:(message,remove)=>openConfirmation(message,uiText('删除章节','Delete chapter'),()=>{hideDiscard();remove();},'delete')});
+      const scanUpload = uploadField('book-scan',uiText('原书影像','Original scan'));
+      const syncClassicalTools = mountClassicalBookTools(host,editor,uiText,scanUpload,()=>busy);
+      bookEditor=mountBookEditor(host,editor,current.body,{text:uiText,onDirty:()=>{dirty=true;},onChapterChange:chapter=>{imagePosition=undefined;syncClassicalTools();refreshChapterPreview(chapter.title);},onTitleChange:chapter=>refreshChapterPreview(chapter.title),isBusy:()=>busy,confirmDelete:(message,remove)=>openConfirmation(message,uiText('删除章节','Delete chapter'),()=>{hideDiscard();remove();},'delete')});
       host.querySelector('[data-preview]').textContent=uiText('预览当前章节','Preview chapter');
       host.querySelector('[data-preview]').insertAdjacentHTML('afterend',`<button type="button" data-preview-book>${uiText('保存草稿并预览整本','Save draft and preview book')}</button>`);
     }
@@ -950,26 +954,34 @@ shell.addEventListener("submit", (event) => {
   });
 });
 shell.addEventListener('pointerdown',event=>{
-  if(!busy&&editor&&event.target.closest('.author-upload')?.querySelector('[data-upload="body"]'))imagePosition=captureImagePosition(editor,shell.querySelector('.author-panel'));
+  const input=event.target.closest('.author-upload')?.querySelector(bodyImageUpload);
+  if(!busy&&editor&&input&&!input.disabled)imagePosition=captureImagePosition(editor,shell.querySelector('.author-panel'));
 },true);
 shell.addEventListener('click',event=>{
-  const input=event.target.closest('.author-upload')?.querySelector('[data-upload="body"]');
+  const input=event.target.closest('.author-upload')?.querySelector(bodyImageUpload);
   if(!editor||!input)return;
-  if(busy){event.preventDefault();return;}
+  if(busy||input.disabled){event.preventDefault();return;}
   if(!imagePosition)imagePosition=captureImagePosition(editor,shell.querySelector('.author-panel'));
   // Native label activation focuses the hidden file input and scrolls the editor.
   // Open the picker directly so the sticky toolbar does not move the viewport.
   if(event.target!==input){event.preventDefault();input.click();}
 },true);
-shell.addEventListener('cancel',event=>{if(event.target.matches('[data-upload="body"]'))imagePosition=undefined;},true);
+shell.addEventListener('cancel',event=>{if(event.target.matches(bodyImageUpload))imagePosition=undefined;},true);
 shell.addEventListener("change", (event) => {
   const input = event.target.closest("[data-upload]");
-  if (!input || !input.files?.length) return;
-  if(input.dataset.upload==='body'&&editor&&!imagePosition)imagePosition=captureImagePosition(editor,shell.querySelector('.author-panel'));
+  if (!input || !input.files?.length || input.disabled || busy) return;
+  const target=input.dataset.upload;
+  const scan=target==='book-scan';
+  const inBody=input.matches(bodyImageUpload);
+  const placement=inBody&&editor?(imagePosition??captureImagePosition(editor,shell.querySelector('.author-panel'))):undefined;
+  if(inBody)imagePosition=undefined;
   task(async () => {
     const uploaded = input.files[0];
     const identity=authorIdentityEpoch, uploadOwner=host;
-    const target=input.dataset.upload;
+    if(scan&&!scanMimeTypes.includes(uploaded.type)){
+      input.value='';
+      throw new Error(uiText('原书影像支持 PNG、JPEG 和 WebP。','Original scans must be PNG, JPEG, or WebP.'));
+    }
     if(target==='music' && readMusicTracks(host).length>=100) throw new Error(uiText("歌单最多 100 首，请先移除部分歌曲。", "The playlist has reached 100 tracks. Remove some tracks first."));
     const limits=await api('upload');
     if(identity!==authorIdentityEpoch || uploadOwner!==host || !input.isConnected)throw new DOMException('账号或页面已切换，请重新选择图片。','AbortError');
@@ -982,7 +994,7 @@ shell.addEventListener("change", (event) => {
     cancel.onclick=()=>controller.abort();host.querySelector('.author-feedback').after(cancel);
     let saved;
     try {
-      const prepared=['image/jpeg','image/png','image/webp','image/gif'].includes(uploaded.type)?await prepareUploadImage(uploaded,{signal:controller.signal,allowAnimation:true}):uploaded;
+      const prepared=!scan&&[...scanMimeTypes,'image/gif'].includes(uploaded.type)?await prepareUploadImage(uploaded,{signal:controller.signal,allowAnimation:true}):uploaded;
       if(identity!==authorIdentityEpoch || uploadOwner!==host || !input.isConnected)throw new DOMException('账号或页面已切换，请重新选择图片。','AbortError');
       const data=new FormData();data.set('file',prepared);
       if(['background','music'].includes(target))data.set('purpose',target);
@@ -1001,9 +1013,9 @@ shell.addEventListener("change", (event) => {
       feedback(uiText("背景已保存到背景库，点击使用即可切换。", "Background saved to the library. Select it to apply."));
       return;
     }
-    if (target === "body") {
-      insertImageAtPosition(editor,shell.querySelector('.author-panel'),{src:saved.url,alt:saved.name,width:saved.width,height:saved.height},imagePosition);
-      imagePosition=undefined;
+    if (inBody) {
+      const inserted=insertImageAtPosition(editor,shell.querySelector('.author-panel'),{src:saved.url,alt:saved.name,width:saved.width,height:saved.height,...(scan?{bookRole:'scan'}:{})},placement);
+      if(scan&&!inserted)throw new Error(uiText('对应段落已变更，请将光标放在对应段落中重新添加影像。','The selected paragraph has changed. Place the caret in the desired paragraph and add the scan again.'));
     }
     else if (target === "attachment") {
       if (kind === "articles") uploads.push(saved.id);

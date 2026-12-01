@@ -8,9 +8,11 @@ type BookItem = {title: string; bodyHTML?: string; vipOnly?: boolean; trialChapt
 type FragmentBlock = {id: string; offset: number; end: number; html: string};
 type Heading = {title: string; level: number; block: string; offset: number; part?: number};
 type ChapterSource = {id: string; title: string; nodes: ChildNode[]};
-type Chapter = {id: string; title: string; requiresVip: boolean; content: {fragments: FragmentBlock[][]; headings: Heading[]} | null};
+type ChapterContent = {fragments: FragmentBlock[][]; headings: Heading[]};
+type Chapter = {source: ChapterSource; requiresVip: boolean; locked: boolean};
 type BookModel = {revision: string; chapters: Chapter[]};
 const chapterCache=new WeakMap<BookItem, ChapterSource[]>();
+const chapterContents=new WeakMap<ChapterSource, ChapterContent>();
 const cache=new WeakMap<BookItem, BookModel>();
 const trialCache=new WeakMap<BookItem, BookModel>();
 const text=(node: ChildNode): string=>node.type==='text'?node.data:(isTag(node)?node.children:[]).map(text).join('');
@@ -23,7 +25,7 @@ function slice(node: ChildNode,start: number,end: number,cursor={value:0}): stri
  if(!isTag(node))return '';
  const inside=node.children.map(child=>slice(child,start,end,cursor)).join('');
  if(!inside)return node.name==='br'&&cursor.value>=start&&cursor.value<end?'<br>':'';
- const attrs=Object.entries(node.attribs||{}).filter(([k])=>!k.startsWith('data-book')).map(([k,v])=>` ${k}="${escape(v)}"`).join('');
+ const attrs=Object.entries(node.attribs||{}).filter(([k])=>!k.startsWith('data-book')||k==='data-book-role').map(([k,v])=>` ${k}="${escape(v)}"`).join('');
  return `<${node.name}${attrs}>${inside}</${node.name}>`;
 }
 function chapterSources(item: BookItem): ChapterSource[] {
@@ -71,7 +73,9 @@ export function bookTrialImageSources(item: BookItem) {
  return sources;
 }
 
-function chapterContent(chapter: ChapterSource): NonNullable<Chapter['content']> {
+function chapterContent(chapter: ChapterSource): ChapterContent {
+  const cached=chapterContents.get(chapter);
+  if(cached)return cached;
   const fragments: FragmentBlock[][]=[],headings: Heading[]=[];let current: FragmentBlock[]=[],length=0;const used=new Set<string>();
   for(const [i,node] of chapter.nodes.entries()) {
    if(node.type==='text'&&!node.data.trim())continue;
@@ -102,30 +106,39 @@ function chapterContent(chapter: ChapterSource): NonNullable<Chapter['content']>
   const headingsByBlock=new Map<string, Heading[]>();
   for(const heading of headings){if(!headingsByBlock.has(heading.block))headingsByBlock.set(heading.block,[]);headingsByBlock.get(heading.block)!.push(heading);}
   fragments.forEach((fragment,part)=>{for(const block of fragment)for(const heading of headingsByBlock.get(block.id)||[])if(heading.offset>=block.offset&&heading.offset<block.end)heading.part=part;});
-  return {fragments,headings};
+  const result={fragments,headings};
+  chapterContents.set(chapter,result);
+  return result;
 }
 function model(item: BookItem, trialOnly: boolean): BookModel {
  const selectedCache=trialOnly?trialCache:cache;
  const cached=selectedCache.get(item);if(cached)return cached;
  const trialCount=bookTrialChapterCount(item);
- const chapters=chapterSources(item).map((chapter,index)=>{
+ const chapters=chapterSources(item).map((source,index)=>{
   const requiresVip=item.vipOnly===true&&index>=trialCount;
-  return {id:chapter.id,title:chapter.title,requiresVip,content:trialOnly&&requiresVip?null:chapterContent(chapter)};
+  return {source,requiresVip,locked:trialOnly&&requiresVip};
  });
- const revision=digest(trialOnly?JSON.stringify(chapters):item.bodyHTML||'');
+ // An update to locked text does not change the trial edition or its bookmarks.
+ const revision=digest(trialOnly?JSON.stringify(chapters.map(({source,locked})=>[
+  source.id,source.title,locked,locked?'':render(source.nodes),
+ ])):item.bodyHTML||'');
  const result={revision,chapters};selectedCache.set(item,result);return result;
 }
-export function bookManifest(item: BookItem, trialOnly = false) {
+export function bookManifest(item: BookItem, trialOnly = false, selectedChapter?: string) {
  const {revision,chapters}=model(item,trialOnly);
- return {revision,chapters:chapters.map(({id,title,requiresVip,content})=>({
-  id,title,...(requiresVip ? {requiresVip,locked:!content} : {}),parts:content?.fragments.length ?? 0,headings:content?.headings ?? [],
- }))};
+ return {revision,chapters:chapters.map(({source,requiresVip,locked})=>{
+  const {id,title}=source;
+  // Legacy readers can still request the complete table of contents. The V3
+  // overview and inactive chapters need only their titles and access state.
+  const content=!locked&&(selectedChapter===undefined||selectedChapter===id)?chapterContent(source):null;
+  return {id,title,...(requiresVip?{requiresVip,locked}:{}),parts:content?.fragments.length??0,headings:content?.headings??[]};
+ })};
 }
 export function bookPart(item: BookItem,{chapter:chapterId,part=0,block,offset=0}: {chapter?: string; part?: number | string; block?: string; offset?: number | string}={},trialOnly = false) {
- const {revision,chapters}=model(item,trialOnly);const chapter=chapters.find(c=>c.id===chapterId);
+ const {revision,chapters}=model(item,trialOnly);const chapter=chapters.find(c=>c.source.id===chapterId);
  if(!chapter)throw failure();
- if(!chapter.content)throw Object.assign(new Error('VIP membership required'),{status:403,code:'VIP_REQUIRED'});
- const {fragments}=chapter.content;
+ if(chapter.locked)throw Object.assign(new Error('VIP membership required'),{status:403,code:'VIP_REQUIRED'});
+ const {fragments}=chapterContent(chapter.source);
  const requested=Number(part);
  let index=Math.min(fragments.length-1,Math.max(0,Number.isFinite(requested)?Math.floor(requested):0));
  let relocated=false;
@@ -134,5 +147,5 @@ export function bookPart(item: BookItem,{chapter:chapterId,part=0,block,offset=0
   if(located>=0)index=located;
   else {const fallback=fragments.findIndex(f=>f.some(b=>b.id===block));index=Math.max(0,fallback);relocated=true;}
  }
- return {revision,chapter:chapter.id,title:chapter.title,part:index,parts:fragments.length,relocated,html:fragments[index].map(b=>b.html).join('')};
+ return {revision,chapter:chapter.source.id,title:chapter.source.title,part:index,parts:fragments.length,relocated,html:fragments[index].map(b=>b.html).join('')};
 }

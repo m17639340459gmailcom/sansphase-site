@@ -69,6 +69,7 @@ type ButtonLinkProps = StyleProps & {
   "data-cursor-text"?: string;
   onClick?: MouseEventHandler<HTMLAnchorElement>;
   onNavigate?: ComponentProps<typeof Link>["onNavigate"];
+  prefetch?: ComponentProps<typeof Link>["prefetch"];
   scroll?: boolean;
 };
 
@@ -77,7 +78,7 @@ type ButtonLinkProps = StyleProps & {
  * Hover (fine pointers) and keyboard focus roll the label and fill the button; override the fill
  * with `[--btn-fill:…]` and the incoming label color with `[--fx-roll-to:…]` when restyling.
  */
-export function ButtonLink({ href, children, arrow, onClick, onNavigate, scroll, "data-cursor-text": cursorText, ...style }: ButtonLinkProps) {
+export function ButtonLink({ href, children, arrow, onClick, onNavigate, prefetch, scroll, "data-cursor-text": cursorText, ...style }: ButtonLinkProps) {
   const classes = buttonClasses(style);
   const content = (
     <Content arrow={arrow} variant={style.variant}>
@@ -100,7 +101,7 @@ export function ButtonLink({ href, children, arrow, onClick, onNavigate, scroll,
     );
   }
   return (
-    <Link href={href} className={classes} onClick={onClick} onNavigate={onNavigate} scroll={scroll} data-cursor-text={cursorText}>
+    <Link href={href} className={classes} onClick={onClick} onNavigate={onNavigate} prefetch={prefetch} scroll={scroll} data-cursor-text={cursorText}>
       {content}
     </Link>
   );

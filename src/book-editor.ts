@@ -4,6 +4,7 @@ import {Plugin,EditorState} from '@tiptap/pm/state';
 import {escapeHTML as esc} from './core.mjs';
 const newId=()=>crypto.randomUUID();
 type Chapter = {id: string; title: string; html: string};
+const paragraphRoles = ['original', 'commentary'] as const;
 type EditorOptions = {
  text?: (zh: string, en: string) => string;
  onDirty?: () => void;
@@ -15,9 +16,68 @@ type EditorOptions = {
 // Stable paragraph identities travel with the actual editor document, not its current page number.
 export const BookBlockIdentity=Extension.create({
  name:'bookBlockIdentity',
- addGlobalAttributes(){return [{types:['paragraph','heading','blockquote','bulletList','orderedList','codeBlock','image','table'],attributes:{bookBlock:{default:null,parseHTML:el=>el.getAttribute('data-book-block'),renderHTML:attrs=>attrs.bookBlock?{'data-book-block':attrs.bookBlock}:{}}}}];},
+ addGlobalAttributes(){
+  const roleAttributes = (roles: readonly string[]) => ({
+   bookRole: {
+    default: null,
+    parseHTML: (element: HTMLElement) => {
+     const value = element.getAttribute('data-book-role');
+     return value && roles.includes(value) ? value : null;
+    },
+    renderHTML: (attrs: Record<string, unknown>) =>
+     typeof attrs.bookRole === 'string' && roles.includes(attrs.bookRole) ? {'data-book-role': attrs.bookRole} : {},
+   },
+  });
+  return [
+   {types:['paragraph','heading','blockquote','bulletList','orderedList','codeBlock','image','table'],attributes:{bookBlock:{default:null,parseHTML:el=>el.getAttribute('data-book-block'),renderHTML:attrs=>attrs.bookBlock?{'data-book-block':attrs.bookBlock}:{}}}},
+   {types: ['paragraph'], attributes: roleAttributes(paragraphRoles)},
+   {types: ['image'], attributes: roleAttributes(['scan'])},
+  ];
+ },
  addProseMirrorPlugins(){return [new Plugin({appendTransaction(transactions,_old,state){if(!transactions.some(t=>t.docChanged))return;const seen=new Set();const tr=state.tr;state.doc.descendants((node,pos)=>{if(!Object.hasOwn(node.attrs,'bookBlock'))return;const id=node.attrs.bookBlock;if(!id||seen.has(id)){const next=newId();tr.setNodeMarkup(pos,undefined,{...node.attrs,bookBlock:next});seen.add(next);}else seen.add(id);});return tr.docChanged?tr:null;}})];},
 });
+
+export function mountClassicalBookTools(
+ host: HTMLElement, editor: Editor, text: NonNullable<EditorOptions['text']>, scanUpload: string,
+ isBusy: () => boolean,
+) {
+ const category = host.querySelector<HTMLInputElement>('[name="category"]')!;
+ const tools = host.ownerDocument.createElement('span');
+ tools.className = 'author-classical-tools';
+ tools.hidden = true;
+ tools.innerHTML = `<button type="button" data-classical-role="original" aria-pressed="false">${text('原文', 'Original text')}</button><button type="button" data-classical-role="commentary" aria-pressed="false">${text('解读', 'Commentary')}</button>${scanUpload}`;
+ host.querySelector('.author-editor-tools')!.append(tools);
+ const buttons = Array.from(tools.querySelectorAll<HTMLButtonElement>('button'));
+ const upload = tools.querySelector<HTMLInputElement>('input[type="file"]')!;
+ const selectedParagraph = () => {
+  const {$from, $to} = editor.state.selection;
+  return $from.depth === 1 && $from.parent.type.name === 'paragraph' && $from.sameParent($to) ? $from.parent : null;
+ };
+ const sync = () => {
+  tools.hidden = category.value.trim() !== '古籍';
+  if (tools.hidden) return;
+  const paragraph = selectedParagraph();
+  for (const button of buttons) {
+   button.disabled = !paragraph;
+   button.setAttribute('aria-pressed', String(paragraph?.attrs.bookRole === button.dataset.classicalRole));
+  }
+  upload.disabled = !paragraph;
+ };
+ for (const button of buttons) {
+  button.addEventListener('mousedown', event => event.preventDefault());
+  button.addEventListener('click', () => {
+   const paragraph = selectedParagraph();
+   if (!paragraph || isBusy()) return;
+   const role = button.dataset.classicalRole;
+   editor.chain().focus(undefined, {scrollIntoView: false})
+    .updateAttributes('paragraph', {bookRole: paragraph.attrs.bookRole === role ? null : role}).run();
+  });
+ }
+ category.addEventListener('input', sync);
+ editor.on('transaction', sync);
+ sync();
+ return sync;
+}
 export function parseBookChapters(html: string,doc: Document=document): Chapter[] {
  const container=doc.createElement('div');container.innerHTML=html||'';
  const sections=[...container.children].filter(n=>n.matches('section[data-book-chapter]'));

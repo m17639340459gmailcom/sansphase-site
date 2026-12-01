@@ -4,6 +4,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { ResourceBookReader } from "@/components/resources/resource-book-reader";
 import { bookChapterReadingTime } from "@/lib/book-reading-time";
+import { isClassicalBook, prepareClassicalBookLayout } from "@/lib/classical-book-layout";
 import { loadLocalBookChapter, loadLocalBookDraft } from "@/lib/local-book-preview";
 import { localV3AdminOrigin } from "@/lib/local-reader-bridge";
 import { siteBackendOrigin } from "@/lib/site-backend";
@@ -24,21 +25,25 @@ export default async function AuthorBookPreviewPage({ params }: Props) {
   const chapterIndex = draft.book.chapters.findIndex((item) => item.id === chapter[0]);
   if (chapter.length && chapterIndex < 0) notFound();
   const selected = draft.book.chapters[chapterIndex];
-  const html = selected ? await loadLocalBookChapter(origin, session, draft, selected) : "";
-  if (html === null) notFound();
+  const fragments = selected ? await loadLocalBookChapter(origin, session, draft, selected) : [];
+  if (fragments === null) notFound();
   const href = `/book-preview/${book}`;
+  const classicalLayout = selected && isClassicalBook(draft.category) ? prepareClassicalBookLayout(fragments, "author") : undefined;
   // The owner-only content service sanitizes the HTML before fragmenting chapters.
-  const body = selected ? <div dangerouslySetInnerHTML={{ __html: html }} /> : undefined;
+  const body = selected ? (classicalLayout?.fragments ?? fragments).map((html, index) => (
+    <div key={index} className="contents" data-book-part={index} dangerouslySetInnerHTML={{ __html: html }} />
+  )) : undefined;
   const bookCover = draft.coverSrc ? { src: draft.coverSrc, width: 960, height: 540, unoptimized: true } : undefined;
 
   return <ResourceBookReader
     draft
+    scanPages={classicalLayout?.scans}
     chapterIndex={chapterIndex}
     body={body}
     cover={bookCover ? <Image {...bookCover} alt={draft.title} className="mt-5 h-auto max-w-full rounded-xl" /> : undefined}
     chapterHeading={selected ? {
       cover: bookCover && { ...bookCover, alt: draft.title },
-      readingMinutes: bookChapterReadingTime([html], await getLocale()),
+      readingMinutes: bookChapterReadingTime(fragments, await getLocale()),
     } : undefined}
     book={{
       href,

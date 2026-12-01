@@ -450,6 +450,18 @@ body.community-open[data-community-theme="light"] .author-dialog {
 .author-editor-tools .author-upload {
   padding: 7px 10px;
 }
+.author-classical-tools:not([hidden]) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.author-classical-tools button[aria-pressed="true"] {
+  border-color: currentColor;
+}
+.author-classical-tools .author-upload:has(input:disabled) {
+  opacity: .5;
+  cursor: default;
+}
 .author-editor { clip-path: inset(var(--editor-clip-top, 0px) 0 0); }
 .author-editor .tiptap {
   min-height: 220px;
@@ -462,6 +474,18 @@ body.community-open[data-community-theme="light"] .author-dialog {
 }
 .author-editor .tiptap p {
   margin: 10px 0;
+}
+.author-editor .tiptap p[data-book-role] {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: .65em;
+}
+.author-editor .tiptap p[data-book-role="commentary"] {
+  border-inline-start-style: dotted;
+}
+.author-editor .tiptap img[data-book-role="scan"] {
+  max-height: 12rem;
+  object-fit: contain;
+  object-position: left;
 }
 .author-editor .tiptap :is(ul, ol),
 .author-preview :is(ul, ol) {

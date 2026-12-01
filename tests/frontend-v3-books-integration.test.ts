@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { DomUtils, parseDocument } from 'htmlparser2';
 import { createFrontendIntegrationPreview } from '../scripts/preview-frontend-integration.ts';
 
 const builtV3 = process.env.SANSPHASE_TEST_V3_BUILD;
@@ -76,10 +78,14 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     assert.doesNotMatch(shelf, /aria-label="子分类"|西方哲学|bookSubcategory/);
     const ordinary = await page(ordinaryChapter, cookie);
     assert.match(ordinary, /LOCAL PUBLIC CHAPTER THREE/);
-    assert.match(ordinary, /LOCAL PUBLIC CHAPTER THREE.*LOCAL CHAPTER CONTINUATION 13/s);
+    assert.match(ordinary, /LOCAL CHAPTER CONTINUATION 1\b/);
+    assert.doesNotMatch(ordinary, /LOCAL CHAPTER CONTINUATION 13\b/);
+    assert.match(ordinary, /data-book-continue="later"/);
     assert.doesNotMatch(ordinary, /章节内翻页|href="[^"\n]*\?part=/);
     const legacy = await page(`${ordinaryChapter}?part=2`, cookie);
-    assert.match(legacy, /LOCAL PUBLIC CHAPTER THREE.*LOCAL CHAPTER CONTINUATION 13/s);
+    assert.match(legacy, /LOCAL CHAPTER CONTINUATION 13\b/);
+    assert.doesNotMatch(legacy, /LOCAL PUBLIC CHAPTER THREE/);
+    assert.match(legacy, /data-book-continue="earlier"/);
     const locked = await page(vipChapter, cookie);
     assertVipContact(locked, uid, vipChapter);
     assert.doesNotMatch(locked, /LOCAL VIP CHAPTER TWO/);
@@ -120,7 +126,8 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
   }
 
   const ownerCookie = await login('owner@example.test', 'author');
-  for (const cookie of [await login('vip@example.test'), ownerCookie]) {
+  const vipCookie = await login('vip@example.test');
+  for (const cookie of [vipCookie, ownerCookie]) {
     const chapter = await page(vipChapter, cookie);
     assert.match(chapter, /LOCAL VIP CHAPTER TWO/);
     assert.doesNotMatch(chapter, /data-book-vip-access/);
@@ -150,17 +157,18 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
   assert.doesNotMatch(guestContinuation, /data-vip-copy-uid|\b98000[13]\b/);
 
   const ownerHeaders = { Cookie: ownerCookie, Origin: preview.origin, 'X-Author-Request': '1', 'Content-Type': 'application/json' };
+  const libraryPath = '/api/author/content/resource-center';
+  async function write(path: string, body: object, method = 'POST') {
+    const response = await fetch(preview.origin + path, {
+      method, headers: ownerHeaders, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(data));
+    return data;
+  }
+
   await t.test('author shelf changes reach the reader shelf without moving the guide into book data', async () => {
-    const libraryPath = '/api/author/content/resource-center';
     const guidePath = `/resources/articles/${preview.fixtures.slugs.resource}`;
-    async function write(path: string, body: object, method = 'POST') {
-      const response = await fetch(preview.origin + path, {
-        method, headers: ownerHeaders, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
-      });
-      const data = await response.json();
-      assert.equal(response.status, 200, JSON.stringify(data));
-      return data;
-    }
     const initial = await get(`${libraryPath}?view=library`, ownerCookie);
     assert.equal(initial.status, 200);
     const { books, guide } = await initial.json() as {
@@ -194,6 +202,96 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     assert.ok(catalogue.items.some((entry: { recordId: string; category: string; subcategory: string }) =>
       entry.recordId === book.id && entry.category === '文学' && entry.subcategory === '随笔'));
   });
+
+  await t.test('author-uploaded classical scans match the draft and published reading layouts and chapter access', async () => {
+    const image = await readFile(new URL('../public/apple-touch-icon.png', import.meta.url));
+    async function upload(filename: string) {
+      const body = new FormData();
+      body.set('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), filename);
+      const response = await fetch(`${preview.origin}/api/author/upload`, {
+        method: 'POST', headers: { Cookie: ownerCookie, Origin: preview.origin, 'X-Author-Request': '1' },
+        body, signal: AbortSignal.timeout(15000),
+      });
+      assert.equal(response.status, 200);
+      const media = await response.json() as { id: string; url: string };
+      assert.ok(media.id);
+      assert.equal(media.url, `/api/author/media/${media.id}`);
+      return media;
+    }
+
+    const trialScan = await upload('classical-trial-scan.png');
+    const privateScan = await upload('classical-private-scan.png');
+    const illustration = await upload('classical-body-illustration.png');
+    assert.equal(new Set([trialScan.id, privateScan.id, illustration.id]).size, 3);
+    const originalText = '河上觀書，辨其文義。';
+    const explanationText = '這一段說明試讀本的含義。';
+    const privateText = '古籍正式章節私有文字。';
+    const slug = 'author-classical-preview';
+    const resource = `/resources/${slug}`;
+    const details = {
+      title: '作者工作台古籍試讀', slug, category: '古籍', vip_only: true, trial_chapter_count: 1,
+      body: [
+        '<section data-book-chapter="open" data-book-title="試讀章">',
+        `<img data-book-role="scan" src="${trialScan.url}" alt="試讀影像">`,
+        `<p data-book-role="original">${originalText}</p>`,
+        `<p data-book-role="commentary">${explanationText}</p>`,
+        `<img src="${illustration.url}" alt="正文插圖">`,
+        '</section>',
+        '<section data-book-chapter="locked" data-book-title="正式章">',
+        `<img data-book-role="scan" src="${privateScan.url}" alt="正式章影像">`,
+        `<p data-book-role="original">${privateText}</p>`,
+        '</section>',
+      ].join(''),
+    };
+
+    function assertChapter(html: string, scanSource: string, original: string, commentary?: string, figureSource?: string) {
+      const { children } = parseDocument(html);
+      const scan = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-classical-scan'), children);
+      const article = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-article-reader'), children);
+      assert.ok(scan && article, 'the chapter has an image pane alongside the reading pane');
+      const scanImage = DomUtils.getElementsByTagName('img', scan.children)[0];
+      assert.ok(scanImage?.attribs.src.startsWith(`${scanSource}?`), 'the scan appears in the middle pane');
+      const zoom = DomUtils.findOne(node => node.name === 'a' && node.attribs['aria-haspopup'] === 'dialog', scan.children);
+      assert.ok(zoom?.attribs.href.startsWith(scanSource), 'the scan has an authorized full-image preview');
+      const originalParagraph = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-classical-original'), article.children);
+      assert.ok(originalParagraph);
+      assert.equal(DomUtils.textContent(originalParagraph).trim(), original);
+      if (commentary) {
+        const explanation = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-classical-commentary'), article.children);
+        assert.ok(explanation);
+        assert.equal(DomUtils.textContent(explanation).trim(), commentary);
+      }
+      const inlineImages = DomUtils.getElementsByTagName('img', article.children);
+      assert.ok(inlineImages.every(image => !image.attribs.src.startsWith(scanSource)), 'scans are not duplicated in the running text');
+      if (figureSource) assert.ok(inlineImages.some(image => image.attribs.src.startsWith(`${figureSource}?`)), 'ordinary illustrations stay inline');
+      return zoom.attribs.href;
+    }
+
+    const draft = await write(libraryPath, { ...details, action: 'draft' });
+    const draftPath = `/book-preview/${draft.id}/open`;
+    const draftPage = await page(draftPath, ownerCookie);
+    const draftImage = assertChapter(draftPage, trialScan.url, originalText, explanationText, illustration.url);
+    assert.equal((await get(draftImage, ownerCookie)).status, 200);
+    assert.equal((await get(draftImage, ordinaryCookie)).status, 401);
+    assert.equal((await get(draftPath, ordinaryCookie)).status, 404);
+    assert.equal((await get(`/api/media/${trialScan.id}?view=content`, vipCookie)).status, 404, 'the draft scan is still private');
+
+    await write(`${libraryPath}/${draft.id}`, { ...details, action: 'publish', expectedUpdated: draft.date_updated }, 'PATCH');
+    const trialPage = await page(`${resource}/open`, ordinaryCookie);
+    const trialImage = assertChapter(trialPage, `/api/media/${trialScan.id}`, originalText, explanationText, `/api/media/${illustration.id}`);
+    assert.equal((await get(trialImage, ordinaryCookie)).status, 200);
+    assert.ok(!trialPage.includes(privateText) && !trialPage.includes(privateScan.id));
+
+    const lockedPath = `${resource}/locked`;
+    const locked = await page(lockedPath, ordinaryCookie);
+    assertVipContact(locked, '980001', lockedPath);
+    assert.ok(!locked.includes(privateText) && !locked.includes(privateScan.id));
+    const allowed = await page(lockedPath, vipCookie);
+    const protectedImage = assertChapter(allowed, `/api/media/${privateScan.id}`, privateText);
+    assert.equal((await get(protectedImage, vipCookie)).status, 200);
+    assert.equal((await get(protectedImage, ordinaryCookie)).status, 404);
+  });
+
   const { readerId } = preview.fixtures;
   const granted = await fetch(`${preview.origin}/api/manage/readers/${readerId}/vip-grant`, {
     method: 'POST', headers: ownerHeaders, body: JSON.stringify({ confirmId: readerId }), signal: AbortSignal.timeout(15000),

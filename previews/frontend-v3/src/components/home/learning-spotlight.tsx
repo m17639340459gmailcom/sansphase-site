@@ -36,7 +36,7 @@ export async function LearningSpotlight({ connected = false }: { connected?: boo
     <section className="container-x section-space border-t border-line">
       <div className="flex flex-col justify-between gap-7 md:flex-row md:items-end">
         <SectionHeading eyebrow={en ? "RESOURCES" : "学习与阅读"} title={en ? "Read at" : "挑一本书，"} accent={en ? "your own pace." : "按你的节奏读。"} />
-        <ButtonLink href={sansphaseLinks.resources} variant="secondary" arrow>{en ? "Browse resources" : "浏览资源中心"}</ButtonLink>
+        <ButtonLink href={sansphaseLinks.resources} prefetch={false} variant="secondary" arrow>{en ? "Browse resources" : "浏览资源中心"}</ButtonLink>
       </div>
       <FxTrigger
         as="article"

@@ -4,7 +4,7 @@ import {validBlogSlug} from '../src/blog-route.ts';
 import {applyContentOrder} from './content-order.ts';
 import {imageSourceSet} from '../src/image-sources.mjs';
 import { normalizeSocialLink } from "../src/social-links.mjs";
-import { richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
+import { bookParagraphRole, bookScanRole, richTextAttributes, richTextStyles } from "./rich-text-policy.ts";
 import { cleanMusic, cleanAppearance } from "./profile-settings.ts";
 import {createPublicSnapshotCache} from './public-snapshot.ts';
 import { bookTaxonomy, canonicalBookClassification, readBookLabels } from "./book-taxonomy.ts";
@@ -127,8 +127,9 @@ export function cleanBody(body: unknown, origin: string, media: Set<string>, pre
     allowedTags: [...sanitizeHtml.defaults.allowedTags, "img"],
     allowedAttributes: {
       ...richTextAttributes,
+      p: [...richTextAttributes.p, bookParagraphRole],
       a: ["href", "title", "rel", "target"],
-      img: ["src", "srcset", "sizes", "alt", "width", "height", "loading", "decoding", "data-book-block"],
+      img: ["src", "srcset", "sizes", "alt", "width", "height", "loading", "decoding", "data-book-block", bookScanRole],
       code: ["class"],
       th: ["colspan", "rowspan"],
       td: ["colspan", "rowspan"],
@@ -162,6 +163,7 @@ export function cleanBody(body: unknown, origin: string, media: Set<string>, pre
           tagName: "img",
           attribs: {
             ...(attrs['data-book-block']?{'data-book-block':attrs['data-book-block']}:{}),
+            ...(attrs['data-book-role']==='scan'?{'data-book-role':'scan'}:{}),
             src: `/api/media/${id}?w=1280&view=content${preview ? `&preview=${preview}` : ""}`,
             srcset: imageSourceSet(`/api/media/${id}?view=content${preview ? `&preview=${preview}` : ''}`,dimensions[id]?.width),
             sizes: '(max-width: 960px) 100vw, 960px',

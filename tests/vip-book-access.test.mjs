@@ -156,6 +156,9 @@ test('an approved trial prefix serves its chapters and images while preserving l
     const complete=(await (await fetch(detail)).json()).item;
     assert.equal(complete.book.chapters[1].requiresVip,true);
     assert.equal(complete.book.chapters[1].headings[0].title,'会员专属小节');
+    const legacyBooks=await (await fetch(base+'/api/content')).json();
+    assert.equal(legacyBooks['resource-center'][0].bodyHTML,undefined,'the legacy bulk endpoint never delivers full books');
+    assert(!JSON.stringify(legacyBooks['resource-center']).includes('会员专属正文'));
     assert.match((await (await fetch(next)).json()).html,/会员专属正文/);
     assert.equal((await fetch(media(vipImage,'?view=content'))).status,200);
     assert.equal((await fetch(media(file,'?download=1'))).status,200);

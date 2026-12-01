@@ -38,6 +38,10 @@ export function publicPageResponse(data: PublicData,params: URLSearchParams) {
 // Public transport is bounded independently of that snapshot and never includes
 // every article body in the homepage or a collection response.
 const summary=({bodyHTML,attachments,...item}: PublicItem)=>item;
+export function legacyContent(data: PublicData) {
+ const books=data['resource-center'];
+ return Array.isArray(books)?{...data,'resource-center':(books as PublicItem[]).map(summary)}:{...data};
+}
 const metadata=(items: PublicItem[])=>{
  const tags=[...new Set(items.flatMap(item=>item.tags||[]))];
  const latest=items.reduce((newest,item)=>{const date=String(item.date||'');return date>newest?date:newest;},'');
@@ -75,7 +79,7 @@ export function publicPage(data: PublicData,params: URLSearchParams) {
   if(!item) throw Object.assign(new Error('Not found'),{status:404});
   if(item.locked)throw Object.assign(new Error('VIP membership required'),{status:403,code:'VIP_REQUIRED',item:summary(item)});
   const trial=trialBookSource(item);
-  return {item:kind==='resource-center'?{...summary(item),book:bookManifest(trial||item,Boolean(trial))}:item};
+  return {item:kind==='resource-center'?{...summary(item),book:bookManifest(trial||item,Boolean(trial),params.get('chapter')??undefined)}:item};
  }
  const category=(params.get('category')||'all').slice(0,200);
  const query=(params.get('q')||'').slice(0,200);

@@ -323,7 +323,14 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
     }
     await t.test('homepage sections after the browser places streamed fragments', { skip: !browser }, async () => {
       assert.ok(browser);
-      const rendered = await evaluateInWebGLBrowser(browser, 'document.documentElement.outerHTML', site.origin);
+      const { rendered, requests } = await evaluateInWebGLBrowser(browser, `({
+        rendered: document.documentElement.outerHTML,
+        requests: performance.getEntriesByType('resource').map(entry => entry.name),
+      })`, site.origin, async () => { await new Promise(resolve => setTimeout(resolve, 1200)); });
+      const bookRequests = requests.map((name: string) => new URL(name)).filter((url: URL) =>
+        url.origin === site.origin && (/^\/(?:en\/)?resources(?:\/|$)/.test(url.pathname)
+          || url.pathname === '/api/content' && url.searchParams.get('kind') === 'resource-center'));
+      assert.deepEqual(bookRequests, [], 'the homepage does not prefetch the resource shelf, book pages, or fragments');
       const elements = parseDocument(rendered).children;
       const development = DomUtils.findOne(node => node.name === 'section' && node.attribs.id === 'development', elements);
       assert.ok(development, 'the home showcase section is rendered');
@@ -334,7 +341,9 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
         const heading = DomUtils.findOne(node => node.name === 'h3', card.children);
         assert.ok(heading && DomUtils.textContent(heading).includes(title), `${kind} card renders the fixture's actual title`);
         assert.ok(DomUtils.textContent(card).includes(summary), `${kind} card renders the fixture's actual summary`);
-        assert.equal(DomUtils.findOne(node => node.name === 'img', card.children)?.attribs.src, cover, `${kind} uses the published cover variant`);
+        const image = DomUtils.findOne(node => node.name === 'img', card.children)?.attribs.src;
+        assert.ok(image, `${kind} has a cover`);
+        assert.equal(new URL(image, site.origin).href, new URL(cover, site.origin).href, `${kind} uses the published cover variant`);
         const links = DomUtils.findAll(node => node.name === 'a', card.children);
         assert.ok(links.length > 0, `${kind} card is clickable`);
         for (const link of links) assert.equal(link.attribs.href, href, `${kind} card links to its own detail page`);

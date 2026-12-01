@@ -17,7 +17,7 @@ import { renderMdx } from "@/lib/mdx";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
 import { siteBackendOrigin } from "@/lib/site-backend";
 import { siteBookPosition, siteBookPositionQuery } from "@/lib/site-book-position";
-import { readSiteBook, readSiteBookChapter } from "@/lib/site-books";
+import { readSiteBook, readSiteBookPart } from "@/lib/site-books";
 import { readingTime } from "@/lib/utils";
 import { getTranslations } from "next-intl/server";
 
@@ -107,7 +107,7 @@ async function PublishedBookPage({ origin, values, search }: {
   const chapterPath = selectedId ? `${bookPath}/${encodeURIComponent(selectedId)}` : bookPath;
   const readingPath = target ? `${chapterPath}?${siteBookPositionQuery(target)}` : requestedPart === 1 ? chapterPath : `${chapterPath}?part=${requestedPart}`;
   const cookie = (await headers()).get("cookie");
-  const result = await readSiteBook(origin, cookie, slug);
+  const result = await readSiteBook(origin, cookie, slug, selectedId ?? "");
   if (result.status === "missing") notFound();
   if (result.status !== "ready") {
     return <PublishedBookAccess origin={origin} cookie={cookie} locale={locale} state={result.status} returnTo={readingPath} title={result.status === "vip-required" ? result.book?.title : undefined} />;
@@ -120,7 +120,7 @@ async function PublishedBookPage({ origin, values, search }: {
   const readable = selected && !selected.locked ? selected : undefined;
   if (readable && requestedPart > readable.parts) notFound();
   const chapterResult = readable
-    ? await readSiteBookChapter(origin, cookie, slug, book.revision, readable, target ?? requestedPart - 1)
+    ? await readSiteBookPart(origin, cookie, slug, book.revision, readable, target ?? requestedPart - 1)
     : undefined;
   if (chapterResult && chapterResult.status !== "ready" && (chapterResult.status !== "vip-required" || !book.trialChapterCount)) {
     const { status } = chapterResult;
@@ -133,17 +133,15 @@ async function PublishedBookPage({ origin, values, search }: {
   } : undefined;
   return <ResourceBookReader
     published
+    initialPart={chapter && readable ? { slug, chapter: readable.id, revision: book.revision, index: chapter.part, count: readable.parts, html: chapter.html } : undefined}
     reading={chapterLocked ? undefined : { key: book.readingKey, revision: book.revision, part: chapter?.part, target: target ?? undefined, relocated: chapter?.relocated }}
     chapterIndex={chapterIndex}
     vipAccess={chapterLocked ? <BookVipAccess origin={origin} cookie={cookie} chapter returnTo={localizedPath(locale, readingPath)} /> : undefined}
     chapterHeading={selected ? {
       cover: bookCover && { ...bookCover, alt: book.title },
       bookPublicationDate: book.date,
-      readingMinutes: chapter ? bookChapterReadingTime(chapter.fragments, locale) : undefined,
+      readingMinutes: chapter && readable?.parts === 1 ? bookChapterReadingTime([chapter.html], locale) : undefined,
     } : undefined}
-    body={chapter?.fragments.map((html, index) => (
-      <div key={index} className="contents" data-book-part={index} dangerouslySetInnerHTML={{ __html: html }} />
-    ))}
     subsections={chapterLocked ? undefined : selected?.headings.map((heading) => ({
       ...heading,
       href: `${chapterPath}?${siteBookPositionQuery(heading)}`,

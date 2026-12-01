@@ -63,7 +63,7 @@ export async function Footer() {
             <ul className="grid grid-cols-2 gap-x-6 gap-y-3 pointer-coarse:gap-y-0">
               {v3NavItems.map((item, i) => (
                 <li key={item.key}>
-                  <Link href={item.href} className={cn(linkClass, "inline-flex items-baseline gap-2.5 pointer-coarse:items-center")}>
+                  <Link href={item.href} prefetch={item.key === "resources" ? false : undefined} className={cn(linkClass, "inline-flex items-baseline gap-2.5 pointer-coarse:items-center")}>
                     <span
                       aria-hidden="true"
                       className="font-mono text-[10px] tracking-[0.1em] text-muted/60 transition-colors duration-300 group-hover:text-accent"
