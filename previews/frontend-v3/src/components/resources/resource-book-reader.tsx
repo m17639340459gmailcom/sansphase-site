@@ -159,7 +159,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
               <ArticleHeading
                 title={chapter.title}
                 locale={locale}
-                cover={chapterHeading?.cover}
+                cover={classical ? undefined : chapterHeading?.cover}
                 author={chapterHeading?.author}
                 readingMinutes={chapterHeading?.readingMinutes}
                 context={(
@@ -193,7 +193,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
                     reload: t("reloadChapter"), "sign-in": t("signInRequired"), "vip-required": t("vipRequired"), changed: t("editionChanged"),
                   }} /> : body}
                 </ArticleBody>
-                {reading && <PublishedArticleIllustrations key={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} bodyId={PUBLISHED_BOOK_BODY_ID} localSample={localSample} observeChanges={Boolean(initialPart)} />}
+                {reading && !comparison && <PublishedArticleIllustrations key={`${book.href}/${chapter.id}?part=${reading.part}&revision=${reading.revision}`} bodyId={PUBLISHED_BOOK_BODY_ID} localSample={localSample} observeChanges={Boolean(initialPart)} />}
                 {download && (
                   <a href={download} download className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline">
                     <Download aria-hidden className="size-4" /> {t("downloadChapter")}

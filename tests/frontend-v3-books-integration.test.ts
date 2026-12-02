@@ -132,7 +132,7 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     assert.match(chapter, /LOCAL VIP CHAPTER TWO/);
     assert.doesNotMatch(chapter, /data-book-vip-access/);
     const heading = chapter.match(/<header data-article-heading[^>]*>(.*?)<\/header>/s)?.[1] ?? '';
-    assert.match(heading, /data-article-cover/);
+    assert.doesNotMatch(heading, /data-article-cover|<img\b/, 'the classical reading column begins with text');
     assert.match(heading, /data-article-context.*本地联调 · VIP 阅读测试.*目录第 2 项.*本书发布于/s);
     assert.match(heading, /data-article-duration[^>]*>阅读约 \d+ 分钟/);
     const overview = await page(`/resources/${vipBook}`, cookie);
@@ -262,8 +262,10 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
         assert.equal(DomUtils.textContent(explanation).trim(), commentary);
       }
       const inlineImages = DomUtils.getElementsByTagName('img', article.children);
-      assert.ok(inlineImages.every(image => !image.attribs.src.startsWith(scanSource)), 'scans are not duplicated in the running text');
-      if (figureSource) assert.ok(inlineImages.some(image => image.attribs.src.startsWith(`${figureSource}?`)), 'ordinary illustrations stay inline');
+      assert.equal(inlineImages.length, 0, 'the reading column contains no images');
+      const anchors = DomUtils.findAll(node => Object.hasOwn(node.attribs, 'data-classical-scan-anchor'), article.children);
+      assert.deepEqual(anchors.map(node => node.attribs['data-classical-scan-anchor']), figureSource ? ['0', '1'] : ['0']);
+      if (figureSource) assert.ok(html.includes(figureSource), 'the second image belongs to the authorized viewer');
       return zoom.attribs.href;
     }
 

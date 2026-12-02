@@ -28,18 +28,14 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
   useEffect(() => {
     const pane = viewer.current?.parentElement?.querySelector<HTMLElement>(":scope > article") ?? null;
     if (!pane || pages.length < 2) return;
-    const anchors = Array.from(pane.querySelectorAll<HTMLElement>("[data-classical-scan-anchor]"));
+    const anchors = Array.from(pane.querySelectorAll<HTMLElement>("[data-classical-scan-start]"));
     let frame = 0;
     function update() {
       frame = 0;
-      if (!hasIndependentReadingScroll(pane)) {
-        manualPosition.current = null;
-        return;
-      }
-      if (!viewer.current?.getClientRects().length) return;
-      if (manualPosition.current === pane.scrollTop) return;
+      const independent = hasIndependentReadingScroll(pane);
+      if (manualPosition.current === (independent ? pane.scrollTop : window.scrollY)) return;
       manualPosition.current = null;
-      const line = isAtBookReadingEnd(pane) ? pane.getBoundingClientRect().bottom : bookReadingTop(pane) + 2;
+      const line = independent && isAtBookReadingEnd(pane) ? pane.getBoundingClientRect().bottom : bookReadingTop(pane) + 2;
       const anchor = anchors.findLast((item) => item.getBoundingClientRect().top <= line);
       setPageBlock(pages[Number(anchor?.dataset.classicalScanAnchor ?? 0)]?.block);
     }
@@ -53,16 +49,17 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
       if (width === pane.clientWidth && height === pane.clientHeight) return;
       width = pane.clientWidth;
       height = pane.clientHeight;
-      manualPosition.current = null;
       schedule();
     });
     resize.observe(pane);
     pane.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     return () => {
       window.cancelAnimationFrame(frame);
       resize.disconnect();
       pane.removeEventListener("scroll", schedule);
+      window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
   }, [pages]);
@@ -73,6 +70,8 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
     if (anchor && hasIndependentReadingScroll(pane)) {
       scrollBookTo(pane, anchor);
       manualPosition.current = pane.scrollTop;
+    } else {
+      manualPosition.current = window.scrollY;
     }
   }
 
@@ -90,7 +89,7 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
       return;
     }
     const pane = viewer.current?.parentElement?.querySelector<HTMLElement>(":scope > article") ?? null;
-    if (hasIndependentReadingScroll(pane)) manualPosition.current = pane.scrollTop;
+    manualPosition.current = hasIndependentReadingScroll(pane) ? pane.scrollTop : window.scrollY;
     const destination = await active?.load(delta < 0 ? "earlier" : "later", true);
     if (destination) {
       pendingJump.current = destination;
@@ -114,7 +113,8 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
         <div data-classical-scan-stage>
           {page ? (
             <div data-classical-scan-image>
-              <ZoomImage key={page.block} src={page.original} alt={alt} caption={page.caption} controls className="h-full">
+              <ZoomImage key={page.block} src={page.original} alt={alt} caption={page.caption}
+                controls imageGestures showZoomIcon={false} className="size-full">
                 <Image src={page.preview} alt={alt} unoptimized fill sizes="(min-width: 1024px) 36vw, 85vw" className="object-contain" />
               </ZoomImage>
             </div>
