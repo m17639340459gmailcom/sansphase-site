@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Payload } from 'payload';
+import sharp from 'sharp';
 import type { createReaderUidStore } from '../../server/reader-uids.ts';
 import { makeReadingDemo } from './reading-demo.mjs';
 import { writeBookLabels } from '../../server/book-taxonomy.ts';
@@ -106,6 +107,10 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
     ].join(''),
   } });
   if (process.env.SANSPHASE_PREVIEW_CLASSICAL_BOOK === '1') {
+    const classicalCoverImage = await sharp({
+      create: { width: 1600, height: 900, channels: 3, background: '#eadbc3' },
+    }).webp().toBuffer();
+    const classicalCover = await upload('local-classical-cover.webp', classicalCoverImage, 'image/webp', 'Classical book test cover');
     const scanFixtures = process.env.SANSPHASE_PREVIEW_CLASSICAL_SCAN_FIXTURES === '1'
       ? await Promise.all([
         upload('local-scan-page-one.png', siteMark, 'image/png', '影像交互测试 · 第一页'),
@@ -115,7 +120,7 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
       : null;
     await payload.create({ collection: 'library_entries', data: {
       title: '庄子 · 逍遥游', slug: 'local-zhuangzi', status: 'published',
-      summary: '《逍遥游》选段，用于本地古籍排版演示。', cover: cover.id,
+      summary: '《逍遥游》选段，用于本地古籍排版演示。', cover: classicalCover.id,
       category: '古籍', tags: writeBookLabels([], '道家'), kind: 'resource-center', vip_only: false,
       published_at: new Date().toISOString(),
       body: [

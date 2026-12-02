@@ -269,7 +269,8 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
   }
   t.after(preview.close);
 
-  const chapter = '/resources/local-zhuangzi/xiaoyaoyou';
+  const overview = '/resources/local-zhuangzi';
+  const chapter = `${overview}/xiaoyaoyou`;
   const chapterWithScans = '/resources/local-zhuangzi/yingshi';
   const response = await fetch(preview.origin + chapter);
   assert.equal(response.status, 200, preview.diagnostics());
@@ -302,6 +303,27 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     const noPageOverflow = 'document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1';
 
     await installCookie(preview.origin, session);
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await call('Page.navigate', { url: preview.origin + overview });
+    const overviewCover = `${reader}?.querySelector('.article-reader-surface > img')`;
+    await waitFor(`location.pathname === ${JSON.stringify(overview)} && ${overviewCover}?.getAttribute('width') === '1600'`);
+    await evaluate(`(async () => {
+      const image = ${overviewCover};
+      image.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await image.decode();
+    })()`);
+    const coverBounds = await evaluate(`(() => {
+      const image = ${overviewCover};
+      const { width, height, right } = image.getBoundingClientRect();
+      const article = image.parentElement;
+      const style = getComputedStyle(article);
+      const contentWidth = article.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+      return { width, height, right, contentWidth, scrollWidth: document.documentElement.scrollWidth };
+    })()`);
+    assert.ok(coverBounds.width <= coverBounds.contentWidth + 1, 'the 1600px source cover fits the mobile article content');
+    assert.ok(coverBounds.right <= 391 && coverBounds.scrollWidth <= 391, 'the cover does not create horizontal overflow');
+    assert.ok(Math.abs(coverBounds.height - coverBounds.width * 9 / 16) <= 1, 'the cover keeps its original 16:9 proportions');
+
     await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: preview.origin + chapter });
     await waitFor(`location.pathname === ${JSON.stringify(chapter)} && !!${reader}`);

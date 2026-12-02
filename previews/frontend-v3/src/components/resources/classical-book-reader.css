@@ -38,7 +38,7 @@
 }
 
 [data-classical-reader] .article-reader-surface > * {
-  max-inline-size: 44rem;
+  max-inline-size: min(100%, 44rem);
 }
 
 [data-classical-reader] > header h1,
