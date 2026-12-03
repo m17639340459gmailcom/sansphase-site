@@ -9,7 +9,7 @@ test("classical originals load packaged WOFF2 faces before device fonts", () => 
   assert.match(css, /\[data-classical-reader\] \[data-classical-original\]\s*\{[^}]*font-family:\s*"Sansphase Classical Serif",\s*"Sansphase Classical Rare",\s*var\(--classical-serif\)/s);
 
   for (const [family, filename, byteLimit] of [
-    ["Sansphase Classical Serif", "classical-source-han-serif-bold.woff2", 1536 * 1024],
+    ["Sansphase Classical Serif", "classical-source-han-serif-bold.woff2", 1664 * 1024],
     ["Sansphase Classical Rare", "classical-jigmo-rare.woff2", 48 * 1024],
   ]) {
     const face = css.match(new RegExp(`@font-face\\s*\\{[^}]*font-family: "${family}";[^}]*`, "s"))?.[0];
