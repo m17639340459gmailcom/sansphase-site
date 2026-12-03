@@ -59,6 +59,7 @@ export function prepareClassicalBookLayout(fragments: readonly string[], scope: 
   const changed = new Set<ReturnType<typeof parseDocument>>();
   const roles = new Map<string, "original" | "commentary" | "illustration-slot">();
   const scans: ClassicalScanPage[] = [];
+  let hasReadingText = false;
 
   function paragraphLead(element: ElementNode | undefined): {
     role?: "original" | "commentary";
@@ -127,6 +128,7 @@ export function prepareClassicalBookLayout(fragments: readonly string[], scope: 
       }
       const extracted = takeImages(node, scope);
       const hasWords = Boolean(DomUtils.textContent(node).trim());
+      if (hasWords && !Object.hasOwn(node.attribs, "hidden")) hasReadingText = true;
       if (extracted.hasImages) {
         if (!hasWords) node.children = [];
         const reuseBlock = !hasWords && extracted.scans.length === 1;
@@ -158,5 +160,6 @@ export function prepareClassicalBookLayout(fragments: readonly string[], scope: 
       ? render(document, { encodeEntities: "utf8" })
       : fragments[index]),
     scans,
+    hasReadingText,
   };
 }

@@ -14,6 +14,7 @@ import { bookCategories, demoBooks, demoChapterDownload, resolveDemoBook, type B
 import { localizedPath } from "@/i18n/paths";
 import { routing } from "@/i18n/routing";
 import { bookChapterReadingTime } from "@/lib/book-reading-time";
+import { isClassicalBook, prepareClassicalBookLayout } from "@/lib/classical-book-layout";
 import { daoDeJingSections, isDaoDeJingContinuous } from "@/lib/dao-de-jing-reading";
 import { renderMdx } from "@/lib/mdx";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
@@ -136,6 +137,17 @@ async function PublishedBookPage({ origin, values, search }: {
     return <PublishedBookAccess origin={origin} cookie={cookie} locale={locale} state={status} returnTo={status === "changed" ? chapterPath : readingPath} title={book.title} />;
   }
   const chapter = chapterResult?.status === "ready" ? chapterResult : undefined;
+  let followingHtml: string | undefined;
+  if (chapter?.part === 0 && readable && readable.parts > 1 && !continuous &&
+    part === undefined && !requestedPosition && isClassicalBook(book.category)) {
+    const opening = prepareClassicalBookLayout([chapter.html]);
+    if (opening.scans.length && !opening.hasReadingText) {
+      // A long scan group can fill the first part before its paragraph. Keep
+      // the opening usable with just the next authorized part of this chapter.
+      const following = await readSiteBookPart(origin, cookie, slug, book.revision, readable, 1).catch(() => undefined);
+      if (following?.status === "ready") followingHtml = following.html;
+    }
+  }
   const chapterLocked = Boolean(selected?.locked || chapterResult?.status === "vip-required");
   const bookCover = book.cover ? {
     src: book.cover, width: book.coverSize?.width ?? 960, height: book.coverSize?.height ?? 540, unoptimized: true,
@@ -144,7 +156,7 @@ async function PublishedBookPage({ origin, values, search }: {
   return <ResourceBookReader
     published
     continuousSections={sections}
-    initialPart={chapter && readable ? { slug, chapter: readable.id, revision: book.revision, index: chapter.part, count: readable.parts, html: chapter.html } : undefined}
+    initialPart={chapter && readable ? { slug, chapter: readable.id, revision: book.revision, index: chapter.part, count: readable.parts, html: chapter.html, followingHtml } : undefined}
     reading={chapterLocked ? undefined : { key: book.readingKey, revision: book.revision, part: chapter?.part, target: target ?? undefined, relocated: chapter?.relocated }}
     chapterIndex={sections ? Math.max(0, chapterIndex) : chapterIndex}
     vipAccess={chapterLocked ? <BookVipAccess origin={origin} cookie={cookie} chapter returnTo={localizedPath(locale, readingPath)} /> : undefined}
