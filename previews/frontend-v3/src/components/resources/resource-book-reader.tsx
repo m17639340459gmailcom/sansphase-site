@@ -99,7 +99,7 @@ export async function ResourceBookReader({ book, chapterIndex, chapterHeading, b
         />
       )}
       <div className={cn("container-x pb-12 sm:pb-16", chapter && !localSample ? "pt-24 sm:pt-28" : "pt-5")} data-reader-parent={draft ? undefined : chapter && !continuous ? book.href : sansphaseLinks.resources} data-reading-sample-container={localSample || undefined} data-classical-workspace={comparison ? "" : undefined}>
-        <div className={cn("mx-auto", chapter && !comparison && "max-w-[68rem]")}>
+        <div className={cn("mx-auto", chapter && (classical || localSample) && !comparison && "max-w-[68rem]")}>
         <Link href={chapter && !draft && !continuous ? book.href : sansphaseLinks.resources} prefetch={false} data-reading-sample-back={localSample || undefined} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent">
           <ArrowLeft aria-hidden className="size-4" />
           {t(chapter && !draft && !continuous ? "overview" : "back")}

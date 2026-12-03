@@ -49,6 +49,45 @@ function browserControls(socket) {
   return { call, evaluate, waitFor, installCookie };
 }
 
+test('V3 keeps the book overview layout when a reader opens a chapter', { skip: !build || !browser, timeout: 90000 }, async t => {
+  const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: build });
+  t.after(preview.close);
+  const cookie = await readerSession(preview.origin, 'reader@example.test');
+  const overview = `/resources/${preview.fixtures.slugs.publicBook}`;
+  const chapter = `${overview}/local-one`;
+  await evaluateInWebGLBrowser(browser, 'document.documentElement.lang', 'about:blank', async socket => {
+    const { call, evaluate, waitFor, installCookie } = browserControls(socket);
+    await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await installCookie(preview.origin, cookie);
+    const open = async path => {
+      await call('Page.navigate', { url: preview.origin + path });
+      await waitFor(`location.pathname === ${JSON.stringify(path)} && !!document.querySelector('.article-reader-surface')`);
+    };
+    const dimensions = () => evaluate(`(() => {
+      const surface = document.querySelector('.article-reader-surface');
+      const rect = surface.getBoundingClientRect();
+      const directory = document.querySelector('[data-book-directory]').closest('nav').getBoundingClientRect();
+      return {
+        left: Math.round(rect.left), width: Math.round(rect.width),
+        padding: getComputedStyle(surface).paddingInlineStart,
+        railLeft: Math.round(directory.left), railWidth: Math.round(directory.width)
+      };
+    })()`);
+    await open(overview);
+    const overviewFrame = await dimensions();
+    assert.ok(overviewFrame.width > 0 && overviewFrame.railWidth > 0);
+    await evaluate(`document.querySelector('[data-book-directory] a[href="${chapter}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(chapter)} && !!document.querySelector('#published-book-body p')`);
+    assert.deepEqual(await dimensions(), overviewFrame, 'opening a chapter keeps the overview directory and reading card in the same place');
+    assert.equal(await evaluate(`document.querySelector('[data-book-directory] a[href="${chapter}"]').getAttribute('aria-current')`), 'page');
+
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+    await waitFor('document.documentElement.clientWidth <= 390');
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), true);
+    assert.ok(await evaluate("document.querySelector('[data-book-directory]').getBoundingClientRect().width > 0"));
+  });
+});
+
 test('V3 preserves bookmarks, follows book subsections and offers author contact at the VIP gate', { skip: !build || !browser, timeout: 90000 }, async t => {
   const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: build });
   t.after(preview.close);
