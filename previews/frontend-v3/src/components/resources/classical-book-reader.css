@@ -112,10 +112,14 @@
   line-height: 1.9;
 }
 
-[data-classical-grid] .article-reader-body > [data-book-part] > .book-block[data-classical-scan-anchor] {
+[data-classical-grid] :is(.article-reader-body, [data-book-chapter]) > [data-book-part] > .book-block[data-classical-scan-anchor] {
   block-size: 0;
   margin: 0;
   padding: 0;
+}
+
+[data-continuous-book-text] > [data-book-chapter] > h2 {
+  margin-block: 1.5rem 0.875rem;
 }
 
 [data-classical-reader] .article-reader-body figure:not([data-rehype-pretty-code-figure]) {
@@ -155,17 +159,17 @@
   color: var(--classical-accent);
 }
 
-[data-classical-reader] [data-book-directory] a {
+[data-classical-reader] [data-book-directory] :is(a, [data-dao-section]) {
   overflow-wrap: anywhere;
 }
 
-[data-classical-reader] [data-book-directory] a:is([aria-current="page"], [aria-current="location"]) {
+[data-classical-reader] [data-book-directory] :is(a, [data-dao-section]):is([aria-current="page"], [aria-current="location"]) {
   border-color: var(--classical-rule);
   background: var(--classical-highlight);
   color: var(--classical-accent);
 }
 
-[data-classical-reader] [data-book-directory] a:hover,
+[data-classical-reader] [data-book-directory] :is(a, [data-dao-section]):hover,
 [data-classical-reader] [data-book-directory] summary:hover {
   color: var(--classical-accent);
 }

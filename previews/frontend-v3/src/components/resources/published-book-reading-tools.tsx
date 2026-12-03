@@ -4,7 +4,7 @@ import { Bookmark, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Link } from "@/i18n/navigation";
-import { bookReadingTop, comparisonReadingPane, scrollBookTo } from "@/lib/book-reading-viewport";
+import { bookReadingTop, comparisonReadingPane, scrollBookTo, visibleBookChapter } from "@/lib/book-reading-viewport";
 import { PUBLISHED_BOOK_BODY_ID, siteBookPosition, siteBookPositionQuery, type SiteBookPosition } from "@/lib/site-book-position";
 import { createBookProgress, type BookAnchor } from "@/shared/site/book-progress";
 
@@ -28,6 +28,12 @@ function visiblePosition(body: HTMLElement): (SiteBookPosition & { part: number 
   const position = siteBookPosition(visible.dataset.bookBlock, visible.dataset.bookOffset);
   const part = visible.closest<HTMLElement>("[data-book-part]")?.dataset.bookPart;
   return position && { ...position, part: Number(part ?? 0) };
+}
+
+function readingPosition(body: HTMLElement, chapter: string, continuous: boolean) {
+  const scope = continuous ? visibleBookChapter(body) : body;
+  const position = scope && visiblePosition(scope);
+  return position && { ...position, chapter: scope.dataset.bookChapter ?? chapter };
 }
 
 function fragmentStart(body: HTMLElement, part: number) {
@@ -80,10 +86,11 @@ export type PublishedBookReading = {
   relocated?: boolean;
 };
 
-export function PublishedBookReadingTools({ reading, chapter, chapters }: {
+export function PublishedBookReadingTools({ reading, chapter, chapters, continuous = false }: {
   reading: PublishedBookReading;
   chapter?: Chapter;
   chapters: readonly Chapter[];
+  continuous?: boolean;
 }) {
   const t = useTranslations("Library");
   const { key, revision, part, target, relocated = false } = reading;
@@ -110,40 +117,46 @@ export function PublishedBookReadingTools({ reading, chapter, chapters }: {
     const anchor = siteBookPosition(targetBlock, targetOffset);
     let frame = 0;
     let pending: number | undefined;
+    let moved = !continuous;
     const save = () => {
       if (!body.isConnected || body.getBoundingClientRect().top >= window.innerHeight) return;
-      const position = visiblePosition(body);
-      if (position) bookProgress(key)?.save({ ...position, chapter: chapterId, revision });
+      const position = readingPosition(body, chapterId, continuous);
+      if (position) bookProgress(key)?.save({ ...position, revision });
     };
     const queueSave = () => {
+      moved = true;
       window.clearTimeout(pending);
       pending = window.setTimeout(save, 180);
     };
-    if (anchor) frame = window.requestAnimationFrame(() => restorePosition(body, anchor, part, relocated));
+    const saveBeforeExit = () => { if (moved) save(); };
+    if (anchor) frame = window.requestAnimationFrame(() => {
+      const scope = continuous ? body.querySelector<HTMLElement>(`[data-book-chapter="${CSS.escape(chapterId)}"]`) : body;
+      if (scope) restorePosition(scope, anchor, part, relocated);
+    });
     else if (part > 0) frame = window.requestAnimationFrame(() => {
       scrollBookTo(pane, fragmentStart(body, part));
     });
-    queueSave();
+    if (!continuous) queueSave();
     window.addEventListener("scroll", queueSave, { passive: true });
     pane?.addEventListener("scroll", queueSave, { passive: true });
-    window.addEventListener("pagehide", save);
+    window.addEventListener("pagehide", saveBeforeExit);
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(pending);
       window.removeEventListener("scroll", queueSave);
       pane?.removeEventListener("scroll", queueSave);
-      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pagehide", saveBeforeExit);
     };
-  }, [key, chapterId, part, revision, relocated, targetBlock, targetOffset]);
+  }, [key, chapterId, part, revision, relocated, targetBlock, targetOffset, continuous]);
 
   function changeBookmark(remove?: BookAnchor) {
     const progress = bookProgress(key);
     if (!progress) { setUnavailable(true); return; }
     if (!remove) {
       const body = document.getElementById(PUBLISHED_BOOK_BODY_ID);
-      const position = body && visiblePosition(body);
-      if (!position || !chapterId || part === undefined) return;
-      progress.toggle({ ...position, chapter: chapterId, revision });
+      const position = body && chapterId && readingPosition(body, chapterId, continuous);
+      if (!position || part === undefined) return;
+      progress.toggle({ ...position, revision });
     } else {
       const index = progress.value.bookmarks.findIndex((mark) => mark.chapter === remove.chapter && mark.block === remove.block && mark.offset === remove.offset);
       if (index >= 0) progress.remove(index);
@@ -166,7 +179,7 @@ export function PublishedBookReadingTools({ reading, chapter, chapters }: {
   });
   return (
     <div className="mt-3">
-      {!chapter && resume && <Link href={resume.href} scroll={false} prefetch={false} className={actionClass}>{t("resumeReading")}</Link>}
+      {(!chapter || continuous) && resume && <Link href={resume.href} scroll={false} prefetch={false} className={actionClass}>{t("resumeReading")}</Link>}
       <details className="group">
         <summary className={`${actionClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
           <Bookmark aria-hidden className="size-4" /> {t("bookmarks")}

@@ -2,10 +2,11 @@
 
 import { ChevronDown, ChevronLeft, ChevronRight, ScanLine } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ZoomImage } from "@/components/blog/zoom-image";
 import { bookReadingTop, hasIndependentReadingScroll, isAtBookReadingEnd, scrollBookTo } from "@/lib/book-reading-viewport";
 import type { ClassicalScanPage } from "@/lib/classical-book-layout";
+import { useContinuousBookParts } from "./continuous-book-parts";
 import { useActiveBookParts } from "./published-book-chapter-parts";
 
 export function ClassicalScanPane({ id, pages: fullPages, labels }: {
@@ -14,30 +15,37 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
   labels: { title: string; empty: string; previous: string; next: string; loaded: string };
 }) {
   const active = useActiveBookParts();
-  const pages = active?.parts.scans ?? fullPages;
+  const continuous = useContinuousBookParts();
+  const chapter = continuous?.chapter;
+  const atBookEnd = continuous?.atBookEnd ?? true;
+  const pages = continuous?.scans ?? active?.parts.scans ?? fullPages;
   const panelId = useId();
   const viewer = useRef<HTMLElement>(null);
-  const manualPosition = useRef<number | null>(null);
+  const manualPosition = useRef<{ top: number; chapter: string | undefined } | null>(null);
   const pendingJump = useRef<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [pageBlock, setPageBlock] = useState<string | undefined>();
-  const pageIndex = Math.max(0, pages.findIndex(({ block }) => block === pageBlock));
+  const [selection, setSelection] = useState<{ block: string; chapter: string | undefined }>();
+  const pageIndex = Math.max(0, pages.findIndex(({ block }) => block === selection?.block && chapter === selection.chapter));
   const page = pages[pageIndex];
   const alt = page?.alt || labels.title;
 
   useEffect(() => {
     const pane = viewer.current?.parentElement?.querySelector<HTMLElement>(":scope > article") ?? null;
     if (!pane || pages.length < 2) return;
-    const anchors = Array.from(pane.querySelectorAll<HTMLElement>("[data-classical-scan-start]"));
+    const scope = chapter ? pane.querySelector(`[data-book-chapter="${CSS.escape(chapter)}"]`) : pane;
+    if (!scope) return;
+    const anchors = Array.from(scope.querySelectorAll<HTMLElement>("[data-classical-scan-start]"));
     let frame = 0;
     function update() {
       frame = 0;
       const independent = hasIndependentReadingScroll(pane);
-      if (manualPosition.current === (independent ? pane.scrollTop : window.scrollY)) return;
+      const manual = manualPosition.current;
+      if (manual && manual.chapter === chapter && manual.top === (independent ? pane.scrollTop : window.scrollY)) return;
       manualPosition.current = null;
-      const line = independent && isAtBookReadingEnd(pane) ? pane.getBoundingClientRect().bottom : bookReadingTop(pane) + 2;
+      const line = independent && atBookEnd && isAtBookReadingEnd(pane) ? pane.getBoundingClientRect().bottom : bookReadingTop(pane) + 2;
       const anchor = anchors.findLast((item) => item.getBoundingClientRect().top <= line);
-      setPageBlock(pages[Number(anchor?.dataset.classicalScanAnchor ?? 0)]?.block);
+      const block = pages[Number(anchor?.dataset.classicalScanAnchor ?? 0)]?.block;
+      if (block) setSelection((current) => current?.block === block && current.chapter === chapter ? current : { block, chapter });
     }
     function schedule() {
       if (!frame) frame = window.requestAnimationFrame(update);
@@ -62,38 +70,39 @@ export function ClassicalScanPane({ id, pages: fullPages, labels }: {
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [pages]);
+  }, [atBookEnd, chapter, pages]);
 
-  function jumpToPage(index: number) {
+  const jumpToPage = useCallback((index: number) => {
     const pane = viewer.current?.parentElement?.querySelector<HTMLElement>(":scope > article") ?? null;
-    const anchor = pane?.querySelector<HTMLElement>(`[data-classical-scan-anchor="${index}"]`);
+    const scope = chapter ? pane?.querySelector(`[data-book-chapter="${CSS.escape(chapter)}"]`) : pane;
+    const anchor = scope?.querySelector<HTMLElement>(`[data-classical-scan-anchor="${index}"]`);
     if (anchor && hasIndependentReadingScroll(pane)) {
       scrollBookTo(pane, anchor);
-      manualPosition.current = pane.scrollTop;
+      manualPosition.current = { top: pane.scrollTop, chapter };
     } else {
-      manualPosition.current = window.scrollY;
+      manualPosition.current = { top: window.scrollY, chapter };
     }
-  }
+  }, [chapter]);
 
   useLayoutEffect(() => {
     if (!pendingJump.current || pendingJump.current !== page?.block) return;
     pendingJump.current = null;
     jumpToPage(pageIndex);
-  }, [page?.block, pageBlock, pageIndex]);
+  }, [page?.block, selection, pageIndex, jumpToPage]);
 
   async function turnPage(delta: -1 | 1) {
     const index = pageIndex + delta;
     if (pages[index]) {
       jumpToPage(index);
-      setPageBlock(pages[index].block);
+      setSelection({ block: pages[index].block, chapter });
       return;
     }
     const pane = viewer.current?.parentElement?.querySelector<HTMLElement>(":scope > article") ?? null;
-    manualPosition.current = hasIndependentReadingScroll(pane) ? pane.scrollTop : window.scrollY;
+    manualPosition.current = { top: hasIndependentReadingScroll(pane) ? pane.scrollTop : window.scrollY, chapter };
     const destination = await active?.load(delta < 0 ? "earlier" : "later", true);
     if (destination) {
       pendingJump.current = destination;
-      setPageBlock(destination);
+      setSelection({ block: destination, chapter });
     }
   }
 

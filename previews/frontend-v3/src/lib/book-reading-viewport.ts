@@ -21,6 +21,18 @@ export function bookReadingTop(pane: HTMLElement | null) {
   return hasIndependentReadingScroll(pane) ? pane.getBoundingClientRect().top + paneReadingInset : pageReadingTop;
 }
 
+export function visibleBookChapter(body: HTMLElement, atBookEnd = false) {
+  const pane = comparisonReadingPane(body);
+  const chapters = body.querySelectorAll<HTMLElement>("[data-continuous-book-text] > [data-book-chapter]");
+  const line = bookReadingTop(pane) + 2;
+  if (!(atBookEnd && hasIndependentReadingScroll(pane) && isAtBookReadingEnd(pane))) {
+    for (const chapter of chapters) {
+      if (chapter.getBoundingClientRect().bottom > line) return chapter;
+    }
+  }
+  return chapters[chapters.length - 1];
+}
+
 export function scrollBookTo(pane: HTMLElement | null, position: DOMRect | HTMLElement, offset = 0) {
   const top = position instanceof HTMLElement ? position.getBoundingClientRect().top : position.top;
   const delta = top - bookReadingTop(pane) - offset;

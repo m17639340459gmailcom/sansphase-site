@@ -14,6 +14,7 @@ import { bookCategories, demoBooks, demoChapterDownload, resolveDemoBook, type B
 import { localizedPath } from "@/i18n/paths";
 import { routing } from "@/i18n/routing";
 import { bookChapterReadingTime } from "@/lib/book-reading-time";
+import { daoDeJingSections, isDaoDeJingContinuous } from "@/lib/dao-de-jing-reading";
 import { renderMdx } from "@/lib/mdx";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
 import { siteBackendOrigin } from "@/lib/site-backend";
@@ -117,8 +118,15 @@ async function PublishedBookPage({ origin, values, search }: {
   const book = result.book;
   const chapterIndex = book.chapters.findIndex((item) => item.id === selectedId);
   if (selectedId && chapterIndex < 0) notFound();
+  const continuous = isDaoDeJingContinuous(slug, book);
   const selected = chapterIndex < 0 ? undefined : book.chapters[chapterIndex];
-  const readable = selected && !selected.locked ? selected : undefined;
+  let readable = selected && !selected.locked ? selected : undefined;
+  if (continuous && !selected) {
+    // The overview omits all fragment counts. Resolve only the starting chapter.
+    const start = await readSiteBook(origin, cookie, slug, book.chapters[0].id);
+    const first = start.status === "ready" && start.book.revision === book.revision ? start.book.chapters[0] : undefined;
+    if (first?.parts === 1 && !first.locked && !first.requiresVip) readable = first;
+  }
   if (readable && requestedPart > readable.parts) notFound();
   const chapterResult = readable
     ? await readSiteBookPart(origin, cookie, slug, book.revision, readable, target ?? requestedPart - 1)
@@ -132,16 +140,18 @@ async function PublishedBookPage({ origin, values, search }: {
   const bookCover = book.cover ? {
     src: book.cover, width: book.coverSize?.width ?? 960, height: book.coverSize?.height ?? 540, unoptimized: true,
   } : undefined;
+  const sections = continuous && chapter ? daoDeJingSections : undefined;
   return <ResourceBookReader
     published
+    continuousSections={sections}
     initialPart={chapter && readable ? { slug, chapter: readable.id, revision: book.revision, index: chapter.part, count: readable.parts, html: chapter.html } : undefined}
     reading={chapterLocked ? undefined : { key: book.readingKey, revision: book.revision, part: chapter?.part, target: target ?? undefined, relocated: chapter?.relocated }}
-    chapterIndex={chapterIndex}
+    chapterIndex={sections ? Math.max(0, chapterIndex) : chapterIndex}
     vipAccess={chapterLocked ? <BookVipAccess origin={origin} cookie={cookie} chapter returnTo={localizedPath(locale, readingPath)} /> : undefined}
-    chapterHeading={selected ? {
+    chapterHeading={selected || sections ? {
       cover: bookCover && { ...bookCover, alt: book.title },
       bookPublicationDate: book.date,
-      readingMinutes: chapter && readable?.parts === 1 ? bookChapterReadingTime([chapter.html], locale) : undefined,
+      readingMinutes: !sections && chapter && readable?.parts === 1 ? bookChapterReadingTime([chapter.html], locale) : undefined,
     } : undefined}
     subsections={chapterLocked ? undefined : selected?.headings.map((heading) => ({
       ...heading,
