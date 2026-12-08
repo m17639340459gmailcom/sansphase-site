@@ -26,14 +26,15 @@ test('classical roles win over prose heuristics and scans preserve chapter fragm
       block('legacy-commentary', '<p>解读：历史内容的说明</p>'),
   ];
   const { fragments, scans } = prepareClassicalBookLayout(input);
-  assert.deepEqual(scans.map(({ alt }) => alt), ['第一面', '第二面']);
+  assert.deepEqual(scans.map(({ alt }) => alt), ['第一面', '普通配图', '第二面']);
   assert.match(fragments[0], /data-book-block="scan-one"[^>]+data-classical-scan-anchor="0"[^>]*><\/div>/);
   assert.match(fragments[1], /data-book-block="original" data-book-offset="0" data-classical-original/);
   assert.match(fragments[1], /data-book-block="original" data-book-offset="1000" data-classical-original/);
   assert.match(fragments[1], /data-book-block="commentary"[^>]+data-classical-commentary/);
-  assert.match(fragments[1], /alt="普通配图"/);
+  assert.match(fragments[1], /data-book-block="ordinary"[^>]+data-classical-scan-anchor="1"/);
+  assert.doesNotMatch(fragments.join(''), /<img\b/);
   assert.match(fragments[2], /data-book-block="legacy"[^>]+ hidden/);
-  assert.match(fragments[3], /data-book-block="scan-two"[^>]+data-classical-scan-anchor="1"[^>]*><\/div>/);
+  assert.match(fragments[3], /data-book-block="scan-two"[^>]+data-classical-scan-anchor="2"[^>]*><\/div>/);
   assert.match(fragments[3], /data-book-block="legacy-original"[^>]+data-classical-original/);
   assert.match(fragments[3], /data-book-block="legacy-commentary"[^>]+data-classical-commentary/);
 });
@@ -47,7 +48,7 @@ test('author and published scans retain their own original media endpoints', () 
   }]);
   const published = prepareClassicalBookLayout([privateScan]);
   assert.deepEqual(published.scans, []);
-  assert.equal(published.fragments[0], privateScan);
+  assert.doesNotMatch(published.fragments[0], /<img\b|\/api\/author\/media/);
 
   const publicScan = block('public-scan', `<img data-book-role="scan" src="${imageFile}${sizedImageHtml}&amp;preview=existing.grant">`);
   assert.equal(prepareClassicalBookLayout([publicScan]).scans[0]?.original, `${imageFile}?view=content&preview=existing.grant`);
@@ -56,6 +57,34 @@ test('author and published scans retain their own original media endpoints', () 
   assert.deepEqual(prepareClassicalBookLayout([privateGrant], 'author').scans, []);
   const legacyDraft = prepareClassicalBookLayout([block('legacy', '<p>原书影像</p>') + privateScan.replace(' data-book-role="scan"', '')], 'author');
   assert.equal(legacyDraft.scans[0]?.original, `${privateImageFile}?view=content`);
+});
+
+test('classical text keeps words but sends every image to the middle in reading order', () => {
+  const img = (alt) => `<img src="${imageFile}${sizedImageHtml}" alt="${alt}">`;
+  const { fragments, scans } = prepareClassicalBookLayout([
+    block('figure', `<figure><a href="/picture">${img('第一張')}</a><figcaption>第一張圖注</figcaption></figure>`),
+    block('next-scan', img('同段第二張')) +
+      block('mixed', `<p data-book-role="original">原文${img('同段第三張')}仍在右欄</p>`) +
+      block('new-section', '<p>下一段文字</p>') + block('more', `<blockquote>${img('另段圖')}</blockquote>`),
+  ]);
+  assert.deepEqual(scans.map(({ alt, caption }) => [alt, caption]), [
+    ['第一張', '第一張圖注'], ['同段第二張', undefined], ['同段第三張', undefined], ['另段圖', undefined],
+  ]);
+  assert.equal(new Set(scans.map(({ block }) => block)).size, 4);
+  const textHtml = fragments.join('');
+  assert.doesNotMatch(textHtml, /<img\b|<figure\b|第一張圖注/);
+  assert.match(textHtml, /data-book-block="mixed"[^>]+data-classical-original[^>]*><p[^>]*>原文仍在右欄<\/p>/);
+  assert.equal(Array.from(textHtml.matchAll(/data-classical-scan-anchor="(\d+)" data-classical-scan-start/g), match => Number(match[1])).join(','), '0,3');
+});
+
+test('several images in a single legacy block have distinct anchors in page order', () => {
+  const { fragments, scans } = prepareClassicalBookLayout([
+    block('two-images', `<p><img src="${imageFile}${sizedImageHtml}" alt="甲"><img src="${imageFile}${sizedImageHtml}" alt="乙"></p>`),
+  ]);
+  assert.deepEqual(scans.map(({ alt }) => alt), ['甲', '乙']);
+  assert.notEqual(scans[0].block, scans[1].block);
+  assert.deepEqual(Array.from(fragments[0].matchAll(/data-classical-scan-anchor="(\d+)"/g), match => Number(match[1])), [0, 1]);
+  assert.equal((fragments[0].match(/data-classical-scan-start/g) ?? []).length, 1);
 });
 
 test('author chapter loader preserves every ordered fragment for the reader', async () => {

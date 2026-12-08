@@ -13,6 +13,8 @@
 
 [使用说明](docs/AUTHOR-GUIDE.md) · [项目结构](ARCHITECTURE.md) · [部署指南](docs/DEPLOYMENT.md) · [发布流程](docs/RELEASE-PROCESS.md) · [维护与数据保护](docs/MAINTENANCE.md)
 
+**主站源码入口。** 正式 V3 前端和现用后端在本仓库统一维护。V3 页面在 [previews/frontend-v3](previews/frontend-v3)，其中有使用示例数据的本地预览说明。主站服务在 [server](server)，V3 通过同域接口使用原有的账号、内容和会员服务。
+
 </div>
 
 ## 关于项目

@@ -12,8 +12,6 @@
     "check:types:frontend-v2": "tsc --noEmit -p previews/hero-upgrade/tsconfig.json",
     "dev": "node scripts/dev.mjs",
     "preview": "node scripts/dev.mjs",
-    "preview:morph": "node scripts/preview-morph.ts",
-    "preview:components": "node scripts/preview-components.ts",
     "preview:community": "pnpm build && node scripts/catalog-fixture-preview.mjs",
     "preview:diagnostics": "node scripts/preview-diagnostics.ts",
     "preview:teahouse": "node scripts/preview-teahouse-local.ts",

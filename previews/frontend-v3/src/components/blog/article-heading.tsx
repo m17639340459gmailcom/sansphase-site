@@ -43,7 +43,7 @@ export async function ArticleHeading({
 
   return (
     <header data-article-heading className="min-w-0 border-b border-line pb-5 sm:pb-6">
-      <div className={cn(cover && "grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center sm:gap-5 lg:grid-cols-[8.5rem_minmax(0,1fr)]")}>
+      <div className={cn("article-heading-lead", cover && "grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center sm:gap-5 lg:grid-cols-[8.5rem_minmax(0,1fr)]")}>
         {cover && (
           <div data-article-cover className="min-w-0">
             {cover.transitionName
@@ -54,7 +54,7 @@ export async function ArticleHeading({
         <div className="min-w-0">
           <h1>{title}</h1>
           {(context || author || date || duration || actions) && (
-            <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2 text-sm leading-5 text-muted">
+            <div className="article-heading-meta mt-3 flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2 text-sm leading-5 text-muted">
               {context && <div data-article-context className="min-w-0 max-w-full [overflow-wrap:anywhere]">{context}</div>}
               {author && (
                 <span data-article-author className="inline-flex items-center gap-1.5 font-medium text-fg">
@@ -69,9 +69,9 @@ export async function ArticleHeading({
           )}
         </div>
       </div>
-      {summary && <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">{summary}</p>}
+      {summary && <p className="article-heading-summary mt-4 max-w-2xl text-base leading-relaxed text-muted">{summary}</p>}
       {tags.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="article-heading-tags mt-4 flex flex-wrap items-center gap-2">
           {tags.map((tag) => <Tag key={tag} tone="accent">{tag}</Tag>)}
         </div>
       )}

@@ -111,12 +111,13 @@ test("resource cards give covers more room while keeping names, VIP and book lin
       return cards;
     })()`, new URL("/resources", preview).href, viewport(width, height));
 
-    assert.equal(result.length, 3);
+    assert.equal(result.length, 4);
     const feature = result.find((card) => card.featured);
     const regular = result.filter((card) => !card.featured);
     assert.ok(feature.paintedWidth / feature.width >= (width >= 1024 ? 0.54 : 0.89), `${width}px featured cover occupies too little of the card`);
     if (width < 640) assert.ok(feature.bodyHeight <= 220, `${width}px featured text area is ${feature.bodyHeight}px`);
     assert.match(regular.find(({ href }) => href.endsWith("/knowledge-system-handbook"))?.text ?? "", /VIP/);
+    assert.match(regular.find(({ href }) => href === "/resources/articles/github-beginners-complete-guide")?.title ?? "", /GitHub/);
     for (const card of regular) {
       assert.ok(card.title && card.href.startsWith("/resources/"));
       assert.ok(card.paintedHeight > card.bodyHeight, `${width}px ${card.href} image ${card.paintedHeight}px, text ${card.bodyHeight}px`);
@@ -135,6 +136,7 @@ test("book categories show only their own subcategories and intersect with searc
       const creative = 'creative-practice-notebook';
       const video = 'ai-production-field-guide';
       const knowledge = 'knowledge-system-handbook';
+      const guide = 'github-beginners-complete-guide';
       const buttons = group => [...(shelf.querySelector(group)?.querySelectorAll('button[aria-pressed]') ?? [])];
       const label = button => button.textContent.trim().replace(/\s*\d+\s*$/, '');
       const byName = (group, name) => buttons(group).find(button => label(button) === name);
@@ -165,7 +167,7 @@ test("book categories show only their own subcategories and intersect with searc
       };
 
       await wait(() => selected(main) && label(selected(main)) === '全部', 'Expected all books by default');
-      await expectBooks(creative, video, knowledge);
+      await expectBooks(creative, video, knowledge, guide);
       const noChildrenBeforeSelection = !shelf.querySelector(sub);
 
       await select(main, 'AI');
@@ -203,10 +205,13 @@ test("book categories show only their own subcategories and intersect with searc
         return rect.left >= shelfRect.left - 1 && rect.right <= shelfRect.right + 1;
       });
       [...shelf.querySelectorAll('button')].find(button => button.textContent.trim() === '重置筛选').click();
-      await expectBooks(creative, video, knowledge);
+      await expectBooks(creative, video, knowledge, guide);
+      const reset = selected(main) && label(selected(main)) === '全部' && search.value === '' && !shelf.querySelector(sub);
+      setSearch('ＧＩＴＨＵＢ');
+      await expectBooks(guide);
       return {
         noChildrenBeforeSelection, aiChildren, categoriesInOrder, creativeChildren, subcategoryReset, subcategoryCleared, controlsFit,
-        reset: selected(main) && label(selected(main)) === '全部' && search.value === '' && !shelf.querySelector(sub),
+        reset,
       };
     })()`, new URL("/resources", preview).href, viewport(width, height));
 

@@ -1,7 +1,9 @@
 import { scrollToTarget } from "@/components/fx/lenis";
 
+export const CLASSICAL_READING_PANE = "[data-classical-grid] > article";
+
 export function comparisonReadingPane(element: Element | null) {
-  return element?.closest<HTMLElement>("[data-classical-grid] > article") ?? null;
+  return element?.closest<HTMLElement>(CLASSICAL_READING_PANE) ?? null;
 }
 
 export function hasIndependentReadingScroll(pane: HTMLElement | null): pane is HTMLElement {
@@ -17,6 +19,18 @@ const paneReadingInset = 24;
 
 export function bookReadingTop(pane: HTMLElement | null) {
   return hasIndependentReadingScroll(pane) ? pane.getBoundingClientRect().top + paneReadingInset : pageReadingTop;
+}
+
+export function visibleBookChapter(body: HTMLElement, atBookEnd = false) {
+  const pane = comparisonReadingPane(body);
+  const chapters = body.querySelectorAll<HTMLElement>("[data-continuous-book-text] > [data-book-chapter]");
+  const line = bookReadingTop(pane) + 2;
+  if (!(atBookEnd && hasIndependentReadingScroll(pane) && isAtBookReadingEnd(pane))) {
+    for (const chapter of chapters) {
+      if (chapter.getBoundingClientRect().bottom > line) return chapter;
+    }
+  }
+  return chapters[chapters.length - 1];
 }
 
 export function scrollBookTo(pane: HTMLElement | null, position: DOMRect | HTMLElement, offset = 0) {

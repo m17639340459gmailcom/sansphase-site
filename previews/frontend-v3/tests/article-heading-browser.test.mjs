@@ -19,6 +19,8 @@ async function measure(path, viewport) {
     const article = heading.closest('article');
     const body = article?.querySelector('[data-reading-root]');
     const reader = heading.closest('[data-article-reader]');
+    const surfaceRect = heading.closest('.article-reader-surface')?.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth;
     const toc = article?.querySelector('.pfx-toc');
     const disclosure = article?.querySelector('.pfx-disclosure');
     const style = body && getComputedStyle(body);
@@ -74,10 +76,14 @@ async function measure(path, viewport) {
         copies: [...article.querySelectorAll('img')].filter(other => imageSource(other) === imageSource(image)).length,
       } : null,
       headingWidth: rect.width,
-      fitsViewport: rect.left >= -1 && rect.right <= document.documentElement.clientWidth + 1 &&
-        document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+      fitsViewport: Boolean(surfaceRect && surfaceRect.left >= -1 && surfaceRect.right <= viewportWidth + 1 &&
+        rect.left >= -1 && rect.right <= viewportWidth + 1 && document.documentElement.scrollWidth <= viewportWidth + 1),
       appearsBeforeBody: body ? rect.bottom <= body.getBoundingClientRect().top + 1 : null,
       containsBody: Boolean(reader?.contains(body)),
+      readerKind: reader?.getAttribute('data-article-reader') ?? null,
+      surfaceWidth: surfaceRect?.width,
+      surfaceCenterOffset: surfaceRect && Math.abs((surfaceRect.left + surfaceRect.right - viewportWidth) / 2),
+      titleFont: title && parseFloat(getComputedStyle(title).fontSize),
       bodyFont: style && parseFloat(style.fontSize),
       bodyLineHeight: style && parseFloat(style.lineHeight),
       bodyWidth: body?.getBoundingClientRect().width,
@@ -107,7 +113,7 @@ async function measure(path, viewport) {
 }
 
 test("blog reading page groups the original cover, title, byline and time above the body", { skip: !preview, timeout: 90_000 }, async () => {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 740 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 740 }, { width: 320, height: 720 }]) {
     const heading = await measure("/blog/personal-knowledge-base-completed", viewport);
     assert.ok(heading.found, `Missing article heading at ${viewport.width}px (${heading.documentTitle})`);
     assert.equal(heading.titles, 1);
@@ -118,8 +124,8 @@ test("blog reading page groups the original cover, title, byline and time above 
     assert.ok(heading.context === null || heading.context.length > 0);
     assert.ok(heading.bodyVisible && heading.appearsBeforeBody);
     assert.ok(heading.containsBody && heading.sameSectionFont, "The title and body share the reading layout and the section headings use its type stack");
-    assert.ok(heading.bodyFont >= 17 && heading.bodyLineHeight / heading.bodyFont >= 1.8);
-    assert.ok(heading.bodyWidth <= 736, "The article keeps a readable line length");
+    assert.equal(heading.readerKind, "blog");
+    assert.ok(heading.bodyLineHeight / heading.bodyFont >= 1.8, "The body keeps enough space between lines");
     assert.ok(heading.sectionAnchorResolves, "The directory links to the existing body sections");
     assert.ok(viewport.width >= 1024 ? heading.stickyToc : heading.mobileToc);
     assert.ok(heading.bodyImageZooms, "Inline illustration opens in the viewer, zooms, and returns keyboard focus when closed");
@@ -129,7 +135,15 @@ test("blog reading page groups the original cover, title, byline and time above 
     assert.ok(heading.cover.width > 0 && heading.cover.height > 0);
     assert.equal(heading.cover.copies, 1);
     assert.equal(heading.cover.zoomWorked, true);
-    if (viewport.width >= 1024) assert.ok(heading.cover.width < heading.headingWidth / 2, "Desktop uses a compact cover");
+    if (viewport.width >= 1440) {
+      assert.ok(Math.abs(heading.surfaceWidth - 820) <= 1 && heading.surfaceCenterOffset <= 2, "The desktop reading card is centered in the viewport");
+      assert.ok(Math.abs(heading.bodyWidth - 706) <= 1, "The desktop text stays within the intended line width");
+      assert.ok(Math.abs(heading.bodyFont - 17.5) < 0.1 && Math.abs(heading.bodyLineHeight - 32.9) < 0.2, "Desktop uses the specified body type scale");
+      assert.ok(Math.abs(heading.titleFont - 31) < 0.1, "Desktop uses the compact article title size");
+      assert.ok(heading.cover.width < heading.headingWidth / 2, "Desktop uses a compact cover");
+    } else {
+      assert.ok(heading.bodyFont >= 16.5 && heading.bodyFont <= 17.5, `Body text remains readable at ${viewport.width}px`);
+    }
   }
 });
 
@@ -142,5 +156,6 @@ test("local resource guide identifies the article without estimating an absent b
   assert.equal(heading.published, "2026-09-17");
   assert.equal(heading.duration, null);
   assert.equal(heading.bodyVisible, false);
+  assert.notEqual(heading.readerKind, "blog", "Resource guides keep their own reading layout");
   assert.ok(heading.fitsViewport, "The guide heading fits on mobile");
 });

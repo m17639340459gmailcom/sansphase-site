@@ -26,7 +26,7 @@
 - 三版发布清单已核对所引用的源码均随包提供。V1 和 V2 已分别从干净目录独立构建。V3 服务器候选定向回归 34 项通过、0 项失败，1 项因包内无 V2 源码而跳过。最终本地扩展回归 120 项通过、0 项失败，5 项需要另启集成环境而默认跳过。
 - 在腾讯云主站和香港社区服务器分别运行隔离候选，通过私有通道保留正式 HTTPS 域名和现有身份校验。Chrome 验证了游客被拦截、VIP 登录并进入社区、实际返回按钮回到 V3、返回后仍是同一账号且无需再登录。香港社区能独立访问线上主站的公开健康端点，两站线上健康接口均返回 200。认证往返测试使用合成账号和私有通道。
 - 用户已接受当前 V3 首页加载速度，本次交付沿用已验收的版本。
-- V3 独立前端源码已推送到 [公开 V3 仓库](https://github.com/m17639340459gmailcom/sansphase-frontend-v3) 的 main，提交为 [afe3791](https://github.com/m17639340459gmailcom/sansphase-frontend-v3/commit/afe37919dee26c30581b0d0e729faef47cbcefb3)。原 V2 仓库已改名，保留 [V2 最后版本](https://github.com/m17639340459gmailcom/sansphase-frontend-v3/commit/f00ca650e822a1efd3da563990f147ff6de8cee3)，旧 Git 地址仍可读取。
+- 当时的独立前端交付提交为 `afe3791`，原 V2 最后版本为 `f00ca65`。后续维护统一使用主站仓库内的 [V3 前端源码](../previews/frontend-v3)。
 - 独立前端检出通过 209 项测试、生产构建和类型检查。运行构建后抽查 10 个入口、静态文件和 Chrome 导航，均通过。独立预览按 README 使用 localhost。该轮 GitHub 交付时，正式站点尚未切换。构建方式见 [前端交付约定](FRONTEND-DELIVERY.md)。
 
 ## 正式切换结果

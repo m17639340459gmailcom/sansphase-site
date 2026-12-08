@@ -20,6 +20,7 @@ import { isPublishedSiteOrigin, siteBackendOrigin } from "@/lib/site-backend";
 import { prepareSiteRichText } from "@/lib/site-rich-text";
 import { readingTime } from "@/lib/utils";
 import "./post-fx.css";
+import "./post-reader.css";
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 
@@ -111,6 +112,7 @@ export default async function BlogPostPage({ params }: Props) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replaceAll("<", "\\u003c") }}
       />
       <ArticleReaderLayout
+        variant="blog"
         backHref={sansphaseLinks.blogIndex} backLabel={tc("backToBlog")} toc={toc} tocLabel={tc("tableOfContents")}
         heading={(
           <ArticleHeading

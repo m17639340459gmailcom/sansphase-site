@@ -7,8 +7,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { PostCard, type PostCardEntry } from "@/components/blog/post-card";
 import { useIntroDone } from "@/components/fx/intro-store";
 import { ScrambleText } from "@/components/fx/scramble-text";
-import { ResourceGuideLink, type ResourceGuide } from "@/components/resources/resource-guide-link";
-import { blogSearchMatcher, POSTS_PER_PAGE, queryBlogPosts, type BlogSort } from "@/lib/blog-query";
+import { POSTS_PER_PAGE, queryBlogPosts, type BlogSort } from "@/lib/blog-query";
 import { bookCategoryGroups, DEFAULT_BOOK_CATEGORIES, filterBookCategory, type BookCategoryDefinition } from "@/lib/book-category-query";
 import { cn } from "@/lib/utils";
 import { FeaturedPost } from "./featured-post";
@@ -39,6 +38,7 @@ function collectTags(posts: readonly PostCardEntry[]) {
 
 type DirectoryEntry = PostCardEntry & {
   href?: string;
+  isArticle?: boolean;
   category?: string;
   subcategory?: string;
   readingMinutes?: number;
@@ -50,13 +50,11 @@ export function BlogExplorer({
   posts,
   locale,
   kind = "blog",
-  guide,
   bookCategories = DEFAULT_BOOK_CATEGORIES,
 }: {
   posts: readonly DirectoryEntry[];
   locale: string;
   kind?: "blog" | "resources";
-  guide?: ResourceGuide;
   bookCategories?: readonly BookCategoryDefinition[];
 }) {
   const isLibrary = kind === "resources";
@@ -92,8 +90,8 @@ export function BlogExplorer({
     : tag ? posts.filter((post) => post.tags.some((value) => tagKey(value) === tag)) : posts;
   const result = queryBlogPosts(pool, { search, sort, page, locale });
   const hasFilters = search.length > 0 || sort !== defaultSort || tag !== null;
-  const visibleGuide = guide && isLibrary && blogSearchMatcher(search)(guide) ? guide : null;
-  const featured = !hasFilters && result.currentPage === 1 ? result.posts[0] : undefined;
+  const leadingPost = result.posts[0];
+  const featured = !hasFilters && result.currentPage === 1 && !leadingPost?.isArticle ? leadingPost : undefined;
   const gridPosts = featured ? result.posts.slice(1) : result.posts;
   const preview = tags.slice(0, TAG_PREVIEW);
   const activeTag = tags.find((chip) => chip.key === tag);
@@ -284,7 +282,6 @@ export function BlogExplorer({
           </div>
         </div>
 
-        {visibleGuide && <div className="mt-2"><ResourceGuideLink guide={visibleGuide} /></div>}
         {tags.length > 0 && (
           <div role="group" aria-label={isLibrary ? t("mainCategory") : fx("tags")} className="mt-5 flex flex-wrap items-center gap-2">
             {[{ key: null, label: fx("allTags"), count: posts.length }, ...visibleTags].map((chip, index) =>
@@ -361,14 +358,14 @@ export function BlogExplorer({
         <ul className={cn("relative grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2", !isLibrary && "lg:grid-cols-3")}>
           <AnimatePresence mode="popLayout">
             {gridPosts.map((post, index) => (
-              <motion.li key={post.slug} data-reveal="" layout="position" className="h-full min-w-0" {...reveal(index + 1)}>
+              <motion.li key={post.href ?? post.slug} data-reveal="" layout="position" className="h-full min-w-0" {...reveal(index + 1)}>
                 <PostCard post={post} href={post.href} locale={locale} minRead={readingLabel(post)} detail={post.detail} prefetch={prefetch} wideCover={isLibrary} />
               </motion.li>
             ))}
           </AnimatePresence>
         </ul>
         <AnimatePresence>
-          {result.total === 0 && !(search.trim() && visibleGuide) && (
+          {result.total === 0 && (
             <motion.div
               key="empty"
               initial={{ opacity: 0, y: 16 }}

@@ -71,9 +71,12 @@ async function HomePublishing({ locale }: { locale: string }) {
       ])
     : [undefined, undefined];
   const publicPosts = posts?.filter(({ date }) => date <= today) ?? posts;
-  const topics = publicPosts ? summarizeHomeTopics(publicPosts, locale === "en"
-    ? { other: "Other topics", noCategory: "Uncategorized" }
-    : { other: "其他主题", noCategory: "未分类" }) : publicPosts;
+  const topicLabels = locale === "en"
+    ? { other: "Other topics", noCategory: "Uncategorized", resources: "Resource Center" }
+    : { other: "其他主题", noCategory: "未分类", resources: "资源中心" };
+  const resourceCount = publishing?.resourceReadingTotal;
+  const resourceTopic = resourceCount == null ? undefined : { name: topicLabels.resources, count: resourceCount };
+  const topics = publicPosts ? summarizeHomeTopics(publicPosts, topicLabels, resourceTopic) : publicPosts;
   return (
     <>
       <TechMarquee />
@@ -82,7 +85,7 @@ async function HomePublishing({ locale }: { locale: string }) {
       <Facts selectedCount={publicPosts === null ? null : publicPosts?.slice(0, 4).length} topicCount={topics === null ? null : topics?.topicCount} />
       <PublishingPanel posts={publicPosts} />
       <SitePublishingPanel data={publishing} today={today} />
-      <ReadingTopics topics={topics} />
+      <ReadingTopics topics={origin && resourceCount == null ? null : topics} />
       <LatestPosts posts={publicPosts} />
       <LearningSpotlight connected={Boolean(origin)} />
       <HomeIntroReady />

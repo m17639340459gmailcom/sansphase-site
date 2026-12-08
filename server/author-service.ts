@@ -8,7 +8,7 @@ import { backgroundLibrary, changeBackground } from "./background-library.ts";
 import {applyContentOrder,validateContentOrder,orderedContentKinds} from './content-order.ts';
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { uuidPattern, safeLink } from "./content-service.ts";
+import { githubGuideSlug, uuidPattern, safeLink } from "./content-service.ts";
 import { clientAddress } from './client-ip.ts';
 import { accountSessionLifetimeSeconds } from './auth-session-policy.ts';
 import {
@@ -36,7 +36,6 @@ type AuthorOptions = { url: string; authorId: string; siteOrigin?: string; store
 const errorStatus = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const cookieName = "sansphase_author_session";
-const githubGuideSlug = 'github-beginners-complete-guide';
 const bookKind = 'resource-center';
 const kinds: Record<string, { collection: string; kind?: string }> = {
   articles: { collection: "articles" },

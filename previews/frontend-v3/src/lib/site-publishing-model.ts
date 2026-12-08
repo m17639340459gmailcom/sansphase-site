@@ -28,7 +28,7 @@ export type PublicationCalendar = {
 };
 export type HomeFeature = { id: string; title: string; summary: string; coverSrc?: string };
 export type HomeFeatures = Partial<Record<"works" | "resources" | "resource-center" | "software", HomeFeature>>;
-export type SitePublishing = { notes: NoteCard[]; noteTotal: number | null; activity: ResourcePublicationDay[] | null; featured?: HomeFeatures | null };
+export type SitePublishing = { notes: NoteCard[]; noteTotal: number | null; activity: ResourcePublicationDay[] | null; featured?: HomeFeatures | null; resourceReadingTotal?: number | null };
 
 export function publicationToday(now = new Date()): string {
   return siteDate.format(now);

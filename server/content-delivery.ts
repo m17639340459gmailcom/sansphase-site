@@ -83,7 +83,8 @@ export function publicPage(data: PublicData,params: URLSearchParams) {
  }
  const category=(params.get('category')||'all').slice(0,200);
  const query=(params.get('q')||'').slice(0,200);
- const matched=filterItems(items,category,query);
+ const id=params.get('id');
+ const matched=filterItems(id===null?items:items.filter(item=>item.id===id),category,query);
  const pages=Math.max(1,Math.ceil(matched.length/12));
  const requested=Number(params.get('page'));
  const page=Math.min(pages,Math.max(1,Number.isFinite(requested)?Math.floor(requested):1));
@@ -91,7 +92,7 @@ export function publicPage(data: PublicData,params: URLSearchParams) {
   items:matched.slice((page-1)*12,page*12).map(summary),total:matched.length,page,pages,
   totalPublished:items.length,
   categories:[...new Set(items.map(item=>item.category).filter(Boolean))].slice(0,100),
-  highlights:['works','resources'].includes(kind)?items.filter(item=>item.coverSrc).slice(0,3).map(summary):[],
+  highlights:id===null&&['works','resources'].includes(kind)?items.filter(item=>item.coverSrc).slice(0,3).map(summary):[],
   ...(kind==='resource-center'?{bookCategories:data.bookCategories??bookTaxonomy(undefined,items)}:{}),
  };
 }

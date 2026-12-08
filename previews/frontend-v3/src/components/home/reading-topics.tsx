@@ -40,9 +40,15 @@ export async function ReadingTopics({ topics }: { topics?: ReturnType<typeof sum
     name: localize(topic.title, locale),
     count: topic.articles.length,
     category: undefined,
+    href: undefined,
   }));
-  const entries = grouped.map((topic) => ({ ...topic, share: topic.count / total }));
-  const grouping = connected ? (en ? "Published article topics" : "公开文章分类") : t("grouping");
+  const entries = grouped.map(({ category, ...topic }) => ({
+    ...topic,
+    share: topic.count / total,
+    href: topic.href ?? (category && category !== "all"
+      ? aboutPublicationHref({ category, q: "", tag: "", page: 1 }) : undefined),
+  }));
+  const grouping = connected ? (en ? "Published reading topics" : "公开阅读分类") : t("grouping");
   const showTotal = topics === null ? "—" : String(total);
   const arcs = entries.map((entry, index) => {
     const start = entries.slice(0, index).reduce((sum, previous) => sum + previous.share, 0) * 100;
@@ -97,7 +103,7 @@ export async function ReadingTopics({ topics }: { topics?: ReturnType<typeof sum
                       delay={0.3}
                       className="font-display text-4xl font-semibold tracking-tight sm:text-5xl"
                     />
-                    <span className="mt-1 font-mono text-[10px] tracking-[0.18em] text-muted">{connected ? (en ? "Public articles" : "篇公开文章") : t("total")}</span>
+                    <span className="mt-1 font-mono text-[10px] tracking-[0.18em] text-muted">{connected ? (en ? "Published items" : "项公开发布") : t("total")}</span>
                   </div>
                   {entries.map((entry, index) => (
                     <div
@@ -117,7 +123,7 @@ export async function ReadingTopics({ topics }: { topics?: ReturnType<typeof sum
             <div className="min-w-0">
               <div className="mb-6 flex items-center justify-between gap-4 text-xs text-muted">
                 <span className="flex items-center gap-2"><BookOpen className="h-3.5 w-3.5" aria-hidden />{grouping}</span>
-                <span>{connected ? (en ? "Share of all articles" : "占公开文章比例") : t("share")}</span>
+                <span>{connected ? (en ? "Share of all items" : "占公开发布总量") : t("share")}</span>
               </div>
               <ul className="space-y-7" aria-label={grouping}>
                 {entries.map((entry, index) => (
@@ -138,8 +144,8 @@ export async function ReadingTopics({ topics }: { topics?: ReturnType<typeof sum
                           style={{ background: tones[Math.min(index, 2)] }}
                         />
                         <span className="min-w-0 font-display text-base font-semibold transition-[translate] duration-500 ease-(--fx-ease) group-hover:translate-x-1 sm:text-lg">
-                          {entry.category && entry.category !== "all" ? (
-                            <Link href={aboutPublicationHref({ category: entry.category, q: "", tag: "", page: 1 })} prefetch={false} className="break-words hover:text-accent focus-visible:underline">
+                          {entry.href ? (
+                            <Link href={entry.href} prefetch={false} className="break-words hover:text-accent focus-visible:underline">
                               {entry.name}
                             </Link>
                           ) : entry.name}
@@ -173,7 +179,7 @@ export async function ReadingTopics({ topics }: { topics?: ReturnType<typeof sum
                 ))}
               </ul>
               {!entries.length && <p role="status" className="py-8 text-sm text-muted">
-                {topics === null ? (en ? "Article topics are temporarily unavailable." : "暂时无法加载文章主题。") : (en ? "No articles published yet." : "暂无已发布文章。")}
+                {topics === null ? (en ? "Reading topics are temporarily unavailable." : "暂时无法加载阅读索引。") : (en ? "No items published yet." : "暂无已发布内容。")}
               </p>}
               <div aria-hidden className="mt-3 flex justify-between font-mono text-[9px] text-muted/70">
                 {["0", "25", "50", "75", "100%"].map((mark) => (
@@ -183,7 +189,7 @@ export async function ReadingTopics({ topics }: { topics?: ReturnType<typeof sum
             </div>
           </div>
           <p className="border-t border-line px-6 py-4 text-xs leading-relaxed text-muted sm:px-8 lg:px-10">
-            {connected ? (en ? "Counts reflect published articles in the blog archive." : "按博客目录中的公开文章统计。") : t("source")}
+            {connected ? (en ? "Counts include public blog posts and Resource Center publications. Each book counts once." : "统计公开博客文章与资源中心发布的内容。书籍按本计数。") : t("source")}
           </p>
         </SpotlightCard>
       </FxTrigger>

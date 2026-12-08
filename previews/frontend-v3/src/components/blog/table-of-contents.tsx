@@ -177,6 +177,7 @@ export function TableOfContents({ items, label }: { items: TocItem[]; label: str
                 <a
                   href={`#${item.id}`}
                   data-toc-id={item.id}
+                  data-toc-depth={item.depth}
                   data-state={state}
                   aria-current={state === "active" ? "location" : undefined}
                   onClick={() => flashHeading(item.id)}

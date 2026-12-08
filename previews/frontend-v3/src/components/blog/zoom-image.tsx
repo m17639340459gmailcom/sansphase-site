@@ -11,6 +11,8 @@ const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 const EASE_IN_OUT = "cubic-bezier(0.76, 0, 0.24, 1)";
 const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
 const LAST_ZOOM_LEVEL = ZOOM_LEVELS.length - 1;
+const WHEEL_STEP_PIXELS = 40;
+const DRAG_THRESHOLD_PIXELS = 6;
 
 type Zoom = { preview: string; ratio: number; width: number; height: number };
 type ZoomControls = { zoomIn: string; zoomOut: string; reset?: string };
@@ -27,9 +29,20 @@ function viewerBounds(area: HTMLElement, footerHeight: number) {
   };
 }
 
-/** Transform that makes `to` look like `from` (transform-origin 0 0). */
+function visibleImageBox(image: HTMLImageElement, fallbackRatio: number): ZoomImageBox {
+  const frame = image.getBoundingClientRect();
+  if (!frame.width || !frame.height || getComputedStyle(image).objectFit !== "contain") return frame;
+  const ratio = image.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : fallbackRatio;
+  const { width, height } = fitImageBox(frame, ratio, frame.width);
+  return { width, height, left: frame.left + (frame.width - width) / 2, top: frame.top + (frame.height - height) / 2 };
+}
+
+/** Align image centers and preserve the aspect ratio throughout the flight. */
 function invert(from: ZoomImageBox, to: ZoomImageBox) {
-  return `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+  const scale = Math.min(from.width / to.width, from.height / to.height);
+  const x = from.left - to.left + (from.width - to.width * scale) / 2;
+  const y = from.top - to.top + (from.height - to.height * scale) / 2;
+  return `translate(${x}px, ${y}px) scale(${scale})`;
 }
 
 function applyBox(element: HTMLElement, box: ZoomImageBox) {
@@ -51,6 +64,8 @@ export function ZoomImage({
   children,
   className,
   controls,
+  imageGestures = false,
+  showZoomIcon = true,
 }: {
   /** The original file, shown at full resolution once zoomed. */
   src: string;
@@ -60,6 +75,9 @@ export function ZoomImage({
   className?: string;
   /** Enable additional magnification and dragging for detail images. */
   controls?: ZoomControls | true;
+  /** With zoom controls, a click on the enlarged image closes it and the wheel changes magnification. */
+  imageGestures?: boolean;
+  showZoomIcon?: boolean;
 }) {
   const t = useTranslations("FX.blog");
   const cursor = useTranslations("FX.common.cursor");
@@ -93,19 +111,22 @@ export function ZoomImage({
         aria-haspopup="dialog"
         aria-label={alt ? `${alt} · ${t("zoomImage")}` : t("zoomImage")}
         data-cursor-text={cursor("view")}
-        className={cn("group/zoom relative block cursor-zoom-in", className)}
+        className={cn("relative block cursor-zoom-in", showZoomIcon && "group/zoom", className)}
       >
         {children}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute right-3 top-3 grid h-9 w-9 scale-75 place-items-center rounded-full border border-line bg-bg-elevated/85 text-fg opacity-0 shadow-soft backdrop-blur transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-focus-visible/zoom:scale-100 group-focus-visible/zoom:opacity-100 pointer-fine:group-hover/zoom:scale-100 pointer-fine:group-hover/zoom:opacity-100"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-        </span>
+        {showZoomIcon && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 top-3 grid h-9 w-9 scale-75 place-items-center rounded-full border border-line bg-bg-elevated/85 text-fg opacity-0 shadow-soft backdrop-blur transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-focus-visible/zoom:scale-100 group-focus-visible/zoom:opacity-100 pointer-fine:group-hover/zoom:scale-100 pointer-fine:group-hover/zoom:opacity-100"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </span>
+        )}
       </a>
       {zoom &&
         createPortal(
-          <ZoomDialog trigger={trigger} zoom={zoom} src={src} alt={alt} caption={caption} controls={zoomControls} onClosed={onClosed} />,
+          <ZoomDialog trigger={trigger} zoom={zoom} src={src} alt={alt} caption={caption} controls={zoomControls}
+            imageGestures={Boolean(zoomControls) && imageGestures} onClosed={onClosed} />,
           document.body,
         )}
     </>
@@ -119,6 +140,7 @@ function ZoomDialog({
   alt,
   caption,
   controls,
+  imageGestures,
   onClosed,
 }: {
   trigger: RefObject<HTMLAnchorElement | null>;
@@ -127,6 +149,7 @@ function ZoomDialog({
   alt: string;
   caption?: string;
   controls?: ZoomControls;
+  imageGestures: boolean;
   onClosed: () => void;
 }) {
   const t = useTranslations("FX.blog");
@@ -159,11 +182,17 @@ function ZoomDialog({
     let pan: Offset = { x: 0, y: 0 };
     let picture = { width: zoom.width, height: zoom.height, ratio: zoom.ratio };
     let drag: { id: number; x: number; y: number; pan: Offset } | null = null;
+    let dragged = false;
+    let wheelPixels = 0;
+    let lastWheelTime = 0;
     let frame = 0;
+    let imageMotion: Animation | undefined;
 
-    const start = origin.getBoundingClientRect();
-    // Stable gutter: locking scroll must not shift the page under the flying image.
-    root.style.scrollbarGutter = "stable";
+    const start = visibleImageBox(origin, zoom.ratio);
+    // Reserve a gutter only when the page already has one. The desktop book reader scrolls inside a column.
+    if (window.innerWidth > root.clientWidth && getComputedStyle(root).scrollbarGutter === "auto") {
+      root.style.scrollbarGutter = "stable";
+    }
     root.style.overflow = "hidden";
     node.showModal();
     const measureViewer = () => viewerBounds(node, interactive ? footer.current?.offsetHeight ?? 0 : 0);
@@ -175,15 +204,26 @@ function ZoomDialog({
       pan = { x: box.left - (area.width - box.width) / 2, y: box.top - (area.height - box.height) / 2 };
       applyBox(img, box);
     };
+    const flyFrom = (from: ZoomImageBox, duration: number) => {
+      imageMotion = img.animate([{ transform: invert(from, box) }, { transform: "none" }], { duration, easing: EASE });
+    };
+    const animateZoom = () => {
+      const current = reduced ? null : img.getBoundingClientRect();
+      imageMotion?.cancel();
+      draw();
+      if (current) flyFrom(current, 200);
+    };
     applyBox(img, box);
     closeButton.current?.focus({ preventScroll: true });
     origin.style.visibility = "hidden";
     document.dispatchEvent(new Event("site:dialog-change"));
 
+    let openingBack: Animation | undefined;
+    let openingHud: Animation | undefined;
     if (!reduced) {
-      img.animate([{ transform: invert(start, box) }, { transform: "none" }], { duration: 620, easing: EASE });
-      back.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: "ease-out" });
-      hud.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], {
+      if (start.width && start.height) flyFrom(start, 620);
+      openingBack = back.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: "ease-out" });
+      openingHud = hud.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], {
         duration: 480,
         delay: 260,
         easing: EASE,
@@ -201,8 +241,8 @@ function ZoomDialog({
           if (interactive && full.naturalWidth && full.naturalHeight) {
             picture = { width: full.naturalWidth, height: full.naturalHeight, ratio: full.naturalWidth / full.naturalHeight };
             setResolution(picture);
-            fit = fitImageBox(available, picture.ratio, picture.width);
-            draw();
+            // Upgrading the source should not restart a flight or change the current magnification.
+            // The new dimensions are used when the viewport next changes size.
           }
         },
         () => {},
@@ -236,20 +276,25 @@ function ZoomDialog({
         finish();
         return;
       }
-      // Reverse from wherever the opening flight currently is.
-      const current = getComputedStyle(img).transform;
-      img.getAnimations().forEach((animation) => animation.cancel());
-      const flight = img.animate(
-        [{ transform: current === "none" ? "none" : current }, { transform: invert(origin.getBoundingClientRect(), box) }],
-        { duration: 460, easing: EASE_IN_OUT, fill: "forwards" },
-      );
-      back.animate([{ opacity: getComputedStyle(back).opacity }, { opacity: 0 }], {
+      const current = img.getBoundingClientRect();
+      const destination = visibleImageBox(origin, zoom.ratio);
+      const backOpacity = getComputedStyle(back).opacity;
+      const hudOpacity = getComputedStyle(hud).opacity;
+      const from = { transform: invert(current, box) };
+      imageMotion?.cancel();
+      openingBack?.cancel();
+      openingHud?.cancel();
+      const to = destination.width && destination.height
+        ? { transform: invert(destination, box) }
+        : { ...from, opacity: 0 };
+      imageMotion = img.animate([from, to], { duration: 460, easing: EASE_IN_OUT, fill: "forwards" });
+      back.animate([{ opacity: backOpacity }, { opacity: 0 }], {
         duration: 400,
         easing: "ease-in",
         fill: "forwards",
       });
-      hud.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" });
-      flight.finished.then(finish, finish);
+      hud.animate([{ opacity: hudOpacity }, { opacity: 0 }], { duration: 180, fill: "forwards" });
+      imageMotion.finished.then(finish, finish);
     };
 
     const onCancel = (event: Event) => {
@@ -264,18 +309,25 @@ function ZoomDialog({
     };
     const onResize = () => {
       if (closing) return;
+      imageMotion?.cancel();
       ({ area, available } = measureViewer());
       fit = fitImageBox(available, picture.ratio, picture.width);
       draw();
     };
     const closeOnClick = (event: Event) => {
-      if (!interactive || event.target === back || event.target === node) close();
+      if (imageGestures && dragged && (event.target === img || event.target === node)) {
+        dragged = false;
+        return;
+      }
+      if (!interactive || event.target === back || event.target === node || (imageGestures && event.target === img)) close();
     };
     const onNativeClose = () => {
       if (!finished && !node.open) finish();
     };
     const startDrag = (event: PointerEvent) => {
-      if (closing || !level || drag || event.button !== 0) return;
+      if (closing || drag || event.button !== 0) return;
+      dragged = false;
+      if (event.target !== img || !level) return;
       try {
         img.setPointerCapture(event.pointerId);
       } catch {
@@ -286,7 +338,11 @@ function ZoomDialog({
     };
     const moveDrag = (event: PointerEvent) => {
       if (closing || drag?.id !== event.pointerId) return;
-      pan = { x: drag.pan.x + event.clientX - drag.x, y: drag.pan.y + event.clientY - drag.y };
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (imageGestures && !dragged && Math.hypot(dx, dy) < DRAG_THRESHOLD_PIXELS) return;
+      dragged = true;
+      pan = { x: drag.pan.x + dx, y: drag.pan.y + dy };
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0;
         draw();
@@ -297,26 +353,42 @@ function ZoomDialog({
       drag = null;
       delete img.dataset.dragging;
     };
-    requestClose.current = close;
-    changeZoom.current = (direction) => {
+    const adjustZoom = (direction: -1 | 1 | "fit") => {
       if (closing) return;
       const nextLevel = direction === "fit" ? 0 : clamp(level + direction, 0, LAST_ZOOM_LEVEL);
       if (level === nextLevel) return;
-      img.getAnimations().forEach((animation) => animation.cancel());
       const factor = ZOOM_LEVELS[nextLevel] / ZOOM_LEVELS[level];
       pan = { x: pan.x * factor, y: pan.y * factor };
       level = nextLevel;
-      draw();
+      animateZoom();
       setZoomLevel(level);
     };
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      const mode = event.deltaMode;
+      const { deltaX, deltaY, timeStamp } = event;
+      if (closing || drag || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+      const unit = mode === WheelEvent.DOM_DELTA_LINE ? 16 : mode === WheelEvent.DOM_DELTA_PAGE ? area.height : 1;
+      // Group small touchpad events into a step. A mouse-wheel notch takes effect immediately.
+      if (timeStamp - lastWheelTime > 160 || Math.sign(wheelPixels) !== Math.sign(deltaY)) wheelPixels = 0;
+      lastWheelTime = timeStamp;
+      wheelPixels += deltaY * unit;
+      if (Math.abs(wheelPixels) < WHEEL_STEP_PIXELS) return;
+      adjustZoom(wheelPixels < 0 ? 1 : -1);
+      wheelPixels = 0;
+    };
+    requestClose.current = close;
+    changeZoom.current = adjustZoom;
 
     node.addEventListener("cancel", onCancel);
     node.addEventListener("click", closeOnClick);
-    if (!interactive) node.addEventListener("wheel", close, { passive: true });
+    if (imageGestures) node.addEventListener("wheel", onWheel, { passive: false });
+    else if (!interactive) node.addEventListener("wheel", close, { passive: true });
     if (interactive) {
       node.addEventListener("keydown", onKeyDown);
       node.addEventListener("close", onNativeClose);
-      img.addEventListener("pointerdown", startDrag);
+      node.addEventListener("pointerdown", startDrag);
       img.addEventListener("pointermove", moveDrag);
       img.addEventListener("pointerup", endDrag);
       img.addEventListener("pointercancel", endDrag);
@@ -326,10 +398,11 @@ function ZoomDialog({
     return () => {
       node.removeEventListener("cancel", onCancel);
       node.removeEventListener("click", closeOnClick);
+      node.removeEventListener("wheel", onWheel);
       node.removeEventListener("wheel", close);
       node.removeEventListener("keydown", onKeyDown);
       node.removeEventListener("close", onNativeClose);
-      img.removeEventListener("pointerdown", startDrag);
+      node.removeEventListener("pointerdown", startDrag);
       img.removeEventListener("pointermove", moveDrag);
       img.removeEventListener("pointerup", endDrag);
       img.removeEventListener("pointercancel", endDrag);
@@ -338,10 +411,12 @@ function ZoomDialog({
       requestClose.current = null;
       changeZoom.current = null;
       cancelAnimationFrame(frame);
-      img.getAnimations().forEach((animation) => animation.cancel());
+      imageMotion?.cancel();
+      openingBack?.cancel();
+      openingHud?.cancel();
       restore();
     };
-  }, [interactive, trigger, zoom, src, onClosed]);
+  }, [interactive, imageGestures, trigger, zoom, src, onClosed]);
 
   const controlButton = "grid size-11 place-items-center rounded-md text-fg transition-colors hover:bg-accent-soft hover:text-accent disabled:cursor-default disabled:text-muted/45 disabled:hover:bg-transparent";
 
@@ -361,7 +436,7 @@ function ZoomDialog({
         alt={alt}
         draggable={false}
         className={cn(
-          "absolute left-0 top-0 max-w-none origin-top-left select-none rounded-lg border border-line shadow-[0_40px_120px_-40px_var(--accent-glow)]",
+          "absolute left-0 top-0 max-w-none origin-top-left select-none rounded-lg border border-line object-contain shadow-[0_40px_120px_-40px_var(--accent-glow)]",
           interactive && "touch-none",
           interactive && zoomLevel > 0 && "cursor-grab data-[dragging]:cursor-grabbing",
         )}

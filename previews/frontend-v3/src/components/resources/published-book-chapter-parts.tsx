@@ -7,7 +7,7 @@ import { prepareClassicalBookLayout, type ClassicalScanPage } from "@/lib/classi
 import { PUBLISHED_BOOK_BODY_ID } from "@/lib/site-book-position";
 import { readBrowserBookPart } from "@/lib/site-books";
 
-export type InitialBookPart = { slug: string; chapter: string; revision: string; index: number; count: number; html: string };
+export type InitialBookPart = { slug: string; chapter: string; revision: string; index: number; count: number; html: string; followingHtml?: string };
 type Direction = "earlier" | "later";
 type Result = "ready" | "retry" | "sign-in" | "vip-required" | "changed";
 type Labels = Record<Direction | "loading" | "retry" | "reload" | Exclude<Result, "ready" | "retry">, string>;
@@ -37,7 +37,8 @@ export function PublishedBookChapterParts({ initial, classical, children }: {
   classical: boolean;
   children: ReactNode;
 }) {
-  const [parts, setParts] = useState(() => formatParts(initial.index, [initial.html], classical));
+  const [parts, setParts] = useState(() => formatParts(initial.index,
+    initial.followingHtml === undefined ? [initial.html] : [initial.html, initial.followingHtml], classical));
   const current = useRef(parts);
   const request = useRef<AbortController | null>(null);
   const savedPosition = useRef<{ element: HTMLElement; selector: string; top: number } | null>(null);

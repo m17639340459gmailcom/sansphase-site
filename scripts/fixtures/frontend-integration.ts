@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Payload } from 'payload';
+import sharp from 'sharp';
 import type { createReaderUidStore } from '../../server/reader-uids.ts';
 import { makeReadingDemo } from './reading-demo.mjs';
 import { writeBookLabels } from '../../server/book-taxonomy.ts';
@@ -106,6 +107,10 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
     ].join(''),
   } });
   if (process.env.SANSPHASE_PREVIEW_CLASSICAL_BOOK === '1') {
+    const classicalCoverImage = await sharp({
+      create: { width: 1600, height: 900, channels: 3, background: '#eadbc3' },
+    }).webp().toBuffer();
+    const classicalCover = await upload('local-classical-cover.webp', classicalCoverImage, 'image/webp', 'Classical book test cover');
     const scanFixtures = process.env.SANSPHASE_PREVIEW_CLASSICAL_SCAN_FIXTURES === '1'
       ? await Promise.all([
         upload('local-scan-page-one.png', siteMark, 'image/png', '影像交互测试 · 第一页'),
@@ -115,7 +120,7 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
       : null;
     await payload.create({ collection: 'library_entries', data: {
       title: '庄子 · 逍遥游', slug: 'local-zhuangzi', status: 'published',
-      summary: '《逍遥游》选段，用于本地古籍排版演示。',
+      summary: '《逍遥游》选段，用于本地古籍排版演示。', cover: classicalCover.id,
       category: '古籍', tags: writeBookLabels([], '道家'), kind: 'resource-center', vip_only: false,
       published_at: new Date().toISOString(),
       body: [
@@ -137,9 +142,17 @@ export async function seedFrontendIntegration(payload: Payload, uidStore: Return
           '<p>原书影像</p>',
           `<img src="/api/media/${scanFixtures[1].id}" alt="本地测试影像第二页" width="180" height="180">`,
           '<p data-book-block="local-scan-text-two">第二页对应的正文。</p>',
-          '<p>普通插图接在正文里。</p>',
+          // Leave an intervening fragment without an image to exercise incremental loading.
+          ...Array.from({ length: 14 }, () => `<p>${'这段文字用于验证翻到第二页以后，读者可以继续向下阅读。'.repeat(7)}</p>`),
           `<img src="/api/media/${scanFixtures[2].id}" alt="独立正文插图" width="180" height="180">`,
-          ...Array.from({ length: 16 }, () => `<p>${'这段文字用于验证翻到第二页以后，读者可以继续向下阅读。'.repeat(5)}</p>`),
+          '<p data-book-block="local-scan-text-figure">这段正文对应独立图版。</p>',
+          ...Array.from({ length: 8 }, () => `<p>${'读者继续阅读独立图版对应的正文。'.repeat(5)}</p>`),
+          '</section>',
+          '<section data-book-chapter="yingshi-pair" data-book-title="本地同段影像测试">',
+          `<img src="/api/media/${scanFixtures[0].id}" alt="同段第一张" width="180" height="180">`,
+          `<img src="/api/media/${scanFixtures[1].id}" alt="同段第二张" width="180" height="180">`,
+          '<p data-book-block="local-scan-pair-text">两张影像对应同一段正文。</p>',
+          ...Array.from({ length: 8 }, () => `<p>${'滚动后的段落用于验证手动翻页仍对应同一段正文。'.repeat(9)}</p>`),
           '</section>',
         ] : []),
       ].join(''),

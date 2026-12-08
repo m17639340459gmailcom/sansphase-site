@@ -7,7 +7,7 @@ import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
 const builtV3 = process.env.SANSPHASE_TEST_V3_BUILD;
 const browser = process.env.SANSPHASE_UI_TEST_BROWSER;
 
-test('V3 keeps the original book shelf and preserves learning article links and access', { skip: !builtV3, timeout: 240000 }, async () => {
+test('V3 includes the GitHub guide card in the resource shelf and preserves article access', { skip: !builtV3, timeout: 240000 }, async () => {
   const site = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: builtV3 });
   try {
     const { resource: slug, resourceFollowup, publicBook } = site.fixtures.slugs;
@@ -18,8 +18,15 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     const guestShelfHTML = await guestShelf.text();
     const guestShelfContent = parseDocument(guestShelfHTML).children;
     const guestGuides = DomUtils.findAll(node => node.name === 'a' && node.attribs.href === path, guestShelfContent);
-    assert.equal(guestGuides.length, 1, 'visitors have one guide entrance in the resource center');
-    assert.match(DomUtils.textContent(guestGuides[0]), /GitHub 小白入门指南/);
+    assert.equal(guestGuides.length, 1, 'visitors see exactly one guide card in the resource center');
+    const guestGuideTitle = DomUtils.findOne(node => node.name === 'h3', guestGuides[0].children);
+    const guestGuideSummary = DomUtils.findOne(node => node.name === 'p', guestGuides[0].children);
+    const guestGuideCover = DomUtils.findOne(node => node.name === 'img', guestGuides[0].children);
+    assert.match(guestGuideTitle ? DomUtils.textContent(guestGuideTitle) : '', /GitHub 小白入门指南/);
+    assert.match(guestGuideSummary ? DomUtils.textContent(guestGuideSummary) : '', /Skill/);
+    assert.equal(guestGuideCover?.attribs.src, '/share/cover.jpg');
+    const guideListPath = `/api/content?view=list&kind=resources&id=${slug}`;
+    assert.equal((await fetch(site.origin + guideListPath)).status, 401);
     const translatedShelf = await fetch(site.origin + '/en/resources');
     assert.equal(translatedShelf.status, 200, site.diagnostics());
     const translatedGuide = DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/en' + path,
@@ -52,6 +59,15 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     const cookie = signed.headers.get('set-cookie')?.split(';')[0];
     assert.ok(cookie);
     const headers = { Cookie: cookie };
+    const list = await fetch(site.origin + guideListPath, { headers });
+    assert.equal(list.status, 200);
+    const { items } = await list.json();
+    assert.equal(items.length, 1, 'the list lookup limits results to the guide slug');
+    const [guideItem] = items;
+    assert.equal(guideItem.id, slug);
+    assert.ok(guideItem.title && guideItem.summary && guideItem.coverSrc);
+    assert.equal(Object.hasOwn(guideItem, 'bodyHTML'), false, 'the shelf lookup returns only metadata');
+    assert.equal(Object.hasOwn(guideItem, 'attachments'), false);
     const shelfPage = await fetch(site.origin + '/resources', { headers });
     assert.equal(shelfPage.status, 200, site.diagnostics());
     const shelf = parseDocument(await shelfPage.text()).children;
@@ -67,15 +83,21 @@ test('V3 keeps the original book shelf and preserves learning article links and 
     assert.equal(DomUtils.findAll(node => node.attribs.role === 'group', bookshelves[0].children).length, 1);
     assert.ok(DomUtils.findOne(node => node.name === 'a' && node.attribs.href === '/resources/' + publicBook, bookshelves[0].children));
     assert.equal(DomUtils.findOne(node => node.attribs.id === 'resource-articles', shelf), null);
-    assert.equal(DomUtils.findOne(node => node.name === 'a' && /^\/resources\/articles\//.test(node.attribs.href ?? ''), bookResults.children), null);
-    const guideLinks = DomUtils.findAll(node => node.name === 'a' && node.attribs.href === path, bookshelves[0].children);
-    assert.equal(guideLinks.length, 1, 'signed-in readers have one guide entrance beside the bookshelf controls');
-    assert.match(DomUtils.textContent(guideLinks[0]), /教程.*GitHub 小白入门指南/s);
+    const guideLinks = DomUtils.findAll(node => node.name === 'a' && node.attribs.href === path, bookResults.children);
+    assert.equal(guideLinks.length, 1, 'signed-in readers see the guide in the shared results grid');
+    assert.equal(DomUtils.findAll(node => node.name === 'a' && node.attribs.href === path, bookshelves[0].children).length, 1);
+    const guideTitle = DomUtils.findOne(node => node.name === 'h3', guideLinks[0].children);
+    const guideSummary = DomUtils.findOne(node => node.name === 'p', guideLinks[0].children);
+    const guideCover = DomUtils.findOne(node => node.name === 'img', guideLinks[0].children);
+    assert.equal(guideTitle ? DomUtils.textContent(guideTitle) : '', guideItem.title);
+    assert.equal(guideSummary ? DomUtils.textContent(guideSummary) : '', guideItem.summary);
+    assert.equal(guideCover?.attribs.src, guideItem.coverSrc);
     const followupDetail = await fetch(`${site.origin}/api/content?view=detail&kind=resources&id=${resourceFollowup}`, { headers });
     assert.equal(followupDetail.status, 200);
     const { item: followup } = await followupDetail.json();
     assert.ok(!guestShelfHTML.includes(followup.title), 'guest sees no protected list metadata');
-    assert.ok(!DomUtils.innerText(shelf).includes(followup.title), 'does not add article cards to the book shelf');
+    assert.ok(!guestShelfHTML.includes(guideItem.coverSrc), 'the guest card does not use the protected cover');
+    assert.ok(!DomUtils.innerText(shelf).includes(followup.title), 'does not insert other articles into the resource shelf');
     const followupGuest = await fetch(site.origin + nextArticlePath);
     assert.equal(followupGuest.status, 200, site.diagnostics());
     const followupGuestHTML = await followupGuest.text();
@@ -354,6 +376,14 @@ test('V3 Home shows one recent entry and the publication count for each catalog 
       }
       const topics = rendered.match(/<section\b[^>]*\bid="reading-topics"[^>]*>[\s\S]*?<\/section>/)?.[0];
       assert.match(topics ?? '', /href="\/about\?category=[^"#]+#blog"/);
+      const topicSection = DomUtils.findOne(node => node.name === 'section' && node.attribs.id === 'reading-topics', elements);
+      assert.ok(topicSection, 'the homepage displays reading topics');
+      const topicMeters = DomUtils.findAll(node => node.attribs.role === 'meter', topicSection.children);
+      assert.equal(topicMeters.length, 2, 'blog topics and the resource center are both represented');
+      assert.ok(topicMeters.every(node => node.attribs['aria-valuemax'] === '3'));
+      const resourceMeter = topicMeters.find(node => node.attribs['aria-label'] === '资源中心');
+      assert.equal(resourceMeter?.attribs['aria-valuenow'], '2', 'count one book and the guide without including legacy material or VIP books');
+      assert.match(topics ?? '', /href="\/resources"/);
       const dailyTotals = days.map(day => [day.date, day.works + day.materials + day.resourceCenter + day.software] as const);
       const total = dailyTotals.reduce((sum, [, count]) => sum + count, 0);
       const grid = DomUtils.findOne(node => node.attribs['aria-label'] === `近一年，共发布 ${total} 项`, elements);

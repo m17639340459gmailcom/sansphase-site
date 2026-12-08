@@ -49,6 +49,45 @@ function browserControls(socket) {
   return { call, evaluate, waitFor, installCookie };
 }
 
+test('V3 keeps the book overview layout when a reader opens a chapter', { skip: !build || !browser, timeout: 90000 }, async t => {
+  const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: build });
+  t.after(preview.close);
+  const cookie = await readerSession(preview.origin, 'reader@example.test');
+  const overview = `/resources/${preview.fixtures.slugs.publicBook}`;
+  const chapter = `${overview}/local-one`;
+  await evaluateInWebGLBrowser(browser, 'document.documentElement.lang', 'about:blank', async socket => {
+    const { call, evaluate, waitFor, installCookie } = browserControls(socket);
+    await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await installCookie(preview.origin, cookie);
+    const open = async path => {
+      await call('Page.navigate', { url: preview.origin + path });
+      await waitFor(`location.pathname === ${JSON.stringify(path)} && !!document.querySelector('.article-reader-surface')`);
+    };
+    const dimensions = () => evaluate(`(() => {
+      const surface = document.querySelector('.article-reader-surface');
+      const rect = surface.getBoundingClientRect();
+      const directory = document.querySelector('[data-book-directory]').closest('nav').getBoundingClientRect();
+      return {
+        left: Math.round(rect.left), width: Math.round(rect.width),
+        padding: getComputedStyle(surface).paddingInlineStart,
+        railLeft: Math.round(directory.left), railWidth: Math.round(directory.width)
+      };
+    })()`);
+    await open(overview);
+    const overviewFrame = await dimensions();
+    assert.ok(overviewFrame.width > 0 && overviewFrame.railWidth > 0);
+    await evaluate(`document.querySelector('[data-book-directory] a[href="${chapter}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(chapter)} && !!document.querySelector('#published-book-body p')`);
+    assert.deepEqual(await dimensions(), overviewFrame, 'opening a chapter keeps the overview directory and reading card in the same place');
+    assert.equal(await evaluate(`document.querySelector('[data-book-directory] a[href="${chapter}"]').getAttribute('aria-current')`), 'page');
+
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+    await waitFor('document.documentElement.clientWidth <= 390');
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), true);
+    assert.ok(await evaluate("document.querySelector('[data-book-directory]').getBoundingClientRect().width > 0"));
+  });
+});
+
 test('V3 preserves bookmarks, follows book subsections and offers author contact at the VIP gate', { skip: !build || !browser, timeout: 90000 }, async t => {
   const preview = await createFrontendIntegrationPreview({ frontend: 'v3', port: 0, buildAssets: false, v3AppDirectory: build });
   t.after(preview.close);
@@ -74,7 +113,9 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     await call('Page.navigate', { url: preview.origin + '/resources' });
     const search = "document.querySelector('#resource-shelf input[type=search]')";
     const select = "document.querySelector('#resource-shelf select')";
-    const guide = `document.querySelector('#resource-shelf a[href="/resources/articles/${preview.fixtures.slugs.resource}"]')`;
+    const guidePath = `/resources/articles/${preview.fixtures.slugs.resource}`;
+    const guide = `document.querySelector('#resource-shelf a[href="${guidePath}"]')`;
+    const count = "document.querySelector('#resource-shelf [role=status]').textContent.trim()";
     const mainCategory = label => `[...document.querySelectorAll('[aria-label="主分类"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`;
     const child = "document.querySelector('[aria-label=子分类] button')";
     await waitFor(`${select}?.value === 'shelf' && !!${guide}`);
@@ -89,9 +130,11 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     await waitFor(`${child}?.getAttribute('aria-pressed') === 'true'`);
     await evaluate(`${search}.focus()`);
     await call('Input.insertText', { text: 'GitHub 创建仓库' });
-    await waitFor(`${search}?.value === 'GitHub 创建仓库' && !!${guide} && document.querySelector('#resource-shelf [role=status]').textContent.trim() === '共 0 本'`);
-    await call('Input.insertText', { text: ' 无对应的教程' });
-    await waitFor(`!${guide}`);
+    await waitFor(`${search}?.value === 'GitHub 创建仓库' && !${guide} && ${count} === '共 0 项'`);
+    await evaluate(`${mainCategory('全部')}.click()`);
+    await waitFor(`!!${guide}?.querySelector('h3') && ${count} === '共 1 项 · 显示 1–1 项'`);
+    await evaluate(`${guide}.click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(guidePath)} && !!document.querySelector('[data-article-heading]')`);
 
     await installCookie(preview.origin, cookie);
     await call('Page.navigate', { url: `${preview.origin}/__local-test` });
@@ -103,17 +146,20 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     assert.equal(await evaluate(`[...document.querySelectorAll('article summary')].some(summary => summary.textContent.trim() === 'Bookmarks')`), true);
     assert.equal(await evaluate(`[...document.links].find(link => link.textContent === 'Continue reading').getAttribute('href')`), `${chapter}?block=local-heading-two&offset=0`);
     await evaluate(`[...document.links].find(link => link.textContent === 'Continue reading').click()`);
-    await waitFor(`location.pathname === ${JSON.stringify(chapter)} && location.search.includes('block=local-heading-two') && !!document.querySelector('#published-book-body img[role="button"]')`);
+    const scanLink = "document.querySelector('[data-classical-scan-image] a[aria-haspopup=dialog]')";
+    await waitFor(`location.pathname === ${JSON.stringify(chapter)} && location.search.includes('block=local-heading-two') && ${scanLink}?.querySelector('img')?.naturalWidth > 0`);
     await waitFor(`!!document.querySelector('nav a[href$="?block=local-heading-two&offset=0"]')`);
+    assert.equal(await evaluate("document.querySelectorAll('[data-classical-grid] > article img').length"), 0, 'the VIP illustration and book cover stay out of the reading column');
+    assert.equal(await evaluate(`${scanLink}.getAttribute('href')`), media);
 
-    await evaluate(`(() => {
-      const image = document.querySelector('#published-book-body img[role="button"]');
-      image.focus();
-      image.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    })()`);
-    await waitFor(`document.querySelector('dialog[open] img')?.getAttribute('src') === ${JSON.stringify(media)}`);
-    await evaluate(`document.querySelector('dialog[open]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    assert.equal(await evaluate(`document.querySelector('dialog[open]') === null && document.activeElement === document.querySelector('#published-book-body img[role="button"]')`), true);
+    await evaluate(`${scanLink}.focus()`);
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await waitFor(`document.querySelector('dialog[open] img')?.getAttribute('src') === ${JSON.stringify(media)}
+      && !!document.querySelector('dialog[open] [data-article-zoom-controls]')`);
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor(`document.querySelector('dialog[open]') === null && document.activeElement === ${scanLink}`);
 
     await waitFor(`!!document.querySelector('button[aria-label^="Remove bookmark"]')`);
     await evaluate(`(() => {
@@ -134,7 +180,8 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
 
     const publicChapter = `/resources/${preview.fixtures.slugs.publicBook}/local-one`;
     await call('Page.navigate', { url: preview.origin + publicChapter });
-    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && !!document.querySelector('[data-book-directory] details')`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && document.readyState === 'complete' && !!document.querySelector('[data-book-directory] details') && document.documentElement.matches('.lenis:not(.lenis-stopped)')`);
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const shortDirectory = await evaluate(`(() => {
       const pane = document.querySelector('[data-book-directory]');
       pane.querySelector('details').open = false;
@@ -145,6 +192,14 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     assert.equal(shortDirectory.short, true, 'the short directory has no internal overflow');
     await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: shortDirectory.x, y: shortDirectory.y, deltaX: 0, deltaY: 95 });
     await waitFor(`scrollY > ${shortDirectory.scrollY}`);
+
+    const publicOverview = `/resources/${preview.fixtures.slugs.publicBook}`;
+    await evaluate(`document.querySelector('nav a[href="${publicOverview}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicOverview)} && !document.getElementById('published-book-body') && scrollY === 0`);
+    await evaluate("window.scrollTo({ top: 500, behavior: 'instant' })");
+    assert.ok(await evaluate('scrollY') > 100, 'the chapter link is followed from a scrolled overview');
+    await evaluate(`document.querySelector('article a[href="${publicChapter}"]').click()`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && !!document.querySelector('[data-book-directory] details') && scrollY === 0`);
 
     await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 450, deviceScaleFactor: 1, mobile: false });
     await evaluate("document.querySelector('[data-book-directory] details').open = true");
@@ -194,6 +249,9 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     await evaluate(`[...document.querySelectorAll('article button')].find(button => button.textContent.trim() === '添加或取消当前位置的书签').click()`);
     const publicSnapshots = `JSON.parse(localStorage.getItem('sansphase-book-reading-v1'))?.[${JSON.stringify(publicRecordId)}]`;
     await waitFor(`${publicSnapshots}?.bookmarks.some(mark => mark.chapter === 'local-one' && mark.part === 1)`);
+
+    await evaluate(`document.querySelector('nav a[href="${publicChapter}"][aria-current="page"]').click()`);
+    await waitFor(`location.search === '' && !!${firstSection} && scrollY === 0`);
 
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
     await waitFor(`getComputedStyle(${chapterNav}).position === 'static' && getComputedStyle(document.querySelector('[data-book-directory]')).overflowY === 'visible'`);
@@ -250,7 +308,8 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
   }
   t.after(preview.close);
 
-  const chapter = '/resources/local-zhuangzi/xiaoyaoyou';
+  const overview = '/resources/local-zhuangzi';
+  const chapter = `${overview}/xiaoyaoyou`;
   const chapterWithScans = '/resources/local-zhuangzi/yingshi';
   const response = await fetch(preview.origin + chapter);
   assert.equal(response.status, 200, preview.diagnostics());
@@ -283,6 +342,27 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     const noPageOverflow = 'document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1';
 
     await installCookie(preview.origin, session);
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await call('Page.navigate', { url: preview.origin + overview });
+    const overviewCover = `${reader}?.querySelector('.article-reader-surface > img')`;
+    await waitFor(`location.pathname === ${JSON.stringify(overview)} && ${overviewCover}?.getAttribute('width') === '1600'`);
+    await evaluate(`(async () => {
+      const image = ${overviewCover};
+      image.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await image.decode();
+    })()`);
+    const coverBounds = await evaluate(`(() => {
+      const image = ${overviewCover};
+      const { width, height, right } = image.getBoundingClientRect();
+      const article = image.parentElement;
+      const style = getComputedStyle(article);
+      const contentWidth = article.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+      return { width, height, right, contentWidth, scrollWidth: document.documentElement.scrollWidth };
+    })()`);
+    assert.ok(coverBounds.width <= coverBounds.contentWidth + 1, 'the 1600px source cover fits the mobile article content');
+    assert.ok(coverBounds.right <= 391 && coverBounds.scrollWidth <= 391, 'the cover does not create horizontal overflow');
+    assert.ok(Math.abs(coverBounds.height - coverBounds.width * 9 / 16) <= 1, 'the cover keeps its original 16:9 proportions');
+
     await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: preview.origin + chapter });
     await waitFor(`location.pathname === ${JSON.stringify(chapter)} && !!${reader}`);
@@ -317,6 +397,7 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     const readingText = await evaluate(`${readingBody}.innerText`);
     assert.doesNotMatch(readingText, /插图待补/, 'the old illustration placeholder is absent from the visible text');
     assert.match(readingText, /大船需要深水托起/);
+    assert.equal(await evaluate(`${article}.querySelectorAll('img').length`), 0, 'the right column omits the book cover even when the chapter has no scans');
     assert.ok(await evaluate(`${directory}?.getClientRects().length`), 'desktop readers can see the directory directly');
     assert.equal(await evaluate(`!!${toggle}?.getClientRects().length`), false, 'desktop has no mobile directory control');
     assert.ok(await evaluate(`${scanContent}?.getClientRects().length`), 'desktop readers can see the scan panel directly');
@@ -383,13 +464,17 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     const scanPage = `${scan}?.querySelector('[data-classical-scan-page]')?.textContent.trim()`;
     const firstText = `${article}?.querySelector('[data-book-block="local-scan-text-one"]')`;
     const secondText = `${article}?.querySelector('[data-book-block="local-scan-text-two"]')`;
-    const visibleInlineFigures = "[...document.querySelectorAll('#published-book-body img')].filter(image => image.getClientRects().length)";
-    await waitFor(`${scanImage}?.naturalWidth > 0 && ${scanPage} === '1 / 1'`);
+    const figureText = `${article}?.querySelector('[data-book-block="local-scan-text-figure"]')`;
+    const visibleScan = `${scanImage}?.naturalWidth > 0 && ${scanImage}.naturalHeight > 0
+      && ${scanImage}.getBoundingClientRect().width > 0`;
+    const rightImages = `${article}.querySelectorAll('img').length`;
+    await waitFor(`${visibleScan} && ${scanPage} === '1 / 1'`);
+    assert.equal(await evaluate(`!!${scanImageLink}.querySelector(':scope > span[aria-hidden="true"]')`), false, 'the classical scan has no floating zoom icon');
     assert.equal(await evaluate(`!${secondText}`), true);
     assert.deepEqual(continuationRequests, [], 'idle readers do not request more fragments');
     const firstImageSrc = await evaluate(`${scanImage}.src`);
     assert.equal(await evaluate(`${previousScan}.disabled`), true);
-    assert.equal(await evaluate(`${visibleInlineFigures}.length`), 0, 'the first scan appears only in the middle pane');
+    assert.equal(await evaluate(rightImages), 0, 'the right column contains no image elements, including the chapter heading cover');
 
     const startingPosition = await evaluate(`(() => {
       const frame = ${article}.getBoundingClientRect();
@@ -418,18 +503,17 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     await waitFor(`!!${secondText}`);
     assert.ok(continuationRequests.length > 0, 'the browser requests further fragments while reading');
     assert.ok(continuationRequests.every(([chapterId, part]) => chapterId === 'yingshi' && part > 0), 'continuations stay inside the open chapter');
-    assert.equal(await evaluate(`${visibleInlineFigures}.length`), 1, 'the ordinary illustration stays in the reading text');
-    assert.notEqual(await evaluate(`${visibleInlineFigures}[0].src`), firstImageSrc);
-    await waitFor(`${visibleInlineFigures}[0]?.getAttribute('role') === 'button'`);
-
-    const scrollToSecondText = `(() => {
+    const scrollToText = text => `(() => {
       const pane = ${article};
-      const top = ${secondText}.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+      const top = ${text}.getBoundingClientRect().top - pane.getBoundingClientRect().top;
       pane.scrollTo({ top: pane.scrollTop + top - 8, behavior: 'instant' });
     })()`;
+    const scrollToSecondText = scrollToText(secondText);
     await evaluate(scrollToSecondText);
-    await waitFor(`${scanPage} === '2 / 2' && ${scanImage}?.naturalWidth > 0`);
-    assert.notEqual(await evaluate(`${scanImage}.src`), firstImageSrc);
+    await waitFor(`${scanPage} === '2 / 2' && ${visibleScan}`);
+    const secondImageSrc = await evaluate(`${scanImage}.src`);
+    assert.notEqual(secondImageSrc, firstImageSrc);
+    assert.equal(await evaluate(rightImages), 0, 'the second scan also appears only in the middle pane');
     assert.ok(await evaluate(panesStayPut), 'after crossing the mapped boundary the image changes in place');
 
     await evaluate(`${article}.scrollTo({ top: 0, behavior: 'instant' })`);
@@ -439,13 +523,101 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
       return top >= -4 && top <= ${article}.clientHeight / 3;
     })()`;
     await evaluate(`${nextScan}.click()`);
-    await waitFor(`${scanPage} === '2 / 2' && ${scanImage}?.naturalWidth > 0 && ${textAtReadingPosition(secondText)}`);
-    assert.notEqual(await evaluate(`${scanImage}.src`), firstImageSrc);
+    await waitFor(`${scanPage} === '2 / 2' && ${visibleScan} && ${textAtReadingPosition(secondText)}`);
+    assert.equal(await evaluate(`${scanImage}.src`), secondImageSrc);
     assert.ok(await evaluate(panesStayPut), 'choosing the next image only moves the right text to its matching section');
-    await evaluate(`${scanImageLink}.click()`);
-    await waitFor("document.querySelector('dialog[open] img')?.naturalWidth > 0 && !!document.querySelector('dialog[open] [data-article-zoom-controls]')");
-    await evaluate("document.querySelector('dialog[open]').close()");
-    await waitFor("!document.querySelector('dialog[open]')");
+    const dialog = "document.querySelector('dialog[open]')";
+    const dialogImage = `${dialog}?.querySelector('img')`;
+    const zoomControls = `${dialog}?.querySelector('[data-article-zoom-controls]')`;
+    const zoomButton = label => `${zoomControls}.querySelector('button[aria-label="${label}"]')`;
+    const animationsSettled = `${dialog}.getAnimations({ subtree: true }).every(animation => !animation.pending && animation.playState !== 'running')`;
+    const sampleImageMotion = action => evaluate(`(async () => {
+      ${action};
+      const frames = [];
+      for (let frame = 0; frame < 12; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const rect = ${dialogImage}?.getBoundingClientRect();
+        if (rect?.width && rect.height) frames.push({ width: rect.width, height: rect.height });
+      }
+      return frames;
+    })()`);
+    const previewRatio = await evaluate(`${scanImage}.naturalWidth / ${scanImage}.naturalHeight`);
+    const readingPositionBeforeZoom = await evaluate(`${article}.scrollTop`);
+    const scanPositionBeforeZoom = await evaluate(`${scanImageLink}.getBoundingClientRect().toJSON()`);
+    const openingFrames = await sampleImageMotion(`${scanImageLink}.click()`);
+    await waitFor(`${dialogImage}?.naturalWidth > 0 && !!${zoomControls} && ${animationsSettled}`);
+    const fitted = await evaluate(`${dialogImage}.getBoundingClientRect().toJSON()`);
+
+    await evaluate(`${zoomButton('放大')}.click()`);
+    await waitFor(`${zoomControls}.textContent.trim() === '150%'`);
+    await evaluate(`${zoomButton('放大')}.click()`);
+    await waitFor(`${zoomControls}.textContent.trim() === '200%' && ${animationsSettled}`);
+    const enlarged = await evaluate(`${dialogImage}.getBoundingClientRect().toJSON()`);
+    const shrinkingFrames = await sampleImageMotion(`
+      ${zoomButton('缩小')}.click();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      ${zoomButton('缩小')}.click()
+    `);
+    await waitFor(`${zoomControls}.textContent.trim() === '100%' && ${animationsSettled}`);
+    const shrunk = await evaluate(`${dialogImage}.getBoundingClientRect().toJSON()`);
+    const closingFrames = await sampleImageMotion(`${dialog}.querySelector('button[aria-label="关闭图片"]').click()`);
+    await waitFor(`!${dialog} && document.activeElement === ${scanImageLink}`);
+
+    const keepsImageRatio = frame => Math.abs(frame.width - frame.height * previewRatio) < 2;
+    assert.deepEqual({
+      openingKeepsRatio: openingFrames.length > 0 && openingFrames.every(keepsImageRatio),
+      resizingShowsIntermediateFrames: shrinkingFrames.some(({ width }) => width > shrunk.width + 2 && width < enlarged.width - 2),
+      resizingKeepsRatio: shrinkingFrames.length > 0 && shrinkingFrames.every(keepsImageRatio) && keepsImageRatio(shrunk),
+      returnsToFitSize: Math.abs(fitted.width - shrunk.width) < 2 && Math.abs(fitted.height - shrunk.height) < 2,
+      closingKeepsRatio: closingFrames.length > 0 && closingFrames.every(keepsImageRatio),
+    }, {
+      openingKeepsRatio: true,
+      resizingShowsIntermediateFrames: true,
+      resizingKeepsRatio: true,
+      returnsToFitSize: true,
+      closingKeepsRatio: true,
+    });
+    assert.deepEqual(await evaluate(`${scanImageLink}.getBoundingClientRect().toJSON()`), scanPositionBeforeZoom);
+    assert.equal(await evaluate(`${article}.scrollTop`), readingPositionBeforeZoom, 'zooming and closing do not change the reading position');
+    assert.ok(await evaluate(panesStayPut), 'zooming and closing do not move the reading columns');
+
+    const imageCenter = selector => evaluate(`(() => {
+      const rect = ${selector}.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    })()`);
+    const clickAt = async point => {
+      await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+    };
+    const wheelOnImage = async deltaY => {
+      const point = await imageCenter(dialogImage);
+      await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY });
+    };
+    const zoomPercentage = `Number.parseInt(${zoomControls}?.textContent.trim() ?? '', 10)`;
+    await clickAt(await imageCenter(scanImage));
+    await waitFor(`${dialogImage}?.naturalWidth > 0 && ${zoomPercentage} === 100 && ${animationsSettled}`);
+    await wheelOnImage(120);
+    await waitFor(`!!${dialog} && ${zoomPercentage} === 100 && ${animationsSettled}`);
+    await wheelOnImage(-120);
+    await waitFor(`${zoomPercentage} > 100 && ${animationsSettled}`);
+    await wheelOnImage(120);
+    await waitFor(`!!${dialog} && ${zoomPercentage} === 100 && ${animationsSettled}`);
+    await wheelOnImage(-120);
+    await waitFor(`${zoomPercentage} > 100 && ${animationsSettled}`);
+
+    const dragStart = await imageCenter(dialogImage);
+    const dragEnd = { x: dragStart.x + 36, y: dragStart.y + 12 };
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...dragStart, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...dragEnd, buttons: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...dragEnd, button: 'left', buttons: 0, clickCount: 1 });
+    await waitFor(`!!${dialog} && ${zoomPercentage} > 100 && ${animationsSettled}`);
+
+    await clickAt(await imageCenter(dialogImage));
+    await waitFor(`!${dialog} && document.activeElement === ${scanImageLink}`);
+    assert.equal(await evaluate(`${scanImage}.src`), secondImageSrc, 'clicking the enlarged image returns to the same scan');
+    assert.equal(await evaluate(`${article}.scrollTop`), readingPositionBeforeZoom, 'the wheel and clicks leave the matching passage in place');
+    assert.ok(await evaluate(panesStayPut), 'returning from the enlarged image leaves the reading columns in place');
+
     await evaluate(`${previousScan}.click()`);
     await waitFor(`${scanPage} === '1 / 2' && ${scanImage}?.src === ${JSON.stringify(firstImageSrc)} && ${textAtReadingPosition(firstText)}`);
     assert.ok(await evaluate(panesStayPut), 'choosing the previous image only moves the right text to its matching section');
@@ -486,21 +658,11 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     await waitFor(`${scanVisible} && Math.abs(${articleWidth} - ${narrowWidth}) < 1 && ${sameParagraphAtReadingLine}`);
     assert.ok(await evaluate(panesStayPut), 'restoring the scan keeps the document, directory and reading position in place');
 
-    await evaluate(`${scanVisibility}.click()`);
-    await waitFor(scanHidden);
-    await evaluate(scrollToSecondText);
-    const endOfText = `${article}.scrollHeight - ${article}.clientHeight - ${article}.scrollTop <= 1`;
-    await waitFor(`${textAtReadingPosition(secondText)} && ${endOfText}`);
-    await evaluate(`${scanVisibility}.click()`);
-    await waitFor(`${scanVisible} && ${scanPage} === '2 / 2' && ${scanImage}?.naturalWidth > 0 && ${textAtReadingPosition(secondText)} && ${endOfText}`);
-    assert.notEqual(await evaluate(`${scanImage}.src`), firstImageSrc, 'restoring the scan shows the page reached while reading with it hidden');
-    assert.ok(await evaluate(panesStayPut), 'restoring the current scan leaves the document and the other columns in place');
-
     continuationRequests.length = 0;
     await call('Page.navigate', { url: preview.origin + chapterWithScans });
     await waitFor(`${scanPage} === '1 / 1' && !${secondText} && !${nextScan}.disabled`);
     await evaluate(`${nextScan}.click()`);
-    await waitFor(`${scanPage} === '2 / 2' && ${scanImage}?.naturalWidth > 0 && ${textAtReadingPosition(secondText)}`);
+    await waitFor(`${scanPage} === '2 / 2' && ${visibleScan} && ${textAtReadingPosition(secondText)}`);
     assert.deepEqual(continuationRequests, [['yingshi', 1]], 'the scan control loads one adjacent fragment');
     await evaluate(`(() => {
       const original = window.fetch;
@@ -518,5 +680,72 @@ test('V3 classical reader keeps image position fixed and synchronizes it with in
     await waitFor(`!!${partThree} && !${nextScan}.disabled`);
     assert.equal(await evaluate(`!${partFour} && ${scanPage} === '2 / 2' && ${textAtReadingPosition(secondText)}`), true);
     assert.deepEqual(continuationRequests, [['yingshi', 1], ['yingshi', 2]], 'a fragment without another scan does not trigger a whole-chapter search');
+
+    await evaluate(`${article}.querySelector('[data-book-continue="later"]').click()`);
+    await waitFor(`!!${figureText} && ${scanPage} === '2 / 3' && ${visibleScan}`);
+    assert.deepEqual(continuationRequests, [['yingshi', 1], ['yingshi', 2], ['yingshi', 3]], 'the illustration loads with its corresponding chapter fragment');
+    assert.equal(await evaluate(rightImages), 0, 'loading an ordinary illustration does not insert an image element in the right column');
+
+    await evaluate(scrollToText(figureText));
+    await waitFor(`${scanPage} === '3 / 3' && ${visibleScan} && ${textAtReadingPosition(figureText)}`);
+    const figureImageSrc = await evaluate(`${scanImage}.src`);
+    assert.notEqual(figureImageSrc, firstImageSrc);
+    assert.notEqual(figureImageSrc, secondImageSrc);
+    assert.equal(await evaluate(`${scanImage}.alt`), '独立正文插图');
+    assert.equal(await evaluate(rightImages), 0, 'the illustration at the matching passage appears only in the middle pane');
+    assert.ok(await evaluate(panesStayPut), 'the middle illustration replaces the scan without moving either adjacent column or the document');
+
+    await evaluate(scrollToSecondText);
+    await waitFor(`${scanPage} === '2 / 3' && ${visibleScan} && ${scanImage}.src === ${JSON.stringify(secondImageSrc)}`);
+    await evaluate(`${article}.scrollTo({ top: 0, behavior: 'instant' })`);
+    await waitFor(`${scanPage} === '1 / 3' && ${visibleScan} && ${scanImage}.src === ${JSON.stringify(firstImageSrc)}`);
+
+    await evaluate(`${scanVisibility}.click()`);
+    await waitFor(scanHidden);
+    await evaluate(`${article}.scrollTo({ top: ${article}.scrollHeight, behavior: 'instant' })`);
+    const endOfText = `${article}.scrollTop > 0 && ${article}.scrollHeight - ${article}.clientHeight - ${article}.scrollTop <= 1`;
+    const reachedFigureText = `${figureText}.getBoundingClientRect().top < ${article}.getBoundingClientRect().bottom`;
+    await waitFor(`${reachedFigureText} && ${endOfText}`);
+    await evaluate(`${scanVisibility}.click()`);
+    await waitFor(`${scanVisible} && ${scanPage} === '3 / 3' && ${visibleScan} && ${reachedFigureText} && ${endOfText}`);
+    assert.equal(await evaluate(`${scanImage}.src`), figureImageSrc, 'restoring the scan shows the illustration reached while reading with it hidden');
+    assert.ok(await evaluate(panesStayPut), 'restoring the current scan leaves the document and the other columns in place');
+
+    const chapterAddress = JSON.stringify(chapter);
+    const scanChapterAddress = JSON.stringify(chapterWithScans);
+    const selectChapter = address => `[...${directory}.querySelectorAll('a')].find(link => link.getAttribute('href') === ${address}).click()`;
+    await evaluate(scrollToSecondText);
+    await waitFor(`${article}.scrollTop > 100`);
+    await evaluate(selectChapter(chapterAddress));
+    await waitFor(`location.pathname === ${chapterAddress} && !!${original} && ${article}.scrollTop === 0 && scrollY === 0`);
+    await evaluate(selectChapter(scanChapterAddress));
+    await waitFor(`location.pathname === ${scanChapterAddress} && !!${firstText} && ${article}.scrollTop === 0 && scrollY === 0`);
+
+    const pairedChapter = '/resources/local-zhuangzi/yingshi-pair';
+    const pairedText = `${article}?.querySelector('[data-book-block="local-scan-pair-text"]')`;
+    await call('Page.navigate', { url: preview.origin + pairedChapter });
+    await waitFor(`location.pathname === ${JSON.stringify(pairedChapter)} && !!${pairedText} && ${scanPage} === '1 / 2' && ${visibleScan}`);
+    assert.deepEqual(await evaluate(`[...${article}.querySelectorAll('[data-classical-scan-start]')].map(anchor => anchor.dataset.classicalScanAnchor)`), ['0'], 'the two images have one shared text position');
+    const firstPairedImage = await evaluate(`${scanImage}.src`);
+    await evaluate(`${nextScan}.click()`);
+    await waitFor(`${scanPage} === '2 / 2' && ${visibleScan} && ${textAtReadingPosition(pairedText)}`);
+    const secondPairedImage = await evaluate(`${scanImage}.src`);
+    const pairedScrollTop = await evaluate(`${article}.scrollTop`);
+    const pairedImageHref = await evaluate(`${scanImageLink}.getAttribute('href')`);
+    assert.notEqual(secondPairedImage, firstPairedImage);
+
+    await evaluate(`${scanImageLink}.click()`);
+    await waitFor(`${dialogImage}?.naturalWidth > 0 && !!${zoomControls}`);
+    const initialPaneWidth = await evaluate(`${article}.clientWidth`);
+    await evaluate(`(() => {
+      const workspace = ${grid};
+      workspace.style.inlineSize = (workspace.clientWidth - 20) + 'px';
+    })()`);
+    await waitFor(`${article}.clientWidth < ${initialPaneWidth}`);
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))');
+    assert.equal(await evaluate(scanPage), '2 / 2', 'a resize preserves the manually selected second image for the passage');
+    assert.equal(await evaluate(`${scanImage}.src`), secondPairedImage);
+    assert.equal(await evaluate(`${article}.scrollTop`), pairedScrollTop);
+    assert.ok(await evaluate(`!!${dialog} && (${dialogImage}.getAttribute('src') === ${JSON.stringify(pairedImageHref)} || ${dialogImage}.src === ${JSON.stringify(secondPairedImage)})`), 'the same image remains open in the zoom dialog after the resize');
   });
 });

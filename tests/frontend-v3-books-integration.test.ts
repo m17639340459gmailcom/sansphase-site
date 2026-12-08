@@ -132,7 +132,7 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     assert.match(chapter, /LOCAL VIP CHAPTER TWO/);
     assert.doesNotMatch(chapter, /data-book-vip-access/);
     const heading = chapter.match(/<header data-article-heading[^>]*>(.*?)<\/header>/s)?.[1] ?? '';
-    assert.match(heading, /data-article-cover/);
+    assert.doesNotMatch(heading, /data-article-cover|<img\b/, 'the classical reading column begins with text');
     assert.match(heading, /data-article-context.*本地联调 · VIP 阅读测试.*目录第 2 项.*本书发布于/s);
     assert.match(heading, /data-article-duration[^>]*>阅读约 \d+ 分钟/);
     const overview = await page(`/resources/${vipBook}`, cookie);
@@ -226,6 +226,9 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     const originalText = '河上觀書，辨其文義。';
     const explanationText = '這一段說明試讀本的含義。';
     const privateText = '古籍正式章節私有文字。';
+    const manyScanOriginal = '同一段原文之前附有十三頁影印。';
+    const manyScanCommentary = '第一段解读应随篇首正文一同显示。';
+    const deepContinuation = '第三个分片留到读者继续阅读。';
     const slug = 'author-classical-preview';
     const resource = `/resources/${slug}`;
     const details = {
@@ -240,6 +243,13 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
         '<section data-book-chapter="locked" data-book-title="正式章">',
         `<img data-book-role="scan" src="${privateScan.url}" alt="正式章影像">`,
         `<p data-book-role="original">${privateText}</p>`,
+        '</section>',
+        '<section data-book-chapter="many-scans" data-book-title="多圖篇">',
+        ...Array.from({ length: 13 }, (_, index) =>
+          `<figure><img data-book-role="scan" src="${privateScan.url}" alt="影印第${index + 1}頁"><figcaption>异版参考书影第${index + 1}页</figcaption></figure>`),
+        `<p data-book-role="original" data-book-block="many-scans-original">${manyScanOriginal}</p>`,
+        `<p data-book-role="commentary">${manyScanCommentary}</p>`,
+        ...Array.from({ length: 12 }, (_, index) => `<p>${index + 1}：${deepContinuation}</p>`),
         '</section>',
       ].join(''),
     };
@@ -262,8 +272,10 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
         assert.equal(DomUtils.textContent(explanation).trim(), commentary);
       }
       const inlineImages = DomUtils.getElementsByTagName('img', article.children);
-      assert.ok(inlineImages.every(image => !image.attribs.src.startsWith(scanSource)), 'scans are not duplicated in the running text');
-      if (figureSource) assert.ok(inlineImages.some(image => image.attribs.src.startsWith(`${figureSource}?`)), 'ordinary illustrations stay inline');
+      assert.equal(inlineImages.length, 0, 'the reading column contains no images');
+      const anchors = DomUtils.findAll(node => Object.hasOwn(node.attribs, 'data-classical-scan-anchor'), article.children);
+      assert.deepEqual(anchors.map(node => node.attribs['data-classical-scan-anchor']), figureSource ? ['0', '1'] : ['0']);
+      if (figureSource) assert.ok(html.includes(figureSource), 'the second image belongs to the authorized viewer');
       return zoom.attribs.href;
     }
 
@@ -290,6 +302,28 @@ test('V3 resource centre uses existing chapter, reader and VIP permissions', { s
     const protectedImage = assertChapter(allowed, `/api/media/${privateScan.id}`, privateText);
     assert.equal((await get(protectedImage, vipCookie)).status, 200);
     assert.equal((await get(protectedImage, ordinaryCookie)).status, 404);
+
+    const manyScanPath = `${resource}/many-scans`;
+    const partApi = `/api/content?view=book-part&kind=resource-center&id=${slug}&chapter=many-scans`;
+    const plainOpening = await (await get(partApi, vipCookie)).json() as { html: string; parts: number };
+    assert.ok(plainOpening.parts >= 3);
+    assert.doesNotMatch(plainOpening.html, /同一段原文|第一段解读/, 'the service fixture starts with a scan-only fragment');
+    const expandedOpening = parseDocument(await page(manyScanPath, vipCookie));
+    const openingScan = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-classical-scan'), expandedOpening.children);
+    const openingArticle = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-article-reader'), expandedOpening.children);
+    assert.ok(openingScan && openingArticle);
+    assert.equal(DomUtils.getElementsByTagName('img', openingScan.children).length, 1, 'only the active scan is rendered');
+    assert.equal(DomUtils.getElementsByTagName('img', openingArticle.children).length, 0);
+    const openingParts = DomUtils.findAll(node => Object.hasOwn(node.attribs, 'data-book-part'), openingArticle.children);
+    assert.deepEqual(openingParts.map(node => node.attribs['data-book-part']), ['0', '1']);
+    assert.match(DomUtils.textContent(openingParts[1]), /同一段原文.*第一段解读/s);
+    assert.doesNotMatch(DomUtils.textContent(openingArticle), /12：第三个分片留到读者继续阅读/);
+    assert.ok(DomUtils.findOne(node => node.attribs['data-book-continue'] === 'later', openingArticle.children));
+    assert.doesNotMatch(await page(`${manyScanPath}?part=1`, vipCookie), /同一段原文|第一段解读/, 'explicit part navigation is left intact');
+    const anchored = await page(`${manyScanPath}?block=many-scans-original&offset=0`, vipCookie);
+    assert.match(anchored, /data-book-part="1"/);
+    assert.doesNotMatch(anchored, /data-book-part="0"/, 'returning to a saved text position must not append the first fragment');
+    assert.doesNotMatch(await page(manyScanPath, ordinaryCookie), /同一段原文|第一段解读/);
   });
 
   const { readerId } = preview.fixtures;

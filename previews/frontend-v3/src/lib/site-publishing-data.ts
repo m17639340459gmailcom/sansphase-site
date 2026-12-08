@@ -13,6 +13,7 @@ const resourceDaySchema = z.object({
   software: z.int().nonnegative(),
 });
 const activitySchema = z.object({ resourceActivity: z.object({ days: z.array(resourceDaySchema) }) });
+const readingTotalSchema = z.object({ resourceActivity: z.object({ readingTotal: z.int().nonnegative() }) });
 const notesSchema = z.object({ items: z.array(z.unknown()), totalPublished: z.int().nonnegative() });
 const pageItemSchema = z.object({ id: z.string().min(1) }).loose();
 const notesPageSchema = notesSchema.extend({
@@ -167,6 +168,12 @@ export async function loadSitePublishingData({ siteOrigin, translations, activit
     readPublic(request ?? fetch, activityUrl, AbortSignal.timeout(READ_TIMEOUT_MS)),
   ]);
   const notes = parseSiteNotes(notesBody, today, { siteOrigin: linkOrigin ?? siteOrigin, translations });
-  const featured: HomeFeatures | null = includeFeatured ? featuredSchema.safeParse(activityBody).data?.featured ?? null : null;
-  return { notes: notes?.cards ?? [], noteTotal: notes?.total ?? null, activity: parseResourceActivity(activityBody, today), ...(includeFeatured ? { featured } : {}) };
+  const activity = parseResourceActivity(activityBody, today);
+  const publishing: SitePublishing = { notes: notes?.cards ?? [], noteTotal: notes?.total ?? null, activity };
+  if (includeFeatured) {
+    const featured: HomeFeatures | null = featuredSchema.safeParse(activityBody).data?.featured ?? null;
+    const resourceReadingTotal = activity && (readingTotalSchema.safeParse(activityBody).data?.resourceActivity.readingTotal ?? null);
+    return { ...publishing, featured, resourceReadingTotal };
+  }
+  return publishing;
 }

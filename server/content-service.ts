@@ -55,6 +55,7 @@ const isTrialImage = (image: ImageSize | undefined) =>
 
 type ResourceActivityKind = 'resourceCenter' | 'materials' | 'works' | 'software';
 type ResourceActivityDay = { date: string } & Record<ResourceActivityKind, number>;
+export const githubGuideSlug = 'github-beginners-complete-guide';
 const resourceActivityKinds = new Map<string, ResourceActivityKind>([
   ['resource-center', 'resourceCenter'], ['resources', 'materials'], ['works', 'works'], ['software', 'software'],
 ]);
@@ -78,6 +79,7 @@ function summarizeLibrary(library: ContentRow[], serveCovers: boolean) {
   const now = Date.now();
   const firstPublication = new Map<string, { kind: ResourceActivityKind; date: string }>();
   const picks = new Map<string, { row: ContentRow; title: string; time: number }>();
+  let guidePublished = false;
   for (const row of library) {
     if (!row.kind || !row.id) continue;
     const kind = resourceActivityKinds.get(row.kind);
@@ -90,13 +92,17 @@ function summarizeLibrary(library: ContentRow[], serveCovers: boolean) {
 
     const title = row.title?.trim();
     if (!title || !row.slug || !validBlogSlug(row.slug)) continue;
+    if (kind === 'materials' && row.slug === githubGuideSlug) guidePublished = true;
     const pick = picks.get(row.kind);
     if (!pick || time > pick.time || (time === pick.time && row.slug < pick.row.slug)) picks.set(row.kind, { row, title, time });
   }
   const totals = new Map<string, ResourceActivityDay>();
+  // Only the GitHub guide from the former materials catalogue is on the resource shelf.
+  let readingTotal = Number(guidePublished);
   for (const { kind, date } of firstPublication.values()) {
     const day = totals.get(date) ?? { date, resourceCenter: 0, materials: 0, works: 0, software: 0 };
     day[kind]++;
+    if (kind === 'resourceCenter') readingTotal++;
     totals.set(date, day);
   }
   const featured: Partial<Record<LibraryKind, HomeCard>> = {};
@@ -110,7 +116,7 @@ function summarizeLibrary(library: ContentRow[], serveCovers: boolean) {
     }
     featured[kind as LibraryKind] = card;
   }
-  const resourceActivity = { days: [...totals.values()].sort((left, right) => left.date.localeCompare(right.date)) };
+  const resourceActivity = { days: [...totals.values()].sort((left, right) => left.date.localeCompare(right.date)), readingTotal };
   return { resourceActivity, featured, homeCoverMedia };
 }
 
