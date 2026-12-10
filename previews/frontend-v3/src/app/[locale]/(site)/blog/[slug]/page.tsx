@@ -36,6 +36,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const brand = localize(SANSPHASE_NAME, locale);
   const integrated = "bodyHTML" in post;
   const allowIndex = integrated && isPublishedSiteOrigin(siteOrigin);
+  const path = "/blog/" + slug;
+  // The locale switch translates the frame; the published article keeps its original language.
+  const canonical = localizedPath(integrated ? post.locale : locale, path);
   const author = integrated ? brand : locale === "en" ? "Demo author" : "演示作者";
   return {
     title: { absolute: `${post.title} · ${brand}` },
@@ -45,11 +48,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     keywords: post.tags,
     robots: { index: allowIndex, follow: allowIndex },
     alternates: {
-      canonical: localizedPath(locale, `/blog/${slug}`),
-      languages: languageAlternates(`/blog/${slug}`),
+      canonical,
+      languages: integrated ? undefined : languageAlternates(path),
     },
     openGraph: {
       type: "article",
+      url: canonical,
       title: post.title,
       description: post.description,
       publishedTime: post.date,
@@ -102,7 +106,7 @@ export default async function BlogPostPage({ params }: Props) {
     inLanguage: post.locale === "en" ? "en" : "zh-CN",
     author: { "@type": "Person", name: author },
     keywords: post.tags.join(", "),
-    url: absoluteUrl(locale, `/blog/${slug}`),
+    url: absoluteUrl(integrated ? post.locale : locale, "/blog/" + slug),
   };
 
   return (

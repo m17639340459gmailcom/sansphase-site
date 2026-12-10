@@ -94,9 +94,11 @@ export function publicBlogDocument(html: string, item: ArticleItem, options: { s
   return render(document, { encodeEntities: 'utf8' });
 }
 
-export function publicBlogSitemap(notes: readonly Pick<ArticleItem, 'id'>[], siteOrigin: string): string {
+export function publicBlogSitemap(notes: readonly Pick<ArticleItem, 'id'>[], siteOrigin: string, includeAbout = false): string {
   const origin = shareOrigin(siteOrigin);
-  const addresses = new Set([origin + '/', ...notes.filter(note => validBlogSlug(note.id)).map(note => origin + blogPath(note.id))]);
+  const pages = [origin + '/'];
+  if (includeAbout && origin === 'https://www.sansphase.com') pages.push(origin + '/about');
+  const addresses = new Set([...pages, ...notes.filter(note => validBlogSlug(note.id)).map(note => origin + blogPath(note.id))]);
   // No fabricated lastmod: the current public projection has publication dates,
   // not the timestamp of the latest meaningful edit.
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'

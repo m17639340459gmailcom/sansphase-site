@@ -315,7 +315,7 @@ export function createPreviewServer({
           // matters when many visitors or bots request book/article URLs.
           let snapshot = (await contentService.snapshot()).data;
           if (path === '/sitemap.xml') {
-            const xml = publicBlogSitemap(snapshot.notes || [],siteOrigin);
+            const xml = publicBlogSitemap(snapshot.notes || [], siteOrigin, mainFrontend === 'v3');
             res.setHeader('Content-Type','application/xml; charset=utf-8');
             res.setHeader('Content-Length',Buffer.byteLength(xml));
             res.end(req.method === 'HEAD' ? undefined : xml); return;

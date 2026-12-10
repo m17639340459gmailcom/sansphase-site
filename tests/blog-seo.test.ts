@@ -12,7 +12,7 @@ const image = '12345678-1234-1234-1234-123456789012';
 const title = '公开文章 "标题" <script>不是脚本</script>';
 const summary = '简介 </script><script>危险</script> & "引号"';
 
-async function fixture(t: test.TestContext, options: { communityOnly?: boolean; cdn?: boolean; music?: boolean; code?: boolean } = {}) {
+async function fixture(t: test.TestContext, options: { communityOnly?: boolean; cdn?: boolean; music?: boolean; code?: boolean; mainFrontend?: 'v1' | 'v3' } = {}) {
   const root = await mkdtemp(resolve(tmpdir(), 'sansphase-blog-seo-'));
   let template = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
   if (options.cdn) template = template.replace('<html ', '<html data-static-base="https://static.example/assets/site/123/" ')
@@ -40,6 +40,7 @@ async function fixture(t: test.TestContext, options: { communityOnly?: boolean; 
     } as unknown as NonNullable<Parameters<typeof createContentService>[0]['store']>,
   });
   const server = createPreviewServer({ root, siteOrigin: origin, contentService: service, communityOnly: options.communityOnly,
+    mainFrontend: options.mainFrontend,
     authorService: { identity: async (req: {headers: {cookie?: string}}) => {
       if (identityWait) { const wait = identityWait; identityWait = undefined; wait.entered(); await wait.block; }
       return req.headers.cookie === 'owner=1' ? { name: 'Owner secret' } : null;
@@ -156,6 +157,16 @@ test('dynamic sitemap contains only current public canonical articles and config
   assert.ok(!robots.includes('Disallow: /share/'));
   env.withdraw();
   assert.ok(!(await (await env.get('/sitemap.xml', { headers: { 'If-None-Match': '*' } })).text()).includes('/blog/hello-world'));
+});
+
+test('V3 sitemap adds only the public About archive to the existing public entries', async t => {
+  const env = await fixture(t, { mainFrontend: 'v3' });
+  const response = await env.get('/sitemap.xml');
+  assert.equal(response.status, 200);
+  const dom = new JSDOM(await response.text(), { contentType: 'text/xml' });
+  t.after(() => dom.window.close());
+  assert.deepEqual([...dom.window.document.querySelectorAll('loc')].map(node => node.textContent),
+    [origin + '/', origin + '/about', origin + '/blog/hello-world']);
 });
 
 test('publication read failure is retryable and community hosts do not gain public blog access', async t => {

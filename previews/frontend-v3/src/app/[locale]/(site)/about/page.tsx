@@ -25,7 +25,8 @@ import { routing } from "@/i18n/routing";
 import { demoAboutPublications, siteAboutPublications, type AboutPublicationSearch } from "@/lib/about-publications";
 import { getSiteArticleIndex } from "@/lib/sansphase-blog";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
-import { siteBackendOrigin } from "@/lib/site-backend";
+import { siteOrigin } from "@/i18n/paths";
+import { isPublishedSiteOrigin, siteBackendOrigin } from "@/lib/site-backend";
 import { cn } from "@/lib/utils";
 
 type Props = { params: Promise<{ locale: string }> };
@@ -41,7 +42,11 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "About" });
-  return sansphasePageMetadata(locale, sansphaseLinks.about, t("eyebrow"), t("intro"));
+  const allowIndex = locale === routing.defaultLocale && Boolean(siteBackendOrigin()) && isPublishedSiteOrigin(siteOrigin);
+  return {
+    ...sansphasePageMetadata(locale, sansphaseLinks.about, t("eyebrow"), t("intro")),
+    robots: { index: allowIndex, follow: allowIndex },
+  };
 }
 
 export default async function AboutPage({ searchParams }: { searchParams: Promise<AboutPublicationSearch> }) {

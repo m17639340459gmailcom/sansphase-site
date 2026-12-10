@@ -196,6 +196,17 @@ test('V3 reads a real local publication and the existing share card returns to t
     const visible = DomUtils.innerText(elements);
     assert.ok(visible.includes('無相'));
     assert.ok(!visible.includes('演示作者'));
+    const canonicalUrl = site.origin + '/blog/' + slug;
+    const translated = await fetch(site.origin + '/en/blog/' + slug);
+    assert.equal(translated.status, 200, site.diagnostics());
+    for (const page of [elements, parseDocument(await translated.text()).children]) {
+      const canonicalLink = DomUtils.findOne(node => node.name === 'link' && node.attribs.rel === 'canonical', page);
+      assert.equal(canonicalLink?.attribs.href, canonicalUrl);
+      assert.equal(DomUtils.findAll(node => node.name === 'link' && node.attribs.rel === 'alternate' && Boolean(node.attribs.hreflang), page).length, 0);
+      const schema = DomUtils.findOne(node => node.name === 'script' && node.attribs.type === 'application/ld+json', page);
+      assert.ok(schema);
+      assert.equal(JSON.parse(DomUtils.textContent(schema)).url, canonicalUrl);
+    }
     const heading = DomUtils.findOne(node => Object.hasOwn(node.attribs, 'data-article-heading'), elements);
     assert.ok(heading);
     assert.ok(DomUtils.findOne(node => node.name === 'img' && node.attribs.src === item.coverSrc, heading.children));
@@ -252,6 +263,9 @@ test('V3 About archive uses published notes and retains filters and localized de
       const document = await response.text();
       const archive = document.match(/<section\b[^>]*\bid="blog"[^>]*>[\s\S]*?<\/section>/)?.[0];
       assert.ok(archive, `missing #blog on ${path}`);
+      const nodes = parseDocument(document).children;
+      const robots = DomUtils.findOne(node => node.name === 'meta' && node.attribs.name === 'robots', nodes);
+      assert.match(robots?.attribs.content ?? '', /noindex/, 'local About previews stay excluded');
       return { document, archive };
     };
 
