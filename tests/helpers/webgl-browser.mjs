@@ -23,13 +23,19 @@ export async function evaluateInWebGLBrowser(browserPath, expression, pageUrl = 
   const stopped = new Promise(resolve => browser.once('exit', resolve));
   try {
     let port;
-    for (let i = 0; i < 100; i++) {
+    // A cold Linux runner may need more than ten seconds for the first
+    // Chrome profile. Stop immediately on exit, before running any assertion.
+    const deadline = performance.now() + 30_000;
+    while (performance.now() < deadline) {
       if (launchError) throw launchError;
+      if (browser.exitCode !== null || browser.signalCode !== null) {
+        throw new Error(`Test browser exited during startup (${browser.exitCode ?? browser.signalCode})`);
+      }
       port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(s => s.split('\n')[0], () => null);
       if (port) break;
       await delay(100);
     }
-    if (!port) throw new Error('Test browser did not start');
+    if (!port) throw new Error('Test browser did not start in 30 seconds');
     const tabs = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
     socket = new WebSocket(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
