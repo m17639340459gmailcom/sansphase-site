@@ -5,6 +5,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+// SmoothScroll uses native scrolling without a fine pointer or with reduced
+// motion. The wheel tests still exercise real input in both modes.
+export const v3ScrollReady = `(matchMedia('(pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  ? document.documentElement.matches('.lenis:not(.lenis-stopped)')
+  : !document.documentElement.matches('.lenis, .lenis-stopped') && getComputedStyle(document.documentElement).overflowY !== 'hidden')`;
+
 export async function evaluateInWebGLBrowser(browserPath, expression, pageUrl = 'about:blank', beforeEvaluate) {
   const prefix = join(tmpdir(), 'sansphase-webgl-test-');
   const profile = await mkdtemp(prefix);

@@ -58,7 +58,7 @@ test(
             width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
           });
           await call("Page.navigate", { url: preview.origin + "/preview-login" });
-          await wait("!!document.querySelector('#login')", "preview login loaded");
+          await wait("document.readyState === 'complete' && !!document.querySelector('#login')", "preview login loaded");
           await evaluate("document.querySelector('#login button').click()");
           await wait(hub, "demo login opens original author hub");
           const initial = await evaluate(`({
@@ -72,16 +72,19 @@ test(
           assert.equal(initial.mainPreview, "1");
           assert.equal(initial.originalTheme, true);
           assert.equal(initial.originalStyles, true);
-          assert.deepEqual(initial.entries, ['announcements','articles','works','resources','software','resource-center','profile','background','music','appearance','admin']);
+          assert.deepEqual(initial.entries, ['announcements','articles','works','software','resource-center','profile','background','music','appearance','admin']);
           assert.equal(initial.overflow, false);
           await evaluate(`window.testWait=async fn=>{for(let i=0;i<120;i++){if(fn())return;await new Promise(r=>setTimeout(r,40));}throw Error('UI state wait timed out: '+document.body.innerText.slice(-1400));};window.testValue=(selector,value)=>{const node=document.querySelector(selector);Object.getOwnPropertyDescriptor(node.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}));};`);
           const edited = await evaluate(`(async()=>{
             const result={kinds:[],settings:[],book:false};
             const hub=()=>!!document.querySelector('.author-hub-heading');
-            for(const kind of ['articles','works','resources','software','resource-center','announcements']){
+            for(const kind of ['articles','works','software','resource-center','announcements']){
               document.querySelector('[data-author-open="'+kind+'"]').click();
-              await testWait(()=>document.querySelector('.author-item-list[aria-busy="false"] [data-edit]'));
-              document.querySelector('[data-edit]').click();
+              const editButton = kind === 'resource-center'
+                ? '[data-author-library][aria-busy="false"] [data-library-edit]:not(:disabled)'
+                : '.author-item-list[aria-busy="false"] [data-edit]';
+              await testWait(()=>document.querySelector(editButton));
+              document.querySelector(editButton).click();
               await testWait(()=>document.querySelector('#author-dialog input[name="title"]'));
               if(kind==='articles'){
                 testValue('#author-dialog input[name="title"]','原作者面板浏览器验证文章');
@@ -92,7 +95,7 @@ test(
               }
               if(kind==='resource-center')result.book=!!document.querySelector('.author-book-chapters');
               if(kind!=='articles')document.querySelector('[data-author-back]').click();
-              await testWait(()=>document.querySelector('.author-item-list[aria-busy="false"] [data-edit]'));
+              await testWait(()=>document.querySelector(editButton));
               if(kind==='articles')result.published=document.querySelector('.author-item-list').textContent.includes('原作者面板浏览器验证文章');
               result.kinds.push(kind);
               document.querySelector('[data-author-back]').click();await testWait(hub);
@@ -107,7 +110,7 @@ test(
           })()`);
           assert.equal(edited.published, true);
           assert.equal(edited.book, true);
-          assert.equal(edited.kinds.length, 6);
+          assert.deepEqual(edited.kinds, ['articles','works','software','resource-center','announcements']);
           assert.equal(edited.settings.length, 4);
           if (process.env.ADMIN_SCREENSHOTS === "1")
             await writeFile(".local/main-admin-original-hub.png", Buffer.from((await call("Page.captureScreenshot", { format: "png" })).data,"base64"));

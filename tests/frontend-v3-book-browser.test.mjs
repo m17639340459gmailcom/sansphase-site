@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFrontendIntegrationPreview } from '../scripts/preview-frontend-integration.ts';
-import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
+import { evaluateInWebGLBrowser, v3ScrollReady } from './helpers/webgl-browser.mjs';
 
 const build = process.env.SANSPHASE_TEST_V3_BUILD;
 const browser = process.env.SANSPHASE_UI_TEST_BROWSER;
@@ -180,7 +180,7 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
 
     const publicChapter = `/resources/${preview.fixtures.slugs.publicBook}/local-one`;
     await call('Page.navigate', { url: preview.origin + publicChapter });
-    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && document.readyState === 'complete' && !!document.querySelector('[data-book-directory] details') && document.documentElement.matches('.lenis:not(.lenis-stopped)')`);
+    await waitFor(`location.pathname === ${JSON.stringify(publicChapter)} && document.readyState === 'complete' && !!document.querySelector('[data-book-directory] details') && ${v3ScrollReady}`);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const shortDirectory = await evaluate(`(() => {
       const pane = document.querySelector('[data-book-directory]');
@@ -223,8 +223,9 @@ test('V3 preserves bookmarks, follows book subsections and offers author contact
     const chapterNav = `document.querySelector('nav a[href="${publicChapter}"][aria-current="page"]').closest('nav')`;
     const currentLink = `${chapterNav}.querySelector('[aria-current="location"]')`;
     await scrollToSubsection(2);
-    assert.ok(await evaluate(`${chapterNav}.getBoundingClientRect().bottom <= innerHeight`), 'sticky directory fits in the viewport');
     await waitFor(`${currentLink}?.getAttribute('href').endsWith('?block=local-toc-2&offset=0')`);
+    // Chrome can update 100dvh one frame after the viewport resize.
+    await waitFor(`getComputedStyle(${chapterNav}).position === 'sticky' && ${chapterNav}.getBoundingClientRect().bottom <= innerHeight`);
     const beforeFollow = await scrollToSubsection(4);
     await waitFor(`${currentLink}?.getAttribute('href').endsWith('?block=local-toc-4&offset=0')`);
     assert.ok(await evaluate(`(() => {

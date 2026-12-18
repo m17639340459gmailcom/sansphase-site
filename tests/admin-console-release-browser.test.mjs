@@ -111,7 +111,7 @@ test('release assets reuse the original verified login, retain owner destination
           await evaluate(`document.querySelector('[href="#/author-panel"]').click()`);
           await wait(`!!document.querySelector('.author-hub-heading')`, 'original author hub opens');
           assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.author-menu-grid [data-author-open]'), el=>el.dataset.authorOpen)`),
-            ['announcements','articles','works','resources','software','resource-center','profile','background','music','appearance','admin']);
+            ['announcements','articles','works','software','resource-center','profile','background','music','appearance','admin']);
           await evaluate(`document.querySelector('[data-author-open="admin"]').click()`);
           await wait(`location.pathname==='/admin-console/'&&!!document.querySelector('[data-testid="reader-table"] tbody tr')`, 'original hub returns to release console');
           await call('Page.navigate', { url: origin + '/#/admin' });

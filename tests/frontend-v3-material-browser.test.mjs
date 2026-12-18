@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createFrontendIntegrationPreview } from '../scripts/preview-frontend-integration.ts';
-import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
+import { evaluateInWebGLBrowser, v3ScrollReady } from './helpers/webgl-browser.mjs';
 
 const build = process.env.SANSPHASE_TEST_V3_BUILD;
 const browser = process.env.SANSPHASE_UI_TEST_BROWSER;
@@ -55,7 +55,8 @@ test('V3 wheel reads to the bottom and back after opening the GitHub guide from 
       assert.equal(installed.success, true);
       await call('Page.navigate', { url: preview.origin });
       // Readers cannot click through the homepage curtain while it owns the scroll lock.
-      await waitFor(`!!document.querySelector(${card}) && document.documentElement.matches('.lenis:not(.lenis-stopped):not([data-intro="play"]):not([data-intro="opening"])')`);
+      await waitFor(`!!document.querySelector('[data-home-intro-ready]') && !!document.querySelector(${card}) && ${v3ScrollReady}
+        && !document.documentElement.matches('[data-intro="play"], [data-intro="opening"]')`);
       await read(`document.querySelector(${card}).scrollIntoView({ block: 'center', behavior: 'instant' })`);
       assert.ok(await read('scrollY') > 300, 'the article opens from a scrolled home page');
       const initialDocument = await read('performance.timeOrigin');
