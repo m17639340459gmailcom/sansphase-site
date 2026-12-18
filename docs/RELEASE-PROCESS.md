@@ -4,7 +4,7 @@
 
 ## 一个源码入口
 
-修改 src、server 及共享模块 → pnpm build → pnpm test → pnpm release:prepare。不要编辑 dist，不要用网址中的 v 参数冒充实际运行版本。
+主站从已核对的提交执行 `node scripts/prepare-publication.mjs --frontend=v3`，在新目录按[交付说明](FRONTEND-DELIVERY.md)验证源码、构建 V3 并准备运行包。不要编辑 dist，不要用网址中的 v 参数冒充实际运行版本。
 
 构建先在空目录完成校验，再替换 dist。build-info.json 记录版本、内容摘要和每个公开文件的 SHA-256；正式启动校验清单，/healthz 返回运行版本。健康检查不返回账号、数据库路径或异常详情。
 

@@ -35,16 +35,6 @@ const loopbacks = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const run = promisify(execFile);
 type PreviewReady = { type: 'ready'; origin: string; address: AddressInfo; fixtures: FrontendIntegrationFixtures };
 type CapturedMail = { to: string; subject: string; html: string; text: string; capturedAt: string };
-type PreviewMiddleware = (req: IncomingMessage, res: ServerResponse, next: () => void | Promise<void>) => Promise<void>;
-
-async function openV2Preview(origin: string) {
-  // V3 publications intentionally exclude the legacy frontend sources.
-  const adapter = new URL('../previews/hero-upgrade/integration-server.ts', import.meta.url);
-  const { createIntegrationMiddleware } = await import(adapter.href) as {
-    createIntegrationMiddleware(options: { origin: string }): PreviewMiddleware;
-  };
-  return createIntegrationMiddleware({ origin });
-}
 
 async function availablePort(requested: number) {
   if (!Number.isInteger(requested) || (requested !== 0 && (requested < 1024 || requested > 65535))) throw Error('Invalid local integration port.');
@@ -75,15 +65,16 @@ async function removePreviewDirectory(directory: string) {
 }
 
 /** Run native SQLite in a child so Windows releases all handles before cleanup. */
-export async function createFrontendIntegrationPreview({ port = 4286, buildAssets = true, frontend = 'v2', v3Dev = false, v3AppDirectory = resolve(repository, 'previews/frontend-v3') }: {
-  port?: number; buildAssets?: boolean; frontend?: 'v2' | 'v3'; v3Dev?: boolean; v3AppDirectory?: string;
+export async function createFrontendIntegrationPreview({ port = 4286, buildAssets = true, frontend = 'v3', v3Dev = false, v3AppDirectory = resolve(repository, 'previews/frontend-v3') }: {
+  port?: number; buildAssets?: boolean; frontend?: 'v3'; v3Dev?: boolean; v3AppDirectory?: string;
 } = {}) {
+  if (frontend !== 'v3') throw Error('Integration previews require v3.');
   await mkdir(localRoot, { recursive: true });
   const directory = await mkdtemp(resolve(localRoot, 'frontend-integration-'));
   const appDirectory = resolve(v3AppDirectory);
   const child = fork(fileURLToPath(import.meta.url), ['--integration-child', directory, String(port), buildAssets ? '1' : '0', frontend, v3Dev ? '1' : '0', appDirectory], {
     // The Next route server resolves its manifests relative to the process directory.
-    cwd: frontend === 'v3' ? appDirectory : repository,
+    cwd: appDirectory,
     execPath: process.execPath, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
   let output = '', failure = '', exited = false, closing: Promise<void> | undefined;
@@ -118,7 +109,7 @@ export async function createFrontendIntegrationPreview({ port = 4286, buildAsset
   } finally { clearTimeout(timeout); }
 }
 
-async function runFrontendIntegration(directory: string, requestedPort: number, buildAssets: boolean, frontendVersion: 'v2' | 'v3', v3Dev: boolean, v3AppDirectory: string) {
+async function runFrontendIntegration(directory: string, requestedPort: number, buildAssets: boolean, frontendVersion: 'v3', v3Dev: boolean, v3AppDirectory: string) {
   await verifiedDirectory(directory);
   const port = await availablePort(requestedPort), origin = `http://127.0.0.1:${port}`;
   const dataDirectory = resolve(directory, 'data'), publicDirectory = buildAssets ? resolve(directory, 'public') : resolve(repository, 'dist');
@@ -140,8 +131,7 @@ async function runFrontendIntegration(directory: string, requestedPort: number, 
     if (buildAssets) {
       await mkdir(publicDirectory);
       await run(process.execPath, [resolve(repository, 'scripts/build-cosmos.mjs'), publicDirectory], { cwd: repository, env: { ...process.env, SANSPHASE_SCENE_CDN_ORIGIN: '' }, timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
-      await buildAdminConsole(publicDirectory, frontendVersion === 'v3' ? { redesign: true, v3Integrated: true } : undefined);
-      if (frontendVersion === 'v2') await run(process.execPath, [resolve(repository, 'previews/hero-upgrade/scripts/build.mjs')], { cwd: repository, timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+      await buildAdminConsole(publicDirectory, { redesign: true, v3Integrated: true });
     }
     const messages: CapturedMail[] = [];
     const secret = randomBytes(48).toString('hex');
@@ -162,12 +152,10 @@ async function runFrontendIntegration(directory: string, requestedPort: number, 
     revision = createPublicationRevision(dataDirectory);
     const contentService = createContentService({ url: origin, store, revision: revision.read });
     const readerAdminService = createReaderAdminService({ payload, directory: dataDirectory, authorService, siteOrigin: origin, authorId: fixtures.ownerId, uidStore, workflow, loginLedger });
-    if (frontendVersion === 'v3') {
-      process.env.SANSPHASE_V3_SITE_BACKEND = origin;
-      process.env.NEXT_PUBLIC_SITE_URL = origin;
-      v3 = await openFrontendV3({ appDirectory: v3AppDirectory, origin, dev: v3Dev });
-    }
-    const frontend = v3?.middleware ?? await openV2Preview(origin);
+    process.env.SANSPHASE_V3_SITE_BACKEND = origin;
+    process.env.NEXT_PUBLIC_SITE_URL = origin;
+    v3 = await openFrontendV3({ appDirectory: v3AppDirectory, origin, dev: v3Dev });
+    const frontend = v3.middleware;
     const serverOptions = { root: publicDirectory, siteOrigin: origin, authorService, readerService, readerAdminService, contentService, release: 'local-frontend-integration', mainFrontend: frontendVersion, requestMiddleware: async (req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) => {
       res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
       if (!loopbacks.has(req.socket.remoteAddress || '') || req.headers.host !== new URL(origin).host) { res.writeHead(403); res.end('Local integration only.'); return; }
@@ -201,13 +189,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.once('disconnect', () => { void stop(); });
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void stop(); });
     try {
-      runtime = await runFrontendIntegration(process.argv[3], Number(process.argv[4]), process.argv[5] === '1', process.argv[6] === 'v3' ? 'v3' : 'v2', process.argv[7] === '1', process.argv[8]);
+      if (process.argv[6] !== 'v3') throw Error('Integration previews require v3.');
+      runtime = await runFrontendIntegration(process.argv[3], Number(process.argv[4]), process.argv[5] === '1', 'v3', process.argv[7] === '1', process.argv[8]);
       if (stopped) await stop();
       else { const address = runtime.server.address(); if (!address || typeof address === 'string') throw Error('Local integration has no TCP listener.'); process.send({ type: 'ready', origin: runtime.origin, address, fixtures: runtime.fixtures } satisfies PreviewReady); }
     } catch (error) { finish(1, error instanceof Error ? error.message : String(error)); }
   } else {
-    const frontend = process.argv.includes('--v3') ? 'v3' : 'v2';
-    const runtime = await createFrontendIntegrationPreview({ frontend, v3Dev: frontend === 'v3' && process.argv.includes('--dev') });
+    if (process.argv.includes('--v2')) throw Error('Integration previews require v3.');
+    const runtime = await createFrontendIntegrationPreview({ v3Dev: process.argv.includes('--dev') });
     console.log(`新版前端本地联调：${runtime.origin}/\n测试账号与本地邮箱：${runtime.origin}/__local-test\n原站界面：${runtime.origin}/original#/home\n数据完全隔离，不读取线上或私有配置。`);
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void runtime.close().then(() => process.exit(0), error => { console.error(error); process.exit(1); }); });
   }

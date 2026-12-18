@@ -10,11 +10,18 @@ export function frontendVersion(value) {
   return value;
 }
 
+// Keep verification of previously built releases separate from source builds.
+export function sourceFrontend(value) {
+  const selected = frontendVersion(value);
+  if (selected === 'v2') throw Error('v2 source builds are retired. Use --frontend=v3 for the main site.');
+  return selected;
+}
+
 export function frontendArgument(args = process.argv.slice(2), env = process.env) {
   const parsed = parseArgs({args,options:{frontend:{type:'string'}},tokens:true,strict:true,allowPositionals:false});
   if (parsed.tokens.filter(token=>token.kind==='option' && token.name==='frontend').length > 1)
     throw Error('Specify --frontend only once.');
-  return frontendVersion(parsed.values.frontend ?? env.SITE_FRONTEND);
+  return sourceFrontend(parsed.values.frontend ?? env.SITE_FRONTEND);
 }
 
 /** verifyBuild checks every byte first. This additionally verifies that an

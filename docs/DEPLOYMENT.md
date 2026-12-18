@@ -19,7 +19,7 @@
 
 1. 确认域名解析、服务器公网地址、80/443 端口及当前域名使用状态。应用 4176 和数据库不向公网开放。
 2. 安装官方 Node.js 24 和 package.json 指定的 pnpm，安装 Nginx、Certbot。核对 systemd 文件中 /usr/bin/node 与实际路径一致。
-3. 在新代码目录执行 pnpm install --frozen-lockfile、pnpm build、pnpm test。4 GB 服务器尽量不同时运行其他构建任务；测试与生产使用隔离数据。
+3. 按[主站前端源码交付](FRONTEND-DELIVERY.md)在隔离目录构建 V3，验证独立运行包和生产依赖，明确设置 `SITE_FRONTEND=v3`。4 GB 服务器尽量不同时运行其他构建任务；测试与生产使用隔离数据。
 4. 在本地运行 cms:backup，把完整私有备份安全传到服务器。使用 cms:restore 写入新的 /var/lib/sansphase/payload 和新的 /etc/sansphase/payload.json；恢复会拒绝覆盖已有目录和配置。保留原 secret 与 authorId，不重新生成或初始化数据库。运行配置使用生产绝对路径，日常启动 push:false。
    社区默认关闭：私有 Payload 配置中的 `communityEnabled` 缺失或不是布尔值 `true` 时，全部社区页面显示待开放，社区 API 返回 503；主站博客、作品、资料、账号和作者台照常运行。此次只上线主站时保持该字段缺失或 `false`，不执行社区迁移、不删除已有社区表或上传文件。社区数据存储继续供原有账号清理与删除流程使用，关闭访问不等于清空数据。
    单独授权社区上线后，先校验完整备份及恢复副本，再在确认的私有数据目录执行 `node scripts/migrate-community.mjs <private-payload-directory>`。它会先创建数据库快照，再事务补齐横幅、请求去重与持久限速等表；旧帖子、账号与权益保留。迁移及验收完成后才将 `communityEnabled` 设置为布尔值 `true` 并重启；表结构未准备好时仍关闭，不靠生产自动推表补齐。日后关停访问改回 `false` 并重启，数据库和上传文件保留。本地 `preview:community` 使用临时数据并显式开启，与生产开关分离。详细步骤见 [源码与服务器维护](MAINTENANCE.md) 和 [社区上线前验收](COMMUNITY-PRELAUNCH.md)。

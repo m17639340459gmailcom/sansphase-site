@@ -14,7 +14,7 @@ const alias = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { loadSitePublishingData, parseResourceActivity, parseSiteNotes } = await import("../src/lib/site-publishing-data.ts");
+const { loadSitePublishingData, parseResourceActivity, parseSiteNotes, readPublishedNotes } = await import("../src/lib/site-publishing-data.ts");
 const { getSitePublishingPreview } = await import("../src/lib/site-publishing.ts");
 const { demoBooks } = await import("../src/data/sansphase-library.ts");
 const { githubGuidePublicationDate } = await import("../src/lib/resource-center-guide.ts");
@@ -121,7 +121,7 @@ test("loader uses public same-site endpoints and keeps independent transport fai
   const options = { siteOrigin, now: new Date("2026-11-24T00:00:00Z"), request };
   const value = await loadSitePublishingData({ ...options, activityPreviewOrigin: "http://127.0.0.1:4251" });
   assert.deepEqual(value, { notes: [], noteTotal: null, activity: [day("2026-10-01")] });
-  assert.equal(calls[0].url, `${siteOrigin}/api/content?view=list&kind=notes&public=1&page=1`);
+  assert.equal(calls[0].url, `${siteOrigin}/api/content?view=list&kind=notes&public=1&page=1&pageSize=96`);
   assert.equal(calls[1].url, "http://127.0.0.1:4251/api/content?view=bootstrap&public=1&activity=resources");
   assert.ok(calls.every(({ options }) => options.credentials === "omit" && options.redirect === "error"));
   await loadSitePublishingData({ ...options, activityPreviewOrigin: "http://127.0.0.1@other.example:9999" });
@@ -154,5 +154,45 @@ test("pagination finds the most recent articles even after manual reordering", a
   for (const response of [new Response("offline", { status: 503 }), Response.json({ items: [items[0]], page: 2, pages: 2, total: 3, totalPublished: 3 })]) {
     const partial = await loadSitePublishingData({ ...options, request: async (url, init) => url.searchParams.get("page") === "2" ? response : request(url, init) });
     assert.deepEqual(partial, { notes: [], noteTotal: null, activity: [] });
+  }
+});
+
+test("the public catalog reads beyond 768 articles with bounded batches and supports older 12-item pages", async () => {
+  const notes = Array.from({ length: 769 }, (_, i) => ({
+    id: `note-${i}`, title: `第${i + 1}篇`, date: i === 768 ? "2026-10-02" : "2026-10-01",
+  }));
+  for (const legacy of [false, true]) {
+    const calls = [];
+    let active = 0, peak = 0;
+    const body = await readPublishedNotes(siteOrigin, async (url, init) => {
+      calls.push({ url, init });
+      const page = Number(url.searchParams.get("page"));
+      const size = !legacy && url.searchParams.get("pageSize") === "96" ? 96 : 12;
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return Response.json({
+        items: notes.slice((page - 1) * size, page * size), page,
+        pages: Math.ceil(notes.length / size), total: notes.length, totalPublished: notes.length,
+      });
+    });
+    assert.deepEqual(body?.items.map(item => item.id), notes.map(item => item.id));
+    assert.equal(parseSiteNotes(body, today, { siteOrigin }).cards[0].id, "note-768");
+    assert.equal(calls.length, legacy ? 65 : 9);
+    assert.equal(peak, 4);
+    assert.ok(calls.every(({ url, init }) => url.searchParams.get("public") === "1" && init.credentials === "omit"
+      && init.cache === "no-store" && init.signal === calls[0].init.signal));
+  }
+});
+
+test("the public catalog rejects impossible pagination before requesting further pages", async () => {
+  for (const items of [[], [{ id: "first" }, { id: "second" }]]) {
+    let requests = 0;
+    const body = await readPublishedNotes(siteOrigin, async () => {
+      requests++;
+      return Response.json({ items, page: 1, total: 200, totalPublished: 200, pages: 200 });
+    });
+    assert.equal(body, null);
+    assert.equal(requests, 1);
   }
 });

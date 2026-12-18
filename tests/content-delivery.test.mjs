@@ -37,6 +37,38 @@ test('a list lookup by ID returns only the requested article summary',()=>{
  params.set('id','unpublished');
  assert.deepEqual(publicPage(articles,params).items,[]);
 });
+
+test('only the public article catalog can opt into bounded summary batches and revalidates on withdrawal',async t=>{
+ let current=data;
+ const server=createPreviewServer({contentService:{snapshot:async()=>({data:current})},authorService:{identity:async()=>({name:'Owner'})}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base=`http://127.0.0.1:${server.address().port}/api/content?view=list&kind=notes&public=1`;
+ const src=base+'&pageSize=96';
+ const response=await fetch(src,{headers:{cookie:'owner=1'}});
+ const etag=response.headers.get('etag');
+ assert.ok(etag);
+ const first=await response.json();
+ assert.equal(first.pages,11);
+ assert.equal(first.totalPublished,1000);
+ assert.equal(first.items.length,96);
+ assert.equal(first.author,undefined);
+ assert.ok(first.items.every(item=>!('bodyHTML' in item)&&!('attachments' in item)));
+ const last=await (await fetch(src+'&page=11')).json();
+ assert.equal(last.items[0].id,'note-960');
+ assert.equal(last.items.length,40);
+ for(const suffix of ['', '&pageSize=999999', '&pageSize=96&category=A', '&pageSize=96&q=Article']) {
+   assert.equal((await (await fetch(base+suffix)).json()).items.length,12);
+ }
+ for(const params of [{kind:'notes'},{kind:'works',public:'1'},{kind:'notes',public:'1',preview:'draft'}]){
+   const page=publicPage({...data,works:data.notes},new URLSearchParams({view:'list',pageSize:'96',...params}));
+   assert.equal(page.items.length,12);
+ }
+ current={...data,notes:data.notes.slice(1)};
+ const changed=await fetch(src,{headers:{'If-None-Match':etag}});
+ assert.equal(changed.status,200);
+ assert.equal((await changed.json()).items[0].id,'note-1');
+});
 test('detail returns exactly the requested public item and rejects unsupported queries',()=>{
  assert.equal(publicPage(data,new URLSearchParams({view:'detail',kind:'notes',id:'note-900'})).item.bodyHTML,data.notes[900].bodyHTML);
  for(const params of [{view:'detail',kind:'notes',id:'unpublished'},{view:'list',kind:'authors'},{view:'all',kind:'notes'}]) assert.throws(()=>publicPage(data,new URLSearchParams(params)),e=>e.status===404||e.status===400);

@@ -215,11 +215,17 @@ test('V3 reads a real local publication and the existing share card returns to t
       assert.ok(browser);
       const viewer = await evaluateInWebGLBrowser(browser, `(async () => {
         const pause = () => new Promise(resolve => requestAnimationFrame(resolve));
-        const image = document.querySelector('[data-reading-root] img');
-        if (!image) return { state: 'missing image' };
-        image.scrollIntoView();
+        // Hydration resets the article scroll position. Wait for the viewer to bind
+        // before bringing the lazy illustration into view, without a smooth scroll.
+        const firstImage = () => document.querySelector('[data-reading-root] img');
+        const deadline = performance.now() + 10000;
+        while (firstImage()?.getAttribute('aria-haspopup') !== 'dialog') {
+          if (performance.now() >= deadline) return { state: 'missing image trigger' };
+          await pause();
+        }
+        const image = firstImage();
+        image.scrollIntoView({ behavior: 'instant', block: 'center' });
         await image.decode();
-        for (let i = 0; i < 120 && image.getAttribute('aria-haspopup') !== 'dialog'; i++) await pause();
         image.focus();
         image.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         const dialog = document.querySelector('dialog[open]');

@@ -85,11 +85,15 @@ export function publicPage(data: PublicData,params: URLSearchParams) {
  const query=(params.get('q')||'').slice(0,200);
  const id=params.get('id');
  const matched=filterItems(id===null?items:items.filter(item=>item.id===id),category,query);
- const pages=Math.max(1,Math.ceil(matched.length/12));
+ // The V3 catalog needs every public note summary in author order. Only
+ // this unfiltered list can opt into the larger, fixed-size batch.
+ const pageSize=kind==='notes' && params.get('public')==='1' && params.get('pageSize')==='96'
+  && id===null && !params.has('category') && !params.has('q') && !params.has('preview') ? 96 : 12;
+ const pages=Math.max(1,Math.ceil(matched.length/pageSize));
  const requested=Number(params.get('page'));
  const page=Math.min(pages,Math.max(1,Number.isFinite(requested)?Math.floor(requested):1));
  return {
-  items:matched.slice((page-1)*12,page*12).map(summary),total:matched.length,page,pages,
+  items:matched.slice((page-1)*pageSize,page*pageSize).map(summary),total:matched.length,page,pages,
   totalPublished:items.length,
   categories:[...new Set(items.map(item=>item.category).filter(Boolean))].slice(0,100),
   highlights:id===null&&['works','resources'].includes(kind)?items.filter(item=>item.coverSrc).slice(0,3).map(summary):[],

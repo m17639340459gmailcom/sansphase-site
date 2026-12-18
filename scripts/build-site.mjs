@@ -38,8 +38,6 @@ try {
   await buildCompactCommunityArt(next);
   await buildCompactCommunityStaffArt(next);
   await buildCommunityVipFrameArt(next);
-  if(frontend==='v2')
-    await run(process.execPath,['scripts/build-frontend-v2.mjs',resolve(next,'frontend-v2')],{cwd:workspace,windowsHide:true,maxBuffer:4*1024*1024});
   let frontendV3;
   if (frontend === 'v3') {
     const { buildFrontendV3 } = await import('./build-frontend-v3.mjs');

@@ -68,11 +68,13 @@ flowchart LR
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build
+npm ci --include=dev --prefix previews/frontend-v3
+pnpm build --frontend=v1
 pnpm test
+node scripts/build-site.mjs --frontend=v3
 ```
 
-上述构建和测试可以从干净的源码副本执行。集成测试使用隔离的临时数据库，不修改真实文章。
+第一轮构建检查共享资源和历史兼容，最后一步构建正式主站 V3。正式候选包、生产依赖和浏览器验收见[主站前端源码交付](docs/FRONTEND-DELIVERY.md)。集成测试使用隔离的临时数据库，不修改真实文章。
 
 预览主站与社区的虚构样例运行 `pnpm preview:community`，打开 `http://127.0.0.1:4177/#/community/home`。该命令先从当前源码完成类型检查和干净构建，成功后再启动预览，避免拉取新源码后继续读取旧 `dist`。样例服务只监听本机，临时社区数据库在正常退出时删除；它不提供真实邮箱注册或生产登录，不能作为外部服务验收。
 

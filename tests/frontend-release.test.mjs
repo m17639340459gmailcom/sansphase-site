@@ -14,8 +14,9 @@ import { createFrontendV3Receipt } from '../scripts/frontend-v3-release.mjs';
 test('frontend selection keeps version 1 by default and rejects unknown or ambiguous values',()=>{
   assert.equal(frontendVersion(undefined),'v1');
   assert.equal(frontendVersion('v1'),'v1');assert.equal(frontendVersion('v2'),'v2');
-  assert.equal(frontendArgument([],{}),'v1');assert.equal(frontendArgument([],{SITE_FRONTEND:'v2'}),'v2');
-  assert.equal(frontendArgument(['--frontend=v2'],{}),'v2');
+  assert.equal(frontendArgument([],{}),'v1');
+  assert.throws(()=>frontendArgument([],{SITE_FRONTEND:'v2'}),/v2.*retired/);
+  assert.throws(()=>frontendArgument(['--frontend=v2'],{}),/v2.*retired/);
   assert.equal(frontendArgument(['--frontend=v3'],{SITE_FRONTEND:'v2'}),'v3');
   assert.equal(frontendArgument(['--frontend','v1'],{SITE_FRONTEND:'v2'}),'v1');
   for(const value of ['', '2', 'V2', '../v2'])assert.throws(()=>frontendVersion(value),/v1.*v2/);
@@ -140,10 +141,19 @@ test('V3 puts only its compiled public assets in the retained static delivery ro
   ];
   for (const path of assets) await write(resolve(build, 'static', path), path);
 
+  const backgrounds = ['eso-milky-way.jpg', 'eso-galactic-centre.jpg', 'eso-orion.jpg', 'eso-m78.jpg'];
+  const shared = ['eso-triangulum.jpg', 'blog-space.png', 'shared.png'].map(name => 'assets/materials/' + name);
+  for (const path of shared) await write(resolve(root, path), path);
+  for (const name of backgrounds) await write(resolve(root, 'assets/materials', name), name);
   const delivery = await packageStaticFiles(root, undefined, { appDirectory:app, buildDirectory, buildId });
   assert.equal(delivery.prefix, assetPrefix);
   assert.equal(delivery.origin, '');
-  assert.deepEqual(delivery.files.map(({path}) => path).sort(), assets.map(path => `_next/static/${path}`).sort());
+  assert.deepEqual(delivery.files.map(({path}) => path).sort(), [...shared, ...assets.map(path => `_next/static/${path}`)].sort());
+  for (const path of shared) assert.equal(await readFile(resolve(root, assetPrefix, path), "utf8"), path);
+  for (const name of backgrounds) {
+    assert.equal(await readFile(resolve(root, 'assets/materials', name), 'utf8'), name);
+    assert.equal(existsSync(resolve(root, assetPrefix, 'assets/materials', name)), false);
+  }
   for (const path of assets) assert.equal(await readFile(resolve(root, assetPrefix, '_next/static', path), 'utf8'), path);
 
   const receipt = await createFrontendV3Receipt(app, buildDirectory);
@@ -160,13 +170,8 @@ test('version 1 source packages remain independent of optional frontend and loca
   for(const file of ['scripts/build-frontend-v2.mjs','scripts/preview-local-frontends.ts','tests/local-frontends-preview.test.ts','tests/frontend-integration-preview.test.ts','tests/fixtures/frontend-versions-backup.ts','tests/local-test-readers.test.ts'])assert.equal(files.has(file),false,file);
 });
 
-test('optional version 2 source packages contain its pinned clean-build sources and regression harnesses only',{
-  skip:!existsSync(resolve('previews/hero-upgrade/package-lock.json'))&&'optional frontend source is absent from a version 1 publication',
-},async()=>{
-  const files=new Set(await publicationFiles(resolve('.'),{frontend:'v2'}));
-  for(const file of ['scripts/build-frontend-v2.mjs','previews/hero-upgrade/package.json','previews/hero-upgrade/package-lock.json','previews/hero-upgrade/tsconfig.json','previews/hero-upgrade/src/main.ts','previews/hero-upgrade/scripts/build-config.ts','previews/hero-upgrade/www/index.html','previews/hero-upgrade/www/third-party-notices.txt','previews/hero-upgrade/vendor/tdx/LICENSE','previews/hero-upgrade/tests/integration-content.test.mjs','scripts/preview-local-frontends.ts','scripts/fixtures/frontend-integration.ts','tests/local-frontends-preview.test.ts','docs/FRONTEND-DELIVERY.md'])assert.ok(files.has(file),file);
-  for(const file of files){assert.doesNotMatch(file,/(?:^|\/)(?:outputs|\.local|node_modules|dist|archive)(?:\/|$)/,file);if(file.startsWith('previews/'))assert.ok(file.startsWith('previews/hero-upgrade/'),file);}
-  await assert.rejects(publicationFiles(resolve('.'),{frontend:'demo'}),/v1.*v2/);
+test('retired V2 source builds are rejected before enumerating missing inputs', async () => {
+  await assert.rejects(publicationFiles(resolve('.'), {frontend:'v2'}), /v2.*retired/);
 });
 
 test('version 2 startup fails closed if a verified release lacks its manifest or hashed assets',async t=>{

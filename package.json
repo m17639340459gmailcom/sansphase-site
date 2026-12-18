@@ -9,7 +9,6 @@
     "start": "node scripts/start.mjs",
     "build": "pnpm check:types && node scripts/build-site.mjs",
     "check:types": "tsc --noEmit",
-    "check:types:frontend-v2": "tsc --noEmit -p previews/hero-upgrade/tsconfig.json",
     "dev": "node scripts/dev.mjs",
     "preview": "node scripts/dev.mjs",
     "preview:community": "pnpm build && node scripts/catalog-fixture-preview.mjs",

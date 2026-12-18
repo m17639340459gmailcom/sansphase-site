@@ -84,8 +84,9 @@ test("static package preserves bytes, excludes HTML and private files, and creat
     await writeFile(join(root,"index.html"),html);
     assert.equal(await packageStaticFiles(root,''),null,'default V1 same-origin builds retain their established behavior');
     assert.equal(await readFile(join(root,'index.html'),'utf8'),html);
+    await writeFile(join(root,"assets/materials/eso-m78.jpg"),"original");
     const first=await packageStaticFiles(root,"https://static.example");
-    assert.deepEqual(first.files.map(x=>x.path),["app.mjs","assets/materials/normal.png"]);
+    assert.deepEqual(first.files.map(x=>x.path),["app.mjs","assets/materials/eso-m78.jpg","assets/materials/normal.png"]);
     assert.deepEqual(await readFile(join(root,first.prefix,"assets/materials/normal.png")),Buffer.from([0,1,2,3]));
     const output=await readFile(join(root,"index.html"),"utf8");
     assert(output.includes(`src="https://static.example/${first.prefix}/app.mjs?v=1" crossorigin="anonymous"`));

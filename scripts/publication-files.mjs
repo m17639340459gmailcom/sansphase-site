@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
-import { frontendVersion } from './frontend-selection.mjs';
+import { sourceFrontend } from './frontend-selection.mjs';
 
 // Deliberate source allowlist: no archives, generated website, credentials,
 // database, uploads, browser profiles, migration exports or one-off experiments.
@@ -17,8 +17,26 @@ const ignoredV3Files = new Set([
 ].map(path => frontendV3Root + path));
 const singles=['.gitignore','package.json','pnpm-lock.yaml','pnpm-workspace.yaml','tsconfig.json','server.mjs','README.md','ARCHITECTURE.md','THIRD_PARTY_NOTICES.md','docs/AUTHOR-GUIDE.md','docs/DEPLOYMENT.md','docs/STATIC-DELIVERY.md','docs/UPLOAD-15GB.md','docs/RELEASE-PROCESS.md','docs/TYPESCRIPT-MIGRATION.md','docs/RELEASE-PREPARATION-2026-09-15.md','scripts/build-site.mjs','scripts/build-cosmos.mjs','scripts/typed-browser-modules.mjs','scripts/compose-site-styles.mjs','scripts/build-manifest.mjs','scripts/verify-site.mjs','scripts/dev.mjs','scripts/start.mjs','scripts/backup-payload.mjs','scripts/restore-payload.mjs','scripts/payload-account.mjs','scripts/healthcheck.mjs','scripts/scheduled-backup.mjs','scripts/publication-files.mjs','scripts/prepare-publication.mjs'];
 
+// Select from the public source allowlist, never from an existing release.
+// Keep shared policies, migrations and recovery tools alongside the server.
+export function runtimeSources(files) {
+  const inputs = new Set([
+    'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'server.mjs', 'THIRD_PARTY_NOTICES.md',
+    'scripts/start.mjs', 'scripts/frontend-selection.mjs', 'scripts/frontend-v3-release.mjs',
+    'scripts/healthcheck.mjs', 'scripts/scheduled-backup.mjs', 'scripts/backup-payload.mjs',
+    'scripts/restore-payload.mjs', 'scripts/payload-account.mjs', 'scripts/check-reader-email.mjs',
+    'scripts/prepare-community-identity.mjs', 'scripts/prepare-owner-reader.mjs',
+    ...['package.json', 'package-lock.json', 'next.config.ts', 'tsconfig.json', 'LICENSE',
+      'src/i18n/request.ts'].map(name => frontendV3Root + name),
+  ]);
+  return files.filter(path => inputs.has(path) || path.startsWith('patches/') ||
+    path.startsWith('server/') || path.startsWith('scripts/migrate-') ||
+    (path.startsWith('src/') && !path.startsWith('src/vendor/') && /\.(ts|mjs|json)$/.test(path)) ||
+    path.startsWith(frontendV3Root + 'public/') || path.startsWith(frontendV3Root + 'content/'));
+}
+
 export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {
-  const selected=frontendVersion(frontend);
+  const selected=sourceFrontend(frontend);
   const result=[...singles,'scripts/migrate-content-order.mjs','scripts/migrate-showcase-cover.mjs','scripts/migrate-reader-accounts.mjs','scripts/migrate-vip-books.mjs','scripts/migrate-community.mjs','scripts/reader-preview.mjs','scripts/check-reader-email.mjs','scripts/static-package.mjs','scripts/catalog-fixture-preview.mjs','scripts/fixtures/catalog-data.mjs','scripts/fixtures/music-demo.mjs','scripts/fixtures/reading-demo.mjs','scripts/fixtures/community-demo.mjs','docs/CATALOG-DEMO.md','docs/READER-ACCESS.md','.gitattributes','.github/workflows/check.yml'];
   result.push('scripts/publication-retention.mjs','scripts/preview.ps1','启动预览.cmd','docs/MAINTENANCE.md','AGENTS.md');
   result.push('CONTRIBUTING.md','docs/README.md','docs/CODE-MAP.md','.github/pull_request_template.md');
@@ -53,13 +71,8 @@ export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {
   // Keep build-site.mjs and its imports together in each source package.
   result.push('scripts/build-frontend-v3.mjs', 'scripts/frontend-v3-shared.mjs');
   const selectedTrees=[...trees];
-  if(selected==='v2') {
-    result.push('scripts/build-frontend-v2.mjs','scripts/preview-local-frontends.ts','scripts/preview-frontend-integration.ts','scripts/fixtures/frontend-integration.ts','scripts/fixtures/local-test-readers.ts','docs/FRONTEND-LOCAL-INTEGRATION.md');
-    result.push(...['.gitattributes','package.json','package-lock.json','tsconfig.json','SOURCES.json','README.md','UI_SWAP_CONTRACT.md','LOCAL-INTEGRATION.md','DEMO_CONTENT_SOURCES.md','HOMEPAGE_ACCEPTANCE.md','INNER_PAGES_ACCEPTANCE.md','LOADING_AUDIT.md','SECOND_UX_REVIEW.md','TASK_ACCEPTANCE_20261019.md','integration-server.ts','server-model.ts','server-response.ts','server.ts'].map(file=>'previews/hero-upgrade/'+file));
-    selectedTrees.push(...['src','www','vendor','scripts','tests'].map(tree=>'previews/hero-upgrade/'+tree));
-  }
   if (selected === 'v3') {
-    result.push('scripts/preview-frontend-integration.ts', 'scripts/fixtures/frontend-integration.ts', 'scripts/fixtures/local-test-readers.ts', 'docs/FRONTEND-V3-CUTOVER-MATRIX.md');
+    result.push('scripts/prepare-runtime.mjs', 'scripts/preview-frontend-integration.ts', 'scripts/fixtures/frontend-integration.ts', 'scripts/fixtures/local-test-readers.ts', 'docs/FRONTEND-V3-CUTOVER-MATRIX.md');
     const app = frontendV3Root;
     result.push(...['.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'SOURCE.json', 'package.json', 'package-lock.json', 'next.config.ts', 'postcss.config.mjs', 'eslint.config.mjs', 'tsconfig.json', 'public/hero-particles-dark.webp', 'public/hero-particles-light.webp'].map(file => app + file));
     selectedTrees.push(...['src', 'tests', 'content/sansphase-blog', 'public/demo-library', 'public/images/demo-editorial', 'public/images/home', 'public/images/sansphase'].map(tree => app + tree));
@@ -72,7 +85,7 @@ export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {
       if(entry.isSymbolicLink()) throw Error('Publication cannot contain symlinks');
       if(entry.isDirectory()) await visit(path);
       else if(entry.isFile()) {
-        if(selected!=='v2' && ['tests/local-frontends-preview.test.ts','tests/frontend-integration-preview.test.ts','tests/fixtures/frontend-versions-backup.ts','tests/local-test-readers.test.ts'].includes(source))continue;
+        if(['tests/local-frontends-preview.test.ts','tests/frontend-integration-preview.test.ts','tests/fixtures/frontend-versions-backup.ts','tests/local-test-readers.test.ts'].includes(source))continue;
         if(selected!=='v3' && (/^tests\/frontend-v3-/.test(source) || source==='tests/admin-console-escape-browser.test.mjs'))continue;
         result.push(source);
       }

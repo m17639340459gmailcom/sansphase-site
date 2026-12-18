@@ -54,6 +54,14 @@ function rewriteFrontendV2Html(html, delivery) {
   return result.replace('</head>',preloads+'</head>');
 }
 
+// V1's scene backdrops still exist at their original paths. Do not duplicate
+// them in every V3 snapshot. Keep eso-triangulum and blog-space because
+// styles.css and reader.css still resolve these relative to the snapshot.
+const originalBackdrops = new Set([
+  'assets/materials/eso-milky-way.jpg', 'assets/materials/eso-galactic-centre.jpg',
+  'assets/materials/eso-orion.jpg', 'assets/materials/eso-m78.jpg',
+]);
+
 export async function packageStaticFiles(root, origin, frontendV3) {
   const frontend = await lstat(resolve(root,'frontend-v2')).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
   if (frontend && (!frontend.isDirectory() || frontend.isSymbolicLink())) throw Error('Invalid optional frontend directory');
@@ -70,6 +78,7 @@ export async function packageStaticFiles(root, origin, frontendV3) {
         if (path === "chunks" || path === "assets" || path === 'frontend-v2' || path === 'frontend-v2/build' || (path.startsWith("assets/") && !/^assets\/(scene|site)(\/|$)/.test(path))) await visit(path);
       } else if (entry.isFile() && (/^[\w.-]+\.(?:m?js|css)$/.test(path) || path.startsWith("assets/") || /^chunks\/[\w.-]+\.mjs$/.test(path)
         || /^frontend-v2\/(?:style\.css|build\/[A-Za-z0-9_][A-Za-z0-9_.-]*-[A-Z0-9]{8}\.(?:js|css|woff2?|ttf))$/.test(path))) {
+        if (frontendV3 && originalBackdrops.has(path)) continue;
         const body = await readFile(resolve(root, path));
         files.push({path, bytes:body.length, sha256:createHash("sha256").update(body).digest("hex")});
       }

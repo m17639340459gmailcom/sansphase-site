@@ -5,7 +5,26 @@ import { resolve, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import ts from 'typescript';
-import { publicationFiles, scanPublication } from '../scripts/publication-files.mjs';
+import { publicationFiles, runtimeSources, scanPublication } from '../scripts/publication-files.mjs';
+
+test('V3 runtime selection keeps runtime and recovery inputs outside the test and build tree', {
+  skip: !existsSync(resolve('previews/frontend-v3/package-lock.json')),
+}, async () => {
+  const sources = await publicationFiles(resolve('.'), {frontend:'v3'});
+  assert.ok(sources.includes('scripts/prepare-runtime.mjs'));
+  const runtime = new Set(runtimeSources(sources));
+  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/query-string@9.5.1.patch',
+    'server.mjs', 'server/payload/runtime.ts', 'src/upload-policy.mjs', 'scripts/start.mjs',
+    'scripts/frontend-v3-release.mjs', 'scripts/frontend-selection.mjs', 'scripts/healthcheck.mjs',
+    'scripts/scheduled-backup.mjs', 'scripts/backup-payload.mjs', 'scripts/restore-payload.mjs',
+    'previews/frontend-v3/package-lock.json', 'previews/frontend-v3/next.config.ts',
+    'previews/frontend-v3/src/i18n/request.ts', 'previews/frontend-v3/public/hero-particles-dark.webp']) {
+    assert.ok(runtime.has(path), path);
+  }
+  for (const file of runtime) {
+    assert.doesNotMatch(file, /^(?:docs|tests|src\/vendor|\.github)\/|\/(?:tests|fixtures|node_modules)\/|^scripts\/(?:build-|preview-|prepare-runtime)/);
+  }
+});
 
 test('publication retains the local admin harness and the lockfile-required dependency patch', async () => {
   const files = new Set(await publicationFiles());
@@ -17,7 +36,6 @@ test('publication retains the local admin harness and the lockfile-required depe
 test('publication includes relative imports of every shipped build script and test',async()=>{
   const root=resolve('.');
   const frontends=['v1'];
-  if (existsSync(resolve(root,'previews/hero-upgrade/package-lock.json'))) frontends.push('v2');
   if (existsSync(resolve(root,'previews/frontend-v3/package-lock.json'))) frontends.push('v3');
   for(const frontend of frontends) {
     const files=new Set(await publicationFiles(root,{frontend}));

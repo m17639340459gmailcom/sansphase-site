@@ -15,9 +15,10 @@ const resourceDaySchema = z.object({
 const activitySchema = z.object({ resourceActivity: z.object({ days: z.array(resourceDaySchema) }) });
 const readingTotalSchema = z.object({ resourceActivity: z.object({ readingTotal: z.int().nonnegative() }) });
 const notesSchema = z.object({ items: z.array(z.unknown()), totalPublished: z.int().nonnegative() });
+const NOTE_PAGE_SIZE = 96;
 const pageItemSchema = z.object({ id: z.string().min(1) }).loose();
 const notesPageSchema = notesSchema.extend({
-  items: z.array(pageItemSchema),
+  items: z.array(pageItemSchema).max(NOTE_PAGE_SIZE),
   page: z.int().positive(),
   pages: z.int().positive(),
   total: z.int().nonnegative(),
@@ -46,7 +47,6 @@ const featuredSchema = z.object({ featured: z.object({
 }) });
 
 const NOTES_LIMIT = 4;
-const MAX_NOTE_PAGES = 64;
 const PAGE_CONCURRENCY = 4;
 const READ_TIMEOUT_MS = 5000;
 
@@ -139,24 +139,34 @@ async function readPublic(request: typeof fetch, url: URL, signal: AbortSignal):
 export const readPublishedNotes = cache(async (origin: string, request = fetch) => {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   async function readPage(page: number) {
-    const url = new URL(`/api/content?view=list&kind=notes&public=1&page=${page}`, origin);
+    const url = new URL(`/api/content?view=list&kind=notes&public=1&page=${page}&pageSize=${NOTE_PAGE_SIZE}`, origin);
     const body = notesPageSchema.safeParse(await readPublic(request, url, signal));
     return body.success && body.data.page === page ? body.data : null;
   }
   const first = await readPage(1);
-  if (!first || first.pages > MAX_NOTE_PAGES || first.pages > Math.max(1, first.total) || first.total !== first.totalPublished) return null;
+  if (!first || first.total !== first.totalPublished || first.items.length > first.total) return null;
+  // Older deployments ignore pageSize. Validate the actual page width and
+  // count before scheduling more work under the same deadline.
+  const width = first.items.length;
+  if (first.pages !== (first.total ? Math.ceil(first.total / width) : 1)) return null;
   const items = [...first.items];
+  const noteIds = new Set(items.map(({ id }) => id));
+  if (noteIds.size !== items.length) return null;
   for (let page = 2; page <= first.pages; page += PAGE_CONCURRENCY) {
     if (signal.aborted) return null;
     const batchLength = Math.min(PAGE_CONCURRENCY, first.pages - page + 1);
     const batch = await Promise.all(Array.from({ length: batchLength }, (_, index) => readPage(page + index)));
     for (const response of batch) {
       if (!response || response.pages !== first.pages || response.total !== first.total || response.totalPublished !== first.totalPublished) return null;
-      items.push(...response.items);
+      if (response.items.length !== Math.min(width, first.total - items.length)) return null;
+      for (const item of response.items) {
+        if (noteIds.has(item.id)) return null;
+        noteIds.add(item.id);
+        items.push(item);
+      }
     }
   }
-  const noteIds = new Set(items.map(({ id }) => id));
-  return items.length === first.total && noteIds.size === items.length ? { items, totalPublished: first.totalPublished } : null;
+  return { items, totalPublished: first.totalPublished };
 });
 
 export async function loadSitePublishingData({ siteOrigin, translations, activityPreviewOrigin, includeFeatured = false, linkOrigin, now, request }: LoadOptions): Promise<SitePublishing> {
