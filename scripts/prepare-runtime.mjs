@@ -1,10 +1,10 @@
 import { constants } from 'node:fs';
-import { copyFile, cp, lstat, mkdir, realpath } from 'node:fs/promises';
+import { copyFile, cp, lstat, mkdir, readlink, realpath, symlink } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { verifyBuild } from '../server/production-config.ts';
 import { verifyFrontendBuild } from './frontend-selection.mjs';
 import { frontendV3AppPath } from './frontend-v3-release.mjs';
-import { publicationFiles, runtimeSources, scanPublication } from './publication-files.mjs';
+import { publicationFiles, runtimeModuleTarget, runtimeSources, scanPublication } from './publication-files.mjs';
 
 // Run only in a clean, tested V3 build. Install production dependencies
 // separately on the target platform. Never prune a development or live tree.
@@ -35,14 +35,26 @@ for (const file of [...inputs, 'dist/build-info.json', ...manifest.files.map(ent
 }
 const build = resolve(source, frontendV3AppPath, buildDirectory);
 const omit = new Set(['cache', 'diagnostics', 'types', 'trace', 'trace-build', join('server', 'route-cache')]);
-await cp(build, resolve(target, frontendV3AppPath, buildDirectory), {
+const output = resolve(target, frontendV3AppPath, buildDirectory);
+const aliases = [];
+await cp(build, output, {
   recursive: true, force: false, errorOnExist: true,
   async filter(path) {
+    const file = path.slice(build.length + 1);
+    if (omit.has(file)) return false;
     const entry = await lstat(path);
+    if (entry.isSymbolicLink()) {
+      const link = runtimeModuleTarget(build, path, await readlink(path));
+      const expected = resolve(dirname(path), link);
+      if (await realpath(path) !== expected || !(await lstat(expected)).isDirectory()) throw Error('Unsafe Next module directory.');
+      aliases.push({ file, link });
+      return false;
+    }
     if (!entry.isFile() && !entry.isDirectory()) throw Error('Unsafe Next build entry.');
-    return !omit.has(path.slice(build.length + 1));
+    return true;
   },
 });
+for (const { file, link } of aliases) await symlink(link, resolve(output, file), 'dir');
 const checked = await verify(target);
 if (checked.manifest.release !== manifest.release || checked.buildDirectory !== buildDirectory) {
   throw Error('The runtime changed during assembly.');

@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { resolve, relative } from 'node:path';
+import { basename, dirname, isAbsolute, resolve, relative } from 'node:path';
 import { sourceFrontend } from './frontend-selection.mjs';
 
 // Deliberate source allowlist: no archives, generated website, credentials,
@@ -33,6 +33,17 @@ export function runtimeSources(files) {
     path.startsWith('server/') || path.startsWith('scripts/migrate-') ||
     (path.startsWith('src/') && !path.startsWith('src/vendor/') && /\.(ts|mjs|json)$/.test(path)) ||
     path.startsWith(frontendV3Root + 'public/') || path.startsWith(frontendV3Root + 'content/'));
+}
+
+// Linux Turbopack references these two production dependencies by hashed
+// aliases. Reconstruct a relative target instead of copying a build host path.
+export function runtimeModuleTarget(build, path, link) {
+  const name = /^(shiki|next-mdx-remote)-[a-f0-9]{16}$/.exec(basename(path))?.[1];
+  const modules = resolve(build, 'node_modules');
+  if (!name || dirname(path) !== modules || isAbsolute(link)) throw Error('Unsafe Next module alias.');
+  const target = resolve(build, '../node_modules', name);
+  if (resolve(modules, link) !== target) throw Error('Unsafe Next module target.');
+  return relative(modules, target);
 }
 
 export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {

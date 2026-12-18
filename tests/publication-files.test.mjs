@@ -5,7 +5,25 @@ import { resolve, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import ts from 'typescript';
-import { publicationFiles, runtimeSources, scanPublication } from '../scripts/publication-files.mjs';
+import { publicationFiles, runtimeModuleTarget, runtimeSources, scanPublication } from '../scripts/publication-files.mjs';
+
+test('Turbopack runtime aliases may only point to their own installed V3 package', () => {
+  const build = resolve('app/.next-release-0123456789abcdef');
+  const modules = resolve(build, 'node_modules');
+  const alias = resolve(modules, 'shiki-43d062b67f27bbdc');
+  for (const name of ['shiki', 'next-mdx-remote']) {
+    const file = resolve(modules, name + '-0123456789abcdef');
+    const link = '../../node_modules/' + name;
+    assert.equal(resolve(modules, runtimeModuleTarget(build, file, link)), resolve(build, '../node_modules', name));
+  }
+  for (const destination of ['../../node_modules/next', '../server', '../../../node_modules/shiki',
+    resolve(build, '../node_modules/shiki')]) {
+    assert.throws(() => runtimeModuleTarget(build, alias, destination), /Unsafe/);
+  }
+  for (const file of ['node_modules/next-0123456789abcdef', 'node_modules/shiki-bad', 'other/shiki-43d062b67f27bbdc']) {
+    assert.throws(() => runtimeModuleTarget(build, resolve(build, file), '../../node_modules/shiki'), /Unsafe/);
+  }
+});
 
 test('V3 runtime selection keeps runtime and recovery inputs outside the test and build tree', {
   skip: !existsSync(resolve('previews/frontend-v3/package-lock.json')),

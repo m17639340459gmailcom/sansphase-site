@@ -55,6 +55,7 @@ jobs:
           du -sh .
           NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 node --input-type=module <<'JS'
           import { resolve } from 'node:path';
+          import { existsSync, readdirSync, realpathSync } from 'node:fs';
           import { verifyBuild } from './server/production-config.ts';
           import { verifyFrontendBuild } from './scripts/frontend-selection.mjs';
           import { openFrontendV3 } from './server/frontend-v3.ts';
@@ -62,9 +63,18 @@ jobs:
           import './server/payload/runtime.ts';
           const root = resolve('dist');
           const { appDirectory, buildDirectory } = await verifyFrontendBuild(root, await verifyBuild(root), 'v3');
-          const { existsSync } = await import('node:fs');
           for (const path of ['cache', 'server/route-cache']) {
             if (existsSync(resolve(appDirectory, buildDirectory, path))) throw Error('Unexpected runtime cache');
+          }
+          const aliases = resolve(appDirectory, buildDirectory, 'node_modules');
+          if (existsSync(aliases)) {
+            for (const entry of readdirSync(aliases, { withFileTypes: true })) {
+              if (!entry.isSymbolicLink()) continue;
+              const pkg = entry.name.replace(/-[a-f0-9]{16}$/, '');
+              if (realpathSync(resolve(aliases, entry.name)) !== resolve(appDirectory, 'node_modules', pkg)) {
+                throw Error('Unexpected installed alias target');
+              }
+            }
           }
           process.env.SANSPHASE_V3_DIST_DIR = buildDirectory;
           process.env.SANSPHASE_V3_SITE_BACKEND = 'https://site.example';
