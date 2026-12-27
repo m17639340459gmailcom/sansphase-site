@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { setImmediate } from 'node:timers/promises';
 import { createCommunityUI, type CommunityContext } from '../src/community-ui.ts';
 import { createStableCommunityFrame } from '../src/community-layout/stable-frame.ts';
+import { createFeedLayout } from '../src/community-layout/feed.ts';
 import type { CommunityListing, CommunityMe, CommunitySummary, CommunityTopic } from '../src/community.ts';
 import type { CommunityThread } from '../src/community-post.ts';
 import type { CommunityManage } from '../src/community-pages.ts';
@@ -42,10 +43,10 @@ const topic = (id: number, featured = false): CommunityTopic => ({
 });
 const initial = Array.from({ length: 6 }, (_, index) => topic(index + 1, index < 3));
 const listing = (items: CommunityTopic[], page = 1, total = 18): CommunityListing => ({ items, page, pageSize: 6, total });
-const curatedRows = (main: HTMLElement) => [...main.querySelectorAll<HTMLElement>('.community-curated-list > .community-curated-row')];
+const curatedRows = (main: HTMLElement) => [...main.querySelectorAll<HTMLElement>('.community-curated-list > li[data-topic-id]')];
 const ids = (main: HTMLElement) => curatedRows(main).map(row => row.dataset.topicId);
-const titles = (main: HTMLElement) => curatedRows(main).map(row => row.querySelector('.community-curated-title')?.textContent);
-const titleLinks = (main: HTMLElement) => curatedRows(main).map(row => row.querySelector<HTMLAnchorElement>('.community-curated-title'));
+const titles = (main: HTMLElement) => curatedRows(main).map(row => row.querySelector('h3 a, .community-topic-moment')?.textContent);
+const titleLinks = (main: HTMLElement) => curatedRows(main).map(row => row.querySelector<HTMLAnchorElement>('h3 a, .community-topic-moment'));
 
 async function fixture(t: TestContext, options: { items?: CommunityTopic[]; hash?: string; intercept?: Intercept; frame?: boolean; viewer?: CommunityMe } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2026, 9, 9) });
@@ -68,6 +69,7 @@ async function fixture(t: TestContext, options: { items?: CommunityTopic[]; hash
     const supplied = intercept(url, init); if (supplied) return supplied;
     if (url.endsWith('/me')) return response(person);
     if (url.endsWith('/summary')) return response(summary);
+    if (url.endsWith('/bookmarks')) return response(listing([], 1, 0));
     if (url.startsWith('/api/community/banners?')) return response({ scope: 'home', version: 1, items: [] });
     if (url.startsWith('/api/community/topics?')) {
       const query = params(url), selected = data.get(`${query.get('sort')}|${query.get('page')}`);
@@ -111,7 +113,94 @@ async function fixture(t: TestContext, options: { items?: CommunityTopic[]; hash
     intercept: (value: Intercept) => { intercept = value; } };
 }
 
-test('default selection requests one curated first page and renders six compact ranked rows in the agreed tab order', async t => {
+test('the home side panel shows the current streak and up to four distinct active authors', async t => {
+  const entries = initial.map((entry, i) => ({ ...entry, author: { ...reader, name: `作者${i}`, uid: String(20001 + i) } }));
+  const f = await fixture(t, { frame: true, items: entries, viewer: { ...reader, checkedIn: false, streak: 5 },
+    intercept: url => url.endsWith('/summary') ? response({ ...summary, hot: entries.slice(0, 2) }) : null });
+  assert.equal(f.main.querySelector('[data-frame-right] .community-ck-streak')?.textContent, '已连续签到 5 天');
+  const authors = [...f.main.querySelectorAll('[data-frame-right] .community-creators li .community-uname')];
+  assert.deepEqual(authors.map(el => el.textContent), ['作者0', '作者1', '作者2', '作者3']);
+});
+
+test('the home save action uses existing bookmarks and stays correct after sorting', async t => {
+  const writes: unknown[] = [];
+  const f = await fixture(t, { frame: true, intercept: (url, init) => {
+    if (url.endsWith('/bookmarks')) return response(listing([initial[0]], 1, 1));
+    if (url.endsWith('/topics/p1/bookmark')) {
+      const { on } = JSON.parse(String(init.body));
+      writes.push(on);
+      return response({ bookmarked: on, bookmarks: Number(on) });
+    }
+    return null;
+  } });
+  const selector = '[data-action="community-bookmark"][data-id="p1"]';
+  const state = () => f.main.querySelector(selector)?.getAttribute('aria-pressed');
+  assert.equal(state(), 'true');
+  await f.click(selector);
+  assert.equal(state(), 'false');
+  await f.sort('newest');
+  assert.equal(state(), 'false');
+  await f.click(selector);
+  assert.equal(state(), 'true');
+  assert.deepEqual(writes, [false, true]);
+  assert.equal(f.calls.filter(call => call.url.endsWith('/bookmarks')).length, 1);
+});
+
+test('home filters only loaded rows, retains paging and restores server order when the listing changes', async t => {
+  const f = await fixture(t, { frame: true, items: initial.map((item, i) => ({
+    ...item, thumbs: i === 2 ? [image] : [], board: i < 2 ? 'qa' : item.board, solved: i === 1,
+  })) });
+  const feed = createFeedLayout(f.main.querySelector<HTMLElement>('[data-community="home"]')!);
+  feed.sync();
+  const trigger = f.main.querySelector<HTMLButtonElement>('.community-filter-toggle');
+  const dialog = f.main.querySelector<HTMLDialogElement>('.community-filter-dialog');
+  assert.ok(trigger && dialog);
+  assert.match(dialog.textContent!, /仅筛选已加载的帖子/);
+  // jsdom does not implement native modal dialogs.
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  trigger.click();
+  const escape = new f.window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(escape, 'key', { value: 'Escape' });
+  dialog.dispatchEvent(escape);
+  assert.equal(escape.defaultPrevented, true, 'Escape must not trigger global history navigation');
+  assert.equal(dialog.open, false);
+  const select = async (choice: string) => {
+    trigger.click();
+    assert.ok(dialog.open);
+    await f.click(`[data-feed-choice="${choice}"]`);
+    assert.equal(dialog.open, false);
+    feed.sync();
+  };
+  const visible = () => curatedRows(f.main).filter(row => !row.hidden).map(row => row.dataset.topicId);
+  const calls = f.calls.length;
+  const first = curatedRows(f.main)[0];
+  await select('featured');
+  assert.deepEqual(visible(), ['p1', 'p2', 'p3']);
+  await select('images');
+  assert.deepEqual(visible(), ['p3']);
+  await select('unsolved');
+  assert.deepEqual(visible(), ['p1']);
+  await select('likes');
+  assert.deepEqual(visible(), ['p6', 'p5', 'p4', 'p3', 'p2', 'p1']);
+  assert.equal(f.calls.length, calls);
+  await f.more(); feed.sync();
+  assert.deepEqual(visible(), Array.from({ length: 10 }, (_, i) => `p${10 - i}`));
+  await select('all');
+  assert.equal(curatedRows(f.main)[0], first);
+  assert.deepEqual(visible(), Array.from({ length: 10 }, (_, i) => `p${i + 1}`));
+  await select('images');
+  await f.sort('newest'); feed.sync();
+  assert.equal(trigger.textContent, '筛选');
+  await select('unsolved');
+  assert.equal(f.main.querySelectorAll('.community-topics > [hidden]').length, 6);
+  assert.equal(f.main.querySelector<HTMLElement>('.community-filter-empty')?.hidden, false);
+  feed.release();
+  assert.equal(f.main.querySelectorAll('.community-topics > [hidden]').length, 0);
+  assert.equal(f.main.querySelector<HTMLElement>('.community-filter-empty')?.hidden, true);
+});
+
+test('default selection requests one curated first page and renders six ranked illustrated rows in the agreed tab order', async t => {
   const f = await fixture(t, { frame: true });
   const requests = f.calls.filter(call => call.url.startsWith('/api/community/topics?'));
   assert.equal(requests.length, 1, 'featured and popular share the existing listing request instead of two client requests');
@@ -120,17 +209,16 @@ test('default selection requests one curated first page and renders six compact 
   assert.equal(params(requests[0].url).get('page'), '1');
   const tabs = [...f.main.querySelectorAll<HTMLButtonElement>('[data-action="community-sort"]')];
   assert.deepEqual(tabs.map(button => button.dataset.sort), ['curated', 'newest', 'active', 'following']);
-  assert.deepEqual(tabs.map(button => button.textContent), ['精选', '最新发布', '最新回复', '关注']);
+  assert.deepEqual(tabs.map(button => button.textContent), ['推荐', '最新发布', '最新回复', '关注']);
   assert.equal(tabs[0].getAttribute('aria-pressed'), 'true');
   assert.deepEqual(ids(f.main), initial.map(item => item.id));
   assert.deepEqual(titles(f.main), initial.map(item => item.title), 'server order keeps featured entries before popular supplements');
-  assert.ok(f.main.querySelector('.community-curated > header'));
-  assert.equal(f.main.querySelectorAll('.community-results .community-topic, .community-results .community-topic-excerpt, .community-results .community-topic-thumbs').length, 0);
-  assert.equal(f.main.querySelector(`.community-results img[src*="${image}"]`), null);
-  assert.doesNotMatch(f.main.querySelector('.community-results')?.textContent || '', /正文摘要/);
+  assert.equal(f.main.querySelectorAll('.community-results .community-topic').length, 6);
+  assert.equal(f.main.querySelectorAll(`.community-results .community-topic-thumbs img[src="/api/community/images/${image}.webp?w=768"]`).length, 6);
+  assert.match(f.main.querySelector('.community-results .community-topic-excerpt')?.textContent || '', /正文摘要\s*1/);
   for (const [index, row] of curatedRows(f.main).entries()) {
-    assert.ok(row.querySelector('.community-curated-author'));
-    assert.ok(row.querySelector('.community-curated-counts'));
+    assert.ok(row.querySelector('.community-who'));
+    assert.ok(row.querySelector('.community-topic-replies'));
     assert.equal(titleLinks(f.main)[index]?.getAttribute('href'), `#/post/${initial[index].id}`);
   }
 });
@@ -154,7 +242,7 @@ for (const board of ['qa', 'showcase']) test(`opening ${board} directly retains 
   assert.deepEqual([...f.main.querySelectorAll('.community-results .community-topic')].slice(0, 6), rows, 'load more retains existing image-bearing post nodes');
 });
 
-test('home to board to tag and back preserves compact home rankings while each scoped post list displays its covers', async t => {
+test('home to board to tag and back preserves illustrated home rankings while each scoped post list displays its covers', async t => {
   const f = await fixture(t, { frame: true, intercept: url => {
     if (!url.startsWith('/api/community/topics?')) return null;
     const query = params(url), board = query.get('board'), tag = query.get('tag');
@@ -175,7 +263,7 @@ test('home to board to tag and back preserves compact home rankings while each s
   assert.ok(f.calls.some(call => call.url.startsWith('/api/community/topics?') && params(call.url).get('tag') === '提示词'));
   await f.remount('#/community/home');
   assert.deepEqual(ids(f.main), homeIds);
-  assert.equal(f.main.querySelectorAll('.community-results .community-topic-thumbs').length, 0, 'returning home keeps the accepted compact ranking layout');
+  assert.equal(f.main.querySelectorAll('.community-results .community-topic-thumbs').length, 6, 'returning home retains each curated thumbnail');
   assert.equal(f.main.querySelector('[data-sort="curated"]')?.getAttribute('aria-pressed'), 'true');
 });
 
@@ -242,7 +330,7 @@ test('newest retains the regular post flow and returning to curated immediately 
   assert.equal(f.main.querySelector('.community-curated'), null);
   assert.equal(f.main.querySelectorAll('.community-results .community-topic').length, 6);
   assert.match(f.main.querySelector('.community-results .community-topic-excerpt')?.textContent || '', /正文摘要\s*1/);
-  assert.ok(f.main.querySelector(`.community-results .community-topic-thumbs img[src*="${image}"]`), 'only curated hides full feed previews');
+  assert.ok(f.main.querySelector(`.community-results .community-topic-thumbs img[src*="${image}"]`), 'other sorts retain full feed previews');
   f.intercept(url => url.startsWith('/api/community/topics?') && params(url).get('sort') === 'curated' && params(url).get('page') === '1' ? held.promise : null);
   await f.sort('curated');
   assert.deepEqual(ids(f.main), cached, 'cached ranked entries are readable while a permitted background read is pending');
@@ -273,8 +361,8 @@ test('idle curated first-page refresh uses the same scoped endpoint and applies 
   support.resolve(response({ ...summary, repliesToday: 9 })); await flush();
   assert.deepEqual(titles(f.main), initial.map(item => `已更新-${item.id}`));
   assert.equal(curatedRows(f.main).length, 6);
-  assert.match(curatedRows(f.main)[0].querySelector('.community-curated-counts')?.textContent || '', /101\s*个赞/);
-  assert.match(curatedRows(f.main)[0].querySelector('.community-curated-counts')?.textContent || '', /52\s*条回复/);
+  assert.match(curatedRows(f.main)[0].querySelector('.community-topic-replies')?.getAttribute('aria-label') || '', /101\s*个赞/);
+  assert.match(curatedRows(f.main)[0].querySelector('.community-topic-replies')?.getAttribute('aria-label') || '', /52\s*条回复/);
   const updatedRows = curatedRows(f.main), list = f.main.querySelector('.community-curated-list');
   f.data.set('curated|1', listing(updated)); f.intercept(() => null);
   await f.tick(15000);
@@ -364,7 +452,7 @@ for (const successful of [true, false]) test(`a ${successful ? 'successful' : 'r
     assert.equal(curatedReads.length, 1, 'a confirmed feature decision retires the old accumulated cache and reads a new first page');
     assert.equal(params(curatedReads[0].url).get('page'), '1');
     assert.deepEqual(ids(f.main), updated.map(item => item.id));
-    assert.equal(f.main.querySelector('.community-curated-row[data-topic-id="p1"]'), null, 'an old featured rank does not return from cached pages');
+    assert.equal(f.main.querySelector('.community-curated-list > li[data-topic-id="p1"]'), null, 'an old featured rank does not return from cached pages');
   } else {
     assert.equal(curatedReads.length, 0, 'a rejected write cannot discard the readable expanded cache');
     assert.deepEqual(ids(f.main), original);
@@ -444,7 +532,7 @@ test('a curated search response started before a successful feature decision can
   await f.remount('#/community/home'); await f.sort('curated');
   const selectedReads = f.calls.filter(call => call.url.startsWith('/api/community/topics?') && params(call.url).get('sort') === 'curated' && params(call.url).get('q') === query);
   assert.equal(selectedReads.length, 2, 'the current selection requests a fresh page rather than trusting the late result');
-  assert.equal(f.main.querySelector('.community-results .community-curated-row'), null, 'retired ranked rows do not flash back while their replacement is pending');
+  assert.equal(f.main.querySelector('.community-results li[data-topic-id]'), null, 'retired ranked rows do not flash back while their replacement is pending');
   assert.doesNotMatch(f.main.querySelector('.community-results')?.textContent || '', /迟到的旧精选-/);
   const updated = [topic(2, true), topic(3, true), topic(4), topic(5), topic(6), topic(11)];
   freshRead.resolve(response(listing(updated))); await flush();

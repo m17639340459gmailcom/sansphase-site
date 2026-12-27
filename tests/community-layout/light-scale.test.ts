@@ -86,7 +86,7 @@ test('shared controls and author information use a legible scale with a compact 
   assert.ok(parseFloat(css.get('.community-uname')?.get('font-size') || '') >= 16, 'coloured names need enough glyph area in either theme');
   const feed = await styles('feed.css');
   const host = ':is(.community-page[data-community="home"][data-home-design="feed"], [data-community-frame])';
-  assert.ok(parseFloat(feed.get(`${host} .community-topic-replies .ui-icon`)?.get('width') || '') >= 20);
+  assert.ok(parseFloat(feed.get(`${host} .community-topic-replies .ui-icon`)?.get('width') || '') >= 16);
   assert.notEqual(feed.get(`${host} .community-topic-replies .ui-icon`)?.get('display'), 'none');
   assert.equal(feed.has(`${host} .community-feed-rail-compose::before`), false, 'there must not be a second plus after adding the SVG');
 });

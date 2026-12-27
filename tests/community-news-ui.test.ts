@@ -78,7 +78,7 @@ async function fixture(t: TestContext, options: { catalog?: boolean; intercept?:
   };
   const ctx: CommunityContext = {
     t: zh => zh, esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-    icons: {}, members: true, simpleCompose: true, showHomeCompose: false, showPostingTips: false, showActiveMembers: false,
+    icons: { pin: '<svg class="ui-icon" data-pin></svg>' }, members: true, simpleCompose: true, showHomeCompose: false, showPostingTips: false, showActiveMembers: false,
     notify: message => { notices.push(message); },
   };
   const ui = createCommunityUI({ request }), main = window.document.querySelector<HTMLElement>('main')!;
@@ -115,7 +115,10 @@ test('home curated reads the real AI资讯 catalog ID once and displays absolute
   assert.equal(params(reads[0].url).get('page'), '1');
   assert.equal(reads[0].init.method || 'GET', 'GET');
   assert.equal(curatedRows(f.main).length, 6);
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1', 'n2']);
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1']);
+  assert.ok(f.main.querySelector('.community-discussion-grid.is-feed > .community-news:first-child:not([hidden]) + .community-discussion-primary'));
+  assert.ok(f.main.querySelector('.community-news-head h2 [data-pin]'));
+  assert.equal(f.main.querySelector('.community-news-rank, .community-news-sub'), null);
   assert.equal(f.main.querySelector('.community-news h2')?.textContent, '最新资讯');
   for (const row of newsRows(f.main)) {
     const time = row.querySelector('time'); assert.ok(time);
@@ -127,21 +130,57 @@ test('home curated reads the real AI资讯 catalog ID once and displays absolute
   assert.doesNotMatch(f.main.querySelector('.community-news')?.textContent || '', /不应出现在榜单的正文/);
 });
 
+test('a news-only page still allows loading ordinary discussions, skipping all news even on later pages', async t => {
+  const f = await fixture(t, { items: Array.from({ length: 6 }, (_, index) => topic(index + 1, true)) });
+  assert.equal(curatedRows(f.main).length, 0);
+  assert.equal(f.main.querySelectorAll('.community-results [data-topic-id="n1"]').length, 1);
+  assert.equal(f.main.querySelector('.community-results .community-empty'), null);
+  const news = f.main.querySelector('.community-news-title');
+  f.data.set('curated|2', listing([topic(7, true), topic(8), topic(9, true), topic(10), topic(11), topic(12)], 2, 12));
+  await f.more();
+  assert.deepEqual(curatedRows(f.main).map(row => row.dataset.topicId), ['p8', 'p10', 'p11', 'p12']);
+  assert.equal(f.main.querySelector('.community-news-title'), news);
+  assert.equal(f.window.document.activeElement?.getAttribute('href'), '#/post/p8');
+  assert.equal(f.main.querySelector('[data-action="community-more"]'), null);
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1']);
+});
+
+test('the home pin does not remove news from other sorts, search or the original board', async t => {
+  const mixed = [topic(2, true), topic(1), topic(3, true), topic(2)];
+  const f = await fixture(t, { items: mixed });
+  assert.deepEqual(curatedRows(f.main).map(row => row.dataset.topicId), ['p1', 'p2']);
+  for (const sort of ['newest', 'active', 'following']) {
+    f.data.set(`${sort}|1`, listing(mixed));
+    await f.sort(sort);
+    assert.equal(f.main.querySelector('.community-news'), null);
+    assert.equal(f.main.querySelectorAll('.community-results .community-topic').length, 4);
+  }
+  await f.sort('curated');
+  const search = f.main.querySelector<HTMLFormElement>('[data-community-form="search"]')!;
+  search.querySelector<HTMLInputElement>('[name="q"]')!.value = '资讯';
+  search.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true })); await flush();
+  assert.equal(f.main.querySelector('.community-news'), null);
+  assert.equal(curatedRows(f.main).length, 4);
+  await f.remount(`#/community/boards/${board.id}`);
+  assert.equal(f.main.querySelector('.community-news'), null);
+  assert.equal(f.main.querySelectorAll('.community-results .community-topic').length, 4);
+});
+
 test('without an AI资讯 catalog entry, news never substitutes an unscoped community listing', async t => {
   const f = await fixture(t, { catalog: false });
   assert.equal(curatedRows(f.main).length, 6);
   assert.equal(publishedCalls(f.calls).length, 0);
   assert.equal(newsRows(f.main).length, 0);
-  assert.ok(f.main.querySelector('[data-news-state="unconfigured"]'), 'a missing configured board is shown honestly');
+  assert.ok(f.main.querySelector('.community-news[hidden][data-news-state="unconfigured"]:empty'));
 });
 
-test('a first news read outage displays an isolated error state and leaves the confirmed curated page readable', async t => {
+test('a first news read outage leaves no empty panel and keeps the confirmed curated page readable', async t => {
   const f = await fixture(t, { intercept: url => params(url).get('sort') === 'published'
     ? Response.json({ error: '资讯服务临时不可用。' }, { status: 503 }) : null });
   assert.equal(publishedCalls(f.calls).length, 1);
   assert.equal(curatedRows(f.main).length, 6);
   assert.equal(f.ui.me()?.uid, reader.uid);
-  assert.ok(f.main.querySelector('[data-news-state="error"]'));
+  assert.ok(f.main.querySelector('.community-news[hidden][data-news-state="error"]:empty'));
   assert.equal(newsRows(f.main).length, 0);
   assert.doesNotMatch(f.main.querySelector('.community-curated')?.textContent || '', /正在读取|资讯服务临时不可用/);
 });
@@ -150,7 +189,7 @@ test('slow latest-news loading allows the curated first page and later changes o
   const held = deferred<Response>();
   const f = await fixture(t, { intercept: url => params(url).get('sort') === 'published' ? held.promise : null });
   assert.equal(curatedRows(f.main).length, 6, 'readable featured/popular content does not wait for supporting news');
-  assert.ok(f.main.querySelector('[data-news-state="loading"]'));
+  assert.ok(f.main.querySelector('.community-news[hidden][data-news-state="loading"]:empty'));
   await f.more();
   const rows = curatedRows(f.main), list = f.main.querySelector('.community-curated-list');
   assert.equal(rows.length, 12);
@@ -201,9 +240,9 @@ test('an independent news denial arriving after a failed primary batch cannot mu
     return null;
   });
   await f.tick(15000);
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1', 'n2']);
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1']);
   held.resolve(Response.json({ error: '旧批次资讯不可读。' }, { status: 403 })); await flush();
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1', 'n2'], 'an ended batch has no permission to change the currently confirmed page');
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1'], 'an ended batch has no permission to change the currently confirmed page');
   f.intercept(() => null);
   f.data.set('published|1', listing([topic(3, true)]));
   await f.tick(15000);
@@ -212,7 +251,7 @@ test('an independent news denial arriving after a failed primary batch cannot mu
 
 test('a transient passive news outage keeps confirmed news while independent viewer, summary and curated changes still apply', async t => {
   const f = await fixture(t);
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1', 'n2']);
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1']);
   f.data.set('curated|1', listing([topic(7), topic(8)]));
   f.identity({ ...reader, balance: 11, checkedIn: false, unread: { all: 2, reply: 2, thanks: 0, system: 0 } });
   Object.assign(f.summary, { total: 14, repliesToday: 9, checkinsToday: 7 });
@@ -231,7 +270,7 @@ test('a transient passive news outage keeps confirmed news while independent vie
   const stats = new Map([...f.main.querySelectorAll('[data-frame-overview] .community-stats > div')]
     .map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]));
   assert.deepEqual([...stats], [['主题', '14'], ['24 小时回复', '9'], ['今日签到', '7']]);
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1', 'n2'], 'a temporary outage preserves already confirmed news rather than clearing it');
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1'], 'a temporary outage preserves already confirmed news rather than clearing it');
   assert.equal(f.main.querySelector('[data-news-state="loading"]'), null);
   assert.equal(f.calls.some(call => call.url.endsWith('/active/visit')), false);
   f.data.set('curated|1', listing([topic(9)]));
@@ -261,7 +300,7 @@ test('a slow passive news read does not delay successful primary updates and its
   const stats = new Map([...f.main.querySelectorAll('[data-frame-overview] .community-stats > div')]
     .map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]));
   assert.deepEqual([...stats], [['主题', '14'], ['24 小时回复', '9'], ['今日签到', '7']]);
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1', 'n2'], 'confirmed news stays visible while its own replacement is pending');
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1'], 'confirmed news stays visible while its own replacement is pending');
   assert.equal(f.main.querySelector('[data-news-state="loading"]'), null);
   const rows = curatedRows(f.main), list = f.main.querySelector('.community-curated-list');
   held.resolve(response(listing([topic(3, true)]))); await flush();
@@ -297,11 +336,11 @@ test('passive news updates preserve keyboard focus on the same post, or the news
   link.focus();
   await flush(); await f.tick(0);
   assert.equal(f.window.document.activeElement, link);
-  f.data.set('published|1', listing([topic(3, true), { ...topic(1, true), title: '仍可阅读的原资讯' }]));
+  f.data.set('published|1', listing([{ ...topic(1, true), title: '仍可阅读的原资讯' }, topic(3, true)]));
   // Settle focus/selection events before moving the fake clock, and yield
   // async work so an accelerated read is not also timed out in that jump.
   await f.tick(1000); await f.tick(14000);
-  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n3', 'n1'], 'the passive news batch actually applied');
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n1']);
   const updated = f.main.querySelector<HTMLAnchorElement>('.community-news-title[href="#/post/n1"]'); assert.ok(updated);
   assert.equal(updated.textContent, '仍可阅读的原资讯');
   assert.equal(f.window.document.activeElement, updated, 'the same post remains the keyboard reading target after replacement');
@@ -309,11 +348,16 @@ test('passive news updates preserve keyboard focus on the same post, or the news
   assert.equal(f.main.querySelector('.community-curated-list'), list);
   assert.deepEqual(curatedRows(f.main), rows);
   await flush(); await f.tick(0);
-  f.data.set('published|1', listing([topic(4, true)]));
+  f.data.set('published|1', listing([topic(4, true), topic(1, true)]));
   await f.tick(1000); await f.tick(14000);
   const header = f.main.querySelector<HTMLAnchorElement>('.community-news-more'); assert.ok(header);
+  assert.deepEqual(newsRows(f.main).map(row => row.dataset.topicId), ['n4']);
   assert.equal(f.window.document.activeElement, header, 'a removed post hands focus to the stable all-news navigation');
   assert.ok(focusCalls.some(call => call.element === header && call.options?.preventScroll === true));
+  f.data.set('published|1', listing([]));
+  await flush(); await f.tick(0); await f.tick(1000); await f.tick(14000);
+  assert.ok(f.main.querySelector('.community-news[hidden][data-news-state="empty"]:empty'));
+  assert.equal(f.window.document.activeElement, f.main.querySelector('[data-sort="curated"]'));
   assert.equal(f.main.querySelector('.community-curated-list'), list);
   assert.deepEqual(curatedRows(f.main), rows);
 });
@@ -340,7 +384,7 @@ test('the first passive catalog update that adds AI资讯 starts its scoped news
 
 test('a resource-specific news 403 retires old news immediately while slow supporting reads leave curated rows and login intact', async t => {
   const f = await fixture(t), support = deferred<Response>(), rows = curatedRows(f.main);
-  assert.equal(newsRows(f.main).length, 2);
+  assert.equal(newsRows(f.main).length, 1);
   f.intercept((url, init) => {
     if (!passive(init)) return null;
     if (url.endsWith('/summary')) return support.promise;

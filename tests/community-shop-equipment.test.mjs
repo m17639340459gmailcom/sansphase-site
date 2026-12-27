@@ -82,6 +82,8 @@ test('only the author adds persistent shop groupings without changing the item f
   const item = await (await post('manage/items', { ...input, category: category.id })).json();
   const shop = await (await get('shop')).json();
   assert.equal(shop.categories.find(row => row.id === category.id).name, '创作素材');
+  const mine = await (await get('shop/mine')).json();
+  assert.deepEqual(mine.categories, shop.categories, 'my redemptions keeps the same shop groupings');
   assert.equal(shop.items.find(row => row.id === item.id).kind, 'digital');
   assert.equal(store.economy.item(item.id).category, category.id);
   assert.deepEqual((await (await get('manage?tab=items', 'owner')).json()).categories, [category]);

@@ -91,6 +91,73 @@ async function setup(t, firstHash = '#/community/home', intercept = () => null, 
   return { w, main, frame, render, calls, ui, resizeWidth, resize(narrow) { reducedMotion = narrow; resizeWidth(narrow ? 390 : 1600); } };
 }
 
+test('community masthead keeps one working home search, an ink wordmark and board-scoped publishing', async t => {
+  const { w, main, render, calls } = await setup(t, '#/community/home');
+  const bar = w.document.querySelector('#site-header');
+  assert.equal(bar.querySelector('.community-brand strong').textContent, '無相');
+  assert.equal(bar.querySelector('.community-brand span').textContent, '社区');
+  assert.deepEqual([...bar.querySelectorAll('.community-mast-sections a')].map(a => a.hash),
+    ['#/community/home', '#/community/shop', '#/community/rank']);
+  assert.ok(bar.querySelector('[data-mast-boards] a[href="#/community/new/qa"]'));
+  assert.equal(w.document.querySelectorAll('#community-search').length, 1);
+  const search = bar.querySelector('#community-search');
+  const shortcut = () => new w.KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true, cancelable: true});
+  assert.equal(search.form.querySelector('kbd')?.textContent, 'Ctrl K');
+  assert.equal(w.document.dispatchEvent(shortcut()), false);
+  assert.equal(w.document.activeElement, search);
+  const editor = w.document.createElement('textarea');
+  main.append(editor);
+  editor.focus();
+  assert.equal(editor.dispatchEvent(shortcut()), true);
+  assert.equal(w.document.activeElement, editor);
+  editor.remove();
+  search.value = 'ink';
+  search.form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await turn();
+  assert.ok(calls.some(({url}) => url.includes('q=ink')));
+  main.querySelector('[data-action="community-search-clear"]').click();
+  await turn();
+  assert.equal(search.value, '');
+  render('#/community/boards/qa'); await turn();
+  assert.ok(bar.querySelector('#community-search'));
+  assert.equal(w.document.dispatchEvent(shortcut()), false);
+  assert.equal(w.document.querySelectorAll('#community-search').length, 1);
+  assert.equal(w.document.activeElement, bar.querySelector('#community-search'));
+  assert.ok(bar.querySelector('[data-mast-boards] a[href="#/community/new/qa"]'));
+  render('#/community/home'); await turn();
+  assert.ok(bar.querySelector('#community-search'));
+  assert.equal(w.document.querySelectorAll('#community-search').length, 1);
+  assert.equal(bar.querySelector('.community-mast-compose').getAttribute('popovertarget'), 'community-mast-boards');
+});
+
+for (const page of ['#/community/shop', '#/community/boards', '#/community/bookmarks', '#/post/p1', '#/community/rank', '#/community/inbox']) test(`${page} keeps the verified board picker and submits a post search to the home feed`, async t => {
+  const { w, render, calls } = await setup(t, page);
+  const bar = w.document.querySelector('#site-header');
+  assert.ok(bar.querySelector('.community-mast-compose'));
+  assert.ok(bar.querySelector('[data-mast-boards] a[href="#/community/new/qa"]'));
+  const search = bar.querySelector('#community-search');
+  assert.ok(search);
+  search.value = 'ink';
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(w.location.hash, page);
+  assert.ok(!calls.some(({url}) => url.includes('q=ink')));
+  search.form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await turn();
+  assert.equal(w.location.hash, '#/community/home');
+  render(w.location.hash);
+  await turn();
+  assert.equal(bar.querySelector('#community-search').value, 'ink');
+  assert.ok(calls.some(({url}) => url.includes('q=ink')));
+});
+
+test('management in read-only reader mode cannot start a topic from the masthead', async t => {
+  const { w } = await setup(t, '#/community/home', url => url.endsWith('/me')
+    ? response({ ...person, management: { browsingAsReader: true, role: 'steward' } }) : null);
+  assert.equal(w.document.querySelector('[data-mast-boards]').children.length, 0);
+  assert.ok(w.document.querySelector('#site-header #community-search'));
+});
+
 for (const width of [1600, 390]) for (const first of ['identity', 'content']) test(`ordinary navigation at ${width}px keeps the actual readable page until fresh identity and core finish (${first} first)`, async t => {
   let navigating = false;
   const identity = deferred(), content = deferred();
@@ -100,7 +167,7 @@ for (const width of [1600, 390]) for (const first of ['identity', 'content']) te
     return null;
   });
   resizeWidth(width); await turn();
-  const source = main.querySelector('[data-community="home"]'), title = source.querySelector('.community-curated-title[href^="#/post/"]');
+  const source = main.querySelector('[data-community="home"]'), title = source.querySelector('.community-curated-list .community-topic h3 a[href^="#/post/"]');
   assert.ok(title, 'the initial curated page has a real readable post link');
   const sideAction = main.querySelector('[data-action="community-checkin"]');
   const scroll = width === 390 ? w.document.documentElement : frame.center();
@@ -111,6 +178,7 @@ for (const width of [1600, 390]) for (const first of ['identity', 'content']) te
   assert.equal(source.getAttribute('data-community-pending-route'), 'true');
   assert.equal(source.hasAttribute('inert'), true);
   assert.equal(source.getAttribute('aria-busy'), 'true');
+  assert.equal(w.document.querySelector('#site-header #community-search'), null, 'the previous home search cannot remain active while navigating');
   assert.equal(main.querySelector('[data-content-state="loading"]'), null);
   assert.equal(scroll.scrollTop, 280, 'waiting does not jump the still-visible source page');
   const navigation = w.document.querySelector('#navigation a[href="#/community/home"]');
@@ -269,9 +337,10 @@ for (const count of [1, 2]) for (const outcome of ['ready', 'abort', 'denied']) 
 });
 
 for (const width of [1100, 800, 390]) test(`at ${width}px the relocated check-in still calls the real controller once`, async t => {
-  const { main, ui, calls, resizeWidth } = await setup(t, '#/community/boards/qa');
+  const { main, ui, calls, resizeWidth, render } = await setup(t, '#/community/boards/qa');
   const button = main.querySelector('[data-action="community-checkin"]');
   resizeWidth(width); await turn();
+  render('#/community/checkin'); await turn();
   assert.equal(main.querySelectorAll('[data-action="community-checkin"]').length, 1);
   assert.equal(main.querySelector('[data-frame-checkin] [data-action="community-checkin"]'), button);
   button.click(); await turn();
@@ -279,12 +348,12 @@ for (const width of [1100, 800, 390]) test(`at ${width}px the relocated check-in
   assert.equal(calls.filter(call => call.url.endsWith('/checkin') && call.options.method === 'POST').length, 1);
   assert.equal(main.querySelector('[data-action="community-checkin"]'), null);
   assert.ok(main.querySelector('[data-frame-checkin] .community-ck-pill.is-done'));
-  resizeWidth(1600); await turn();
+  resizeWidth(1600); render('#/community/home'); await turn();
   assert.ok(main.querySelector('[data-frame-right] .community-ck-pill.is-done'));
   assert.equal(main.querySelector('[data-frame-checkin]').hidden, true);
 });
 
-test('the check-in page uses only the right-rail action and refreshes its monthly star after a check-in', async t => {
+test('the check-in page uses only the standalone action and refreshes its monthly star after a check-in', async t => {
   let checked = false;
   const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const { main, calls } = await setup(t, '#/community/checkin', (url, options) => {
@@ -295,14 +364,14 @@ test('the check-in page uses only the right-rail action and refreshes its monthl
       makeup: { used: 0, allowed: 2, left: 2, free: false, cards: 0, cost: 30, days: [] } });
   });
   assert.equal(main.querySelectorAll('[data-action="community-checkin"]').length, 1);
-  const action = main.querySelector('[data-frame-right] [data-action="community-checkin"]');
+  const action = main.querySelector('[data-frame-checkin] [data-action="community-checkin"]');
   assert.ok(action);
-  assert.equal(main.querySelector('[data-frame-center] [data-action="community-checkin"]'), null);
+  assert.equal(main.querySelector('[data-frame-right] [data-action="community-checkin"]'), null);
   action.click();
   await turn();
   assert.equal(calls.filter(call => call.options.method === 'POST' && call.url.endsWith('/checkin')).length, 1);
   assert.ok(main.querySelector('.community-star-map .community-cs.is-now.is-on'));
-  assert.ok(main.querySelector('[data-frame-right] .community-ck-pill.is-done'));
+  assert.ok(main.querySelector('[data-frame-checkin] .community-ck-pill.is-done'));
   assert.equal(main.querySelectorAll('[data-action="community-checkin"]').length, 0);
 });
 
@@ -325,7 +394,7 @@ test('check-in calendar month controls still update the grouped dates and keep t
   assert.equal(center.scrollTop, 260);
   assert.ok(calls.some(call => call.url.endsWith(`/checkin?month=${previousMonth}`)));
   const [year, month] = previousMonth.split('-');
-  assert.ok(main.querySelector('.community-ck-calendar .community-card-h').textContent.includes(`${year} 年 ${Number(month)} 月`));
+  assert.ok(main.querySelector('.community-ck-calendar .community-cal-nav').textContent.includes(`${year} 年 ${Number(month)} 月`));
   assert.equal(main.querySelectorAll('.community-ck-calendar-body .community-cal-day.is-ok').length, 1);
   const next = main.querySelector('[data-action="community-month"][aria-label="下个月"]');
   assert.equal(next.disabled, false);
@@ -396,12 +465,81 @@ test('check-in calendar make-up keeps its two-click confirmation and lights the 
   assert.equal(frame.center(), center);
 });
 
+test('an upload without title or text is still an unsaved topic on board changes', async t => {
+  const image = deferred();
+  const { w, main, calls } = await setup(t, '#/community/new/qa', (url, options) =>
+    url.endsWith('/images') && options.method === 'POST' ? image.promise : null);
+  const picker = main.querySelector('[data-community-upload]');
+  Object.defineProperty(picker, 'files', { configurable: true, value: [uploadImageFile('sample.png')] });
+  picker.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await waitForImageState(() => calls.some(call => call.url.endsWith('/images')), 'upload request');
+  let warned = false;
+  w.confirm = () => { warned = true; return false; };
+  main.querySelector('.community-compose-destination a[href="#/community/new/tools"]').click();
+  await turn();
+  image.resolve(response({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
+  assert.equal(warned, true);
+  assert.equal(w.location.hash, '#/community/new/qa');
+  await waitForImageState(() => main.querySelector('textarea[name="body"]').value.includes('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'upload finishes in the original editor');
+});
+
+test('work and resource fields start expanded but keep a manual collapse on same-page repaints', async t => {
+  const { main, render } = await setup(t, '#/community/new/showcase');
+  const extras = () => main.querySelector('[data-compose-extras]');
+  const work = extras();
+  assert.equal(work.open, true);
+  work.open = false;
+  main.querySelector('[data-action="community-checkin"]').click();
+  await turn();
+  assert.notEqual(extras(), work, 'check-in repainted the form');
+  assert.equal(extras().open, false);
+  render('#/community/new/tools'); await turn();
+  assert.equal(extras().open, true);
+  render('#/community/new/qa'); await turn();
+  assert.equal(extras().open, false);
+});
+
+test('simple write board links retain per-board drafts and warn before dropping optional fields', async t => {
+  const { w, main, render } = await setup(t, '#/community/new/showcase');
+  const field = name => main.querySelector(`form[data-community-form="topic"] [name="${name}"]`);
+  const input = (name, value) => {
+    const item = field(name);
+    item.value = value;
+    item.dispatchEvent(new w.Event('input', { bubbles: true }));
+  };
+  let confirmations = 0;
+  w.confirm = () => { confirmations++; return false; };
+  const leave = () => w.dispatchEvent(new w.Event('beforeunload', { cancelable: true }));
+  assert.equal(leave(), true, 'default visibility and unlock amount are not unsaved changes');
+  input('tools', '画笔');
+  main.querySelector('.community-compose-destination a[href="#/community/new/qa"]').click();
+  await turn();
+  assert.equal(confirmations, 1);
+  assert.equal(w.location.hash, '#/community/new/showcase');
+  assert.equal(field('tools').value, '画笔');
+  input('tools', '');
+  assert.equal(leave(), true);
+  input('title', '画稿');
+  input('body', '作品详情');
+  w.confirm = () => true;
+  main.querySelector('.community-compose-destination a[href="#/community/new/qa"]').click();
+  await turn();
+  assert.equal(w.location.hash, '#/community/new/qa');
+  render(w.location.hash); await turn();
+  assert.equal(field('title').value, '');
+  input('title', '问题');
+  render('#/community/new/showcase'); await turn();
+  assert.equal(field('title').value, '画稿');
+  assert.equal(field('body').value, '作品详情');
+});
+
 for (const board of communityBoards) test(`${board.zh}: the simple composer requires a cover and submits to the route board without metadata`, async t => {
   const { w, main, frame, calls } = await setup(t, `#/community/new/${board.id}`, (url, options) =>
     url.endsWith('/topics') && options.method === 'POST' ? { ok: false, status: 503, json: async () => ({ error: '测试发布失败，保留内容' }) } : null);
   const form = main.querySelector('form[data-community-form="topic"]');
   const center = frame.center(), right = main.querySelector('[data-frame-right]'), rail = main.querySelector('.community-feed-rail');
-  assert.equal(main.querySelector('[data-frame-boards] [aria-current="page"]').getAttribute('href'), `#/community/boards/${board.id}`);
+  assert.equal(main.querySelector('#navigation [aria-current="page"]').getAttribute('href'), `#/community/boards/${board.id}`);
+  assert.equal(form.elements.board.value, board.id);
   assert.equal(form.querySelector('input[name="board"]').type, 'hidden');
   form.elements.board.value = 'tools'; // A stale form value must not change the destination.
   form.elements.title.value = '必填标题';
@@ -531,7 +669,7 @@ test('real controller and design runtime retain both rails through home, board, 
   const hotSlot = right.querySelector('[data-frame-hot]');
   assert.ok(rail && right && hot);
   assert.equal(rail.querySelector('.community-feed-rail-compose'), null);
-  assert.equal(nav.querySelector('a[href="#/community/boards"]'), null);
+  assert.equal(nav.querySelector('a[href="#/community/boards"]')?.textContent, '全部版块');
   frame.center().dispatchEvent(new w.Event('wheel'));
   frame.center().scrollTop = 220; right.scrollTop = 50;
   for (const [hash, view] of [['#/community/boards/qa', 'board'], ['#/post/p1', 'post'], ['#/community/bookmarks', 'bookmarks'], ['#/community/home', 'home']]) {
@@ -540,7 +678,8 @@ test('real controller and design runtime retain both rails through home, board, 
     assert.equal(main.querySelector('.community-feed-rail'), rail);
     assert.equal(main.querySelector('[data-frame-right]'), right);
     assert.equal(w.document.getElementById('navigation'), nav);
-    const publish = rail.querySelector('.community-feed-rail-compose');
+    assert.equal(rail.querySelector('.community-feed-rail-compose'), null);
+    const publish = main.querySelector('[data-community="board"] a.community-post');
     if (view === 'board') assert.equal(publish?.getAttribute('href'), '#/community/new/qa');
     else assert.equal(publish, null);
     assert.equal(right.querySelector('[data-frame-hot]'), hotSlot);
@@ -551,18 +690,45 @@ test('real controller and design runtime retain both rails through home, board, 
   }
   assert.equal(frame.center().scrollTop, 0);
   resize(true);
-  assert.equal(w.document.querySelector('#site-header > #navigation'), nav);
+  assert.equal(w.document.querySelector('#site-header .community-nav-dialog #navigation'), nav);
   resize(false);
   assert.equal(main.querySelector('.community-feed-rail #navigation'), nav);
 });
 
-test('left board navigation stays stable while highlights belong exclusively to the current board', async t => {
+test('only the directory tag cloud is omitted, while desktop and mobile keep their board shortcuts', async t => {
+  const { w, main, render, resize } = await setup(t);
+  const nav = w.document.querySelector('#navigation');
+  const check = () => {
+    const group = nav.querySelector('[data-frame-boards]');
+    assert.equal(group?.querySelector('h2 a')?.textContent, '社区版块');
+    assert.equal(nav.querySelectorAll(':scope > a[href="#/community/boards"]').length, 1);
+    for (const board of communityBoards.filter(item => item.id !== 'vip')) {
+      assert.ok(group.querySelector(`a[href="#/community/boards/${board.id}"]`));
+    }
+    assert.ok(nav.querySelector('[data-rail-shortcut="vip"]'));
+    assert.ok(nav.querySelector('.community-nav-guidelines'));
+    assert.ok(nav.querySelector('[data-rail-shortcut="contact"]'));
+  };
+  check();
+  resize(true);
+  check();
+  render('#/community/boards'); await turn();
+  check();
+  assert.equal(main.querySelector('[data-community="boards"] .community-board-tags, [data-community="boards"] .community-tagcloud'), null);
+  for (const board of communityBoards) {
+    assert.ok(main.querySelector(`.community-board-card[href="#/community/boards/${board.id}"]`));
+    assert.ok(w.document.querySelector(`[data-mast-boards] a[href="#/community/new/${board.id}"]`));
+  }
+  resize(false);
+  check();
+});
+
+test('left board navigation stays stable while highlights stay exclusive to home', async t => {
   const { main, frame, render, calls, w } = await setup(t);
   const carousel = main.querySelector('[data-frame-showcase] .community-feed-showcase');
-  const boardNav = main.querySelector('.community-feed-rail [data-frame-boards]');
+  const boardNav = main.querySelector('.community-feed-rail #navigation');
   assert.ok(carousel && boardNav);
-  assert.equal(boardNav.querySelectorAll(':scope > a').length, communityBoards.length);
-  const allBoardsLink = boardNav.querySelector('h2 > a');
+  const allBoardsLink = boardNav.querySelector('a[href="#/community/boards"]');
   assert.equal(allBoardsLink?.getAttribute('href'), '#/community/boards');
   assert.equal(frame.center().querySelector('.community-feed-categories'), null);
   assert.equal(frame.center().querySelector('a.community-post'), null);
@@ -570,26 +736,18 @@ test('left board navigation stays stable while highlights belong exclusively to 
   Object.defineProperty(track, 'clientWidth', { value: 600 });
   track.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   assert.equal(track.scrollLeft, 600);
-  assert.equal(carousel.querySelector('button'), null);
+  carousel.querySelector('[data-showcase-step="next"]').click();
+  assert.equal(track.scrollLeft, 0, 'the arrow and keyboard share one active slide');
   const firstLink = boardNav.querySelector(':scope > a');
   for (const board of ['showcase', 'qa', 'tools']) {
     render(`#/community/boards/${board}`); await turn();
-    const current = main.querySelector('[data-frame-showcase] .community-feed-showcase');
-    assert.notEqual(current, carousel);
-    assert.deepEqual([...current.querySelectorAll('.community-feed-showcase-card')].map(card => card.getAttribute('href')), [`#/post/${board}-p1`, `#/post/${board}-p2`]);
-    assert.equal(main.querySelector('.community-feed-rail [data-frame-boards]'), boardNav);
+    assert.equal(main.querySelector('[data-frame-showcase]').hidden, true);
+    assert.equal(main.querySelector('.community-feed-rail #navigation'), boardNav);
     assert.equal(boardNav.querySelector(':scope > a'), firstLink);
-    assert.equal(boardNav.querySelector('h2 > a'), allBoardsLink);
-    assert.equal(boardNav.querySelector('[aria-current="page"]').getAttribute('href'), `#/community/boards/${board}`);
-    assert.equal(main.querySelector('.community-feed-rail-compose').getAttribute('href'), `#/community/new/${board}`);
-    assert.equal(frame.center().querySelectorAll('.community-feed-showcase').length, 1);
-    const currentTrack = current.querySelector('.community-feed-showcase-track');
-    Object.defineProperty(currentTrack, 'clientWidth', { value: 600 });
-    currentTrack.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    render(`#/community/boards/${board}`); await turn();
-    assert.equal(main.querySelector('[data-frame-showcase] .community-feed-showcase'), current);
-    assert.equal(currentTrack.scrollLeft, 600);
-    assert.equal(current.querySelector('button'), null);
+    assert.equal(boardNav.querySelector('[aria-current="page"]')?.getAttribute('href'), `#/community/boards/${board}`);
+    assert.equal(boardNav.querySelectorAll('[aria-current="page"]').length, 1);
+    assert.equal(main.querySelector('[data-community="board"] a.community-post').getAttribute('href'), `#/community/new/${board}`);
+    assert.equal(frame.center().querySelector('.community-feed-showcase'), null);
   }
   render('#/community/home'); await turn();
   assert.deepEqual([...main.querySelectorAll('[data-frame-showcase] .community-feed-showcase-card')].map(card => card.getAttribute('href')), ['#/post/p1', '#/post/p2']);
@@ -605,8 +763,8 @@ test('rapid board switching never displays the homepage or a late response from 
   render('#/community/boards/tools');
   resolve(response(bannerConfig('qa'))); await turn();
   assert.equal(main.querySelector('[data-frame-showcase]'), showcaseSlot);
-  assert.ok(showcaseSlot.querySelector('.community-feed-showcase'));
-  assert.deepEqual([...showcaseSlot.querySelectorAll('.community-feed-showcase-card')].map(card => card.getAttribute('href')), ['#/post/tools-p1', '#/post/tools-p2']);
+  assert.equal(showcaseSlot.hidden, true);
+  assert.equal(showcaseSlot.children.length, 0);
   assert.equal(frame.center().querySelector('[data-community="board"]').dataset.board, 'tools');
   assert.equal(calls.filter(call => call.url === '/api/community/banners?scope=home').length, 0);
   assert.equal(calls.filter(call => call.url === '/api/community/banners?scope=qa').length, 1);
@@ -626,12 +784,11 @@ test('empty and failed boards do not borrow homepage announcements; the banner s
     assert.equal(main.querySelector('[data-frame-showcase]'), slot);
     assert.equal(slot.querySelector('.community-feed-showcase-card'), null);
     assert.doesNotMatch(slot.textContent, /讨论 p1|正在读取/);
-    if (board === 'tools') { assert.equal(slot.hidden, true); assert.equal(slot.children.length, 0); }
-    else assert.match(slot.textContent, /暂时无法读取/);
+    assert.equal(slot.hidden, true); assert.equal(slot.children.length, 0);
   }
 });
 
-test('board highlights stay scoped and independent of sort and search controls', async t => {
+test('board highlights stay hidden when using sort and search controls', async t => {
   const { main, render, calls } = await setup(t, '#/community/boards/qa', url => {
     const params = new URL(url, 'http://localhost').searchParams;
     return url.includes('/topics?') && (params.has('q') || params.get('sort') === 'newest') ? response({ ...listing, items: [], total: 0 }) : null;
@@ -641,8 +798,8 @@ test('board highlights stay scoped and independent of sort and search controls',
   assert.equal(main.querySelector('[data-frame-showcase] .community-feed-showcase'), qa);
   render('#/community/boards/showcase'); await turn();
   const showcase = main.querySelector('[data-frame-showcase] .community-feed-showcase');
-  assert.deepEqual([...showcase.querySelectorAll('.community-feed-showcase-card')].map(card => card.getAttribute('href')), ['#/post/showcase-p1', '#/post/showcase-p2']);
-  const search = main.querySelector('#community-search');
+  assert.equal(showcase, null);
+  const search = main.ownerDocument.querySelector('#community-search');
   search.value = '不存在的帖子';
   search.form.dispatchEvent(new main.ownerDocument.defaultView.Event('submit', { bubbles: true, cancelable: true })); await turn();
   render('#/community/boards/showcase'); await turn();
@@ -652,7 +809,7 @@ test('board highlights stay scoped and independent of sort and search controls',
 });
 
 test('route switches never fade the content, including loading completion and narrow layouts', async t => {
-  const { main, render, resize } = await setup(t);
+  const { w, main, render, resize } = await setup(t);
   const route = main.querySelector('[data-frame-route]');
   const animations = [];
   route.animate = (frames, timing) => { animations.push({ frames, timing }); return { cancel() {} }; };
@@ -663,7 +820,7 @@ test('route switches never fade the content, including loading completion and na
   resize(true); // The test's media stub also enables reduced motion.
   render('#/community/boards/tools'); await turn();
   assert.equal(animations.length, 0);
-  assert.ok(main.querySelector('[data-frame-center] > [data-frame-boards]'));
+  assert.ok(w.document.querySelector('#site-header #navigation a[href="#/community/boards"]'));
   assert.ok(main.querySelector('[data-community="board"] a.community-post'));
 });
 
@@ -683,13 +840,13 @@ test('an identity reset drops a board-highlight response from the previous sessi
   render('#/community/boards/qa');
   assert.doesNotMatch(main.querySelector('[data-frame-showcase]').textContent, /previous-session-highlight/, 'cleared recommendation caches must not be repopulated by the old request');
   await turn();
-  assert.match(main.querySelector('[data-frame-showcase]').textContent, /qa 置顶公告/);
+  assert.equal(main.querySelector('[data-frame-showcase]').children.length, 0);
 });
 
-test('only the current board can contribute cards even if a mixed recommendation configuration is returned', async t => {
+test('board views stay free of extra banners even if a mixed recommendation configuration is returned', async t => {
   const mixed = { ...bannerConfig('qa'), items: [...bannerConfig('qa').items, ...bannerConfig('meta').items] };
   const { main } = await setup(t, '#/community/boards/qa', url => url === '/api/community/banners?scope=qa' ? response(mixed) : null);
-  assert.deepEqual([...main.querySelectorAll('[data-frame-showcase] .community-feed-showcase-card')].map(card => card.getAttribute('href')), ['#/post/qa-p1', '#/post/qa-p2']);
+  assert.equal(main.querySelector('[data-frame-showcase]').children.length, 0);
 });
 
 test('direct post entry shows the author in the right rail and keeps central likes functional', async t => {
@@ -853,7 +1010,7 @@ test('cancelled draft navigation keeps its route, draft and current reading posi
   const section = center.querySelector('[data-community]');
   let confirmations = 0;
   w.confirm = () => { confirmations++; return false; };
-  main.querySelector('.community-frame-boards a[href="#/community/boards/showcase"]').click(); await turn();
+  main.querySelector('#navigation a[href="#/community/boards"]').click(); await turn();
   assert.equal(confirmations, 1);
   assert.equal(w.location.hash, '#/community/new/qa');
   assert.equal(center.scrollTop, 180);
@@ -879,7 +1036,7 @@ for (const board of communityBoards) test(`${board.zh}: sorting, searching and p
   const banner = main.querySelector('[data-frame-showcase]');
   const header = main.querySelector('.community-board-hero');
   const results = main.querySelector('.community-results');
-  const search = main.querySelector('#community-search');
+  const search = main.ownerDocument.querySelector('#community-search');
   // Model the browser's temporary clamp during a list replacement. JSDOM has no layout engine.
   const replace = results.replaceChildren.bind(results);
   results.replaceChildren = (...nodes) => { replace(...nodes); center.scrollTop = 0; };
@@ -889,7 +1046,7 @@ for (const board of communityBoards) test(`${board.zh}: sorting, searching and p
     assert.equal(main.querySelector('.community-feed-rail'), rail); assert.equal(rail.scrollTop, 35);
     assert.equal(main.querySelector('[data-frame-showcase]'), banner);
     assert.equal(main.querySelector('.community-board-hero'), header);
-    assert.equal(main.querySelector('#community-search'), search);
+    assert.equal(main.ownerDocument.querySelector('#community-search'), search);
   };
   center.dispatchEvent(new w.Event('wheel')); center.scrollTop = 240; right.scrollTop = 55; rail.scrollTop = 35;
   for (const sort of ['newest', 'active', 'following']) {
@@ -957,7 +1114,7 @@ test('late calendar responses cannot replace the selected month or disturb a new
   // The previous month was explicitly chosen, so it remains selected on re-entry.
   await turn();
   main.querySelector('[data-action="community-month"][aria-label="下个月"]').click(); await turn();
-  assert.ok(main.querySelector('.community-ck-calendar .community-card-h').textContent.includes(`${year} 年 ${month} 月`));
+  assert.ok(main.querySelector('.community-ck-calendar .community-cal-nav').textContent.includes(`${year} 年 ${month} 月`));
 });
 
 test('rapid calendar selection keeps only the latest month response', async t => {
@@ -982,7 +1139,7 @@ test('rapid calendar selection keeps only the latest month response', async t =>
   resolve(calendar(earlierMonth)); await turn();
   assert.equal(main.querySelector('.community-ck-calendar'), calendarNode, 'an obsolete response must not repaint');
   assert.equal(frame.center().scrollTop, 160);
-  assert.ok(calendarNode.querySelector('.community-card-h').textContent.includes(`${year} 年 ${month} 月`));
+  assert.ok(calendarNode.querySelector('.community-cal-nav').textContent.includes(`${year} 年 ${month} 月`));
 });
 
 test('ledger filters keep the reading position and controls during loading and ignore late selections', async t => {
@@ -1038,12 +1195,12 @@ test('returning quickly to the same ledger filter ignores its older request', as
 });
 
 for (const width of [1600, 390]) test(`at ${width}px repeated navigation clicks and back/forward start at the top`, async t => {
-  const { w, main, frame, render, calls, resizeWidth } = await setup(t, '#/community/boards/qa');
+  const { w, main, frame, render, calls, resizeWidth } = await setup(t, '#/community/boards');
   resizeWidth(width); await turn();
   const center = frame.center(), right = main.querySelector('[data-frame-right]');
   const scroll = width === 390 ? w.document.documentElement : center;
   const nav = w.document.getElementById('navigation');
-  const current = main.querySelector('.community-frame-boards a[href="#/community/boards/qa"]');
+  const current = nav.querySelector('a[href="#/community/boards"]');
   const section = center.querySelector('[data-community]');
   scroll.dispatchEvent(new w.Event('wheel', { bubbles: true })); scroll.scrollTop = 270;
   right.scrollTop = 44;
@@ -1057,12 +1214,12 @@ for (const width of [1600, 390]) test(`at ${width}px repeated navigation clicks 
   w.addEventListener('hashchange', changed);
   t.after(() => w.removeEventListener('hashchange', changed));
   scroll.scrollTop = 270;
-  main.querySelector('.community-frame-boards a[href="#/community/boards/showcase"]').click(); await turn();
+  center.querySelector('.community-board-card[href="#/community/boards/showcase"]').click(); await turn();
   assert.equal(w.location.hash, '#/community/boards/showcase');
   assert.equal(scroll.scrollTop, 0);
   scroll.dispatchEvent(new w.Event('wheel', { bubbles: true })); scroll.scrollTop = 280;
   w.history.back(); await turn();
-  assert.equal(w.location.hash, '#/community/boards/qa');
+  assert.equal(w.location.hash, '#/community/boards');
   assert.equal(scroll.scrollTop, 0);
   scroll.dispatchEvent(new w.Event('wheel', { bubbles: true })); scroll.scrollTop = 290;
   w.history.forward(); await turn();
@@ -1120,9 +1277,9 @@ test('every board omits posting tips in the stable preview while keeping the boa
     const page = frame.center().querySelector('[data-community="board"]');
     assert.equal(page.querySelector('.community-ticks'), null, board.id);
     assert.equal(page.querySelector('.community-rank'), null, board.id);
-    assert.equal(page.querySelector('.community-bh-text h1').textContent, board.zh);
+    assert.equal(page.querySelector('.community-board-hero h1').textContent, board.zh);
     assert.ok(page.querySelector('[data-action="community-sort"]'));
-    assert.ok(page.querySelector('#community-search'));
+    assert.ok(page.ownerDocument.querySelector('#site-header #community-search'));
   }
 });
 

@@ -29,7 +29,7 @@ import {
   Check,
   Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
   TrendingUp, MessageSquare, ChevronRight, BookOpen, Users, Lock, Pin, Award, Trash2, Send, Star, Copy,
-  Eye, Flag, Gift, PenLine, ThumbsUp, Bookmark, Sunrise, ImagePlus, ShieldCheck,
+  Eye, Flag, Gift, PenLine, ThumbsUp, Bookmark, Sunrise, ImagePlus, ShieldCheck, Heart, SlidersHorizontal, ArrowUpRight,
   AtSign, LockOpen, ExternalLink, TriangleAlert, Ban, FolderInput, Ellipsis, Trophy, Crown, Bold, Quote, Upload, Truck, Sparkles, Package, RotateCcw, Inbox,
 } from "lucide";
 
@@ -63,6 +63,7 @@ const family = {
   play: Play, pause: Pause, previous: SkipBack, next: SkipForward, volume: Volume2, muted: VolumeX,
   // Community boards and actions.
   ...communityBoardDrawings, trending: TrendingUp,
+  heart: Heart, sliders: SlidersHorizontal, outward: ArrowUpRight,
   reply: MessageSquare, "chevron-right": ChevronRight, book: BookOpen, users: Users, lock: Lock, pin: Pin,
   award: Award, trash: Trash2, send: Send, star: Star, copy: Copy,
   eye: Eye, flag: Flag, gift: Gift, pen: PenLine, like: ThumbsUp, bookmark: Bookmark, sunrise: Sunrise, "image-plus": ImagePlus, shield: ShieldCheck,

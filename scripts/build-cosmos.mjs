@@ -30,6 +30,10 @@ if (
   throw new Error("Build output must remain inside this workspace");
 await mkdir(outdir, { recursive: true });
 await cp("public", outdir, { recursive: true });
+// Reuse just the chat and its overlays in the community's persistent shell.
+const teaRoom = JSDOM.fragment(await readFile("src/teahouse/index.html", "utf8"));
+const teaRoomMarkup = [".chat-shell", "#announcements-dialog", "#image-dialog", "#toast"]
+  .map(selector => teaRoom.querySelector(selector).outerHTML).join("");
 const result = await build({
   entryPoints: {
     "cosmos.bundle": "src/library-cosmos.tsx",
@@ -62,6 +66,7 @@ const result = await build({
   assetNames: "assets/scene/[name]-[hash]",
   define: {
     "process.env.NODE_ENV": '"production"',
+    __SANSPHASE_TEAHOUSE_ROOM__: JSON.stringify(teaRoomMarkup),
     __SANSPHASE_SCENE_CDN_ORIGIN__: JSON.stringify(sceneCdnOrigin),
   },
   splitting: true,
@@ -133,6 +138,7 @@ for (const file of [
   "community-icon-policy.mjs",
   "community-icon-display.mjs",
   "community-news.mjs",
+  "community-store.mjs",
   "community-entry.mjs",
   "share-links.mjs",
   "community-ui.mjs",

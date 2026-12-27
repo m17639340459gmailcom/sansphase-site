@@ -1,4 +1,4 @@
-// 社区：签到、星尘（明细、等级、规则）、兑换所、我的兑换、排行、成员主页、通知、公约和社区管理。
+// 社区：签到、星尘（明细、等级、规则）、商店、我的兑换、排行、成员主页、通知、公约和社区管理。
 // 这里只拼 HTML；读写接口和表单在 community-ui.ts。
 
 import {
@@ -6,6 +6,7 @@ import {
   avatarHTML, whoHTML, nameHTML, nameLabelHTML, growthChipHTML, badgeHTML, cardHead, moreLink, bannerHTML, statsHTML, emptyHTML, communityManagementRole, communityManagementHref, communityReaderReadOnly,
   communityStatusHTML, communityTopicsHTML, communityBodyHTML, relativeTime, beijingTime, readyData, communityLevelName, plainText,
 } from './community.mjs';
+import { storeHeaderHTML, productCardHTML, paymentActionHTML, paymentPrice, type PaymentOffer } from './community-store.mjs';
 import type { Common, CommunityLoad, CommunityMe, CommunityPerson, CommunityTopic, CommunityUnread, CommunityInventory, CommunityModerationContacts, CommunityBoardCatalog, Translate } from './community.ts';
 import {
   communityRules, communityLevels, communityBadges, communityCheckinBadges,
@@ -77,7 +78,7 @@ export type CommunityDecorations = { frame: string | null; color: string | null;
 export type CommunityShop = { balance: number; level: number; owner: boolean; categories?: ShopCategory[]; items: CommunityShopItem[]; inventory: CommunityInventory; decorations: CommunityDecorations };
 export type CommunityOrder = { id: string; item: string; itemName: string; price: number; status: string; createdAt: string; resolvedAt: string | null; tracking?: { company: string; number: string } | null };
 export type CommunityShopMine = {
-  balance: number; inventory: CommunityInventory; decorations: CommunityDecorations; looks: ShopItem[];
+  balance: number; categories?: ShopCategory[]; inventory: CommunityInventory; decorations: CommunityDecorations; looks: ShopItem[];
   digital: Array<{ id: string; name: string; desc: string }>; orders: CommunityOrder[];
 };
 export type CommunityDelivery = { id: string; name: string; delivery: string; contact?: 'author-qq' };
@@ -145,11 +146,11 @@ const pageHead = (eyebrow: string, title: string, text: string, side = "") =>
   `<header class="community-page-head community-rv" style="--i:0"><div>${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1>${title}</h1>${text ? `<p class="community-muted">${text}</p>` : ""}</div>${side}</header>`;
 
 /* ---------- 签到 ---------- */
-// 月历：签过的日子点亮；最近 7 天里漏掉的日子可以补签（橙色虚线）。
+// 从周一开始排月历，补签资格由服务端提供。
 function calendarHTML(data: CommunityCheckin, today: string, { t, icons = {} }: Common, owner = false, me: CommunityMe | null = null) {
   const preview = data.readOnly ?? Boolean(data.browsingAsReader && (!me || communityReaderReadOnly(me)));
   const [year, month] = data.month.split("-").map(Number);
-  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const done = new Set(data.days);
   const makeup = new Set(data.makeup.left ? data.makeup.days : []);
@@ -171,13 +172,14 @@ function calendarHTML(data: CommunityCheckin, today: string, { t, icons = {} }: 
     : t('当前仅查看日历；请先返回管理身份。', 'This calendar is read-only. Restore management first.');
   const note = owner ? t("站长仅查看签到日历。", "The owner can view this calendar only.") : preview ? previewNote : !data.makeup.left ? t("这个月的补签次数用完了。", "No make-ups left this month.")
     : data.makeup.days.length
-      ? t(`橙色虚线的日期可以补签：${cost}，本月还剩 ${data.makeup.left} 次。补签接上连签、计入满勤，不补发那天的签到星尘。`, `Dashed days can be made up: ${cost}; ${data.makeup.left} left this month. Make-ups restore the streak and count toward full-month attendance, without daily income.`)
+      ? t(`虚线的日期可以补签：${cost}，本月还剩 ${data.makeup.left} 次。补签接上连签、计入满勤，不补发那天的签到星尘。`, `Dashed days can be made up: ${cost}; ${data.makeup.left} left this month. Make-ups restore the streak and count toward full-month attendance, without daily income.`)
       : t(`最近 ${communityRules.makeupWindow} 天没有漏签。本月还能补签 ${data.makeup.left} 次。`, `No missed days in the last ${communityRules.makeupWindow}. ${data.makeup.left} make-ups left this month.`);
   const chevron = icons['chevron-right'] || '<svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
-  return `<section class="community-ck-section community-ck-calendar community-rv" style="--i:2">${cardHead(t(`${year} 年 ${month} 月`, `${year}-${String(month).padStart(2, "0")}`), "", `<span class="community-cal-nav"><button type="button" class="community-act is-small is-prev" data-action="community-month" data-month="${shift(-1)}" aria-label="${t("上个月", "Previous month")}">${chevron}</button><button type="button" class="community-act is-small" data-action="community-month" data-month="${shift(1)}" aria-label="${t("下个月", "Next month")}"${data.month >= current ? " disabled" : ""}>${chevron}</button></span>`)}`
-    + `<div class="community-ck-calendar-body"><div class="community-cal-week" aria-hidden="true">${t("日一二三四五六", "SMTWTFS").split("").map((day) => `<span>${day}</span>`).join("")}</div>`
-    + `<div class="community-cal">${cells.join("")}</div></div>`
-    + `<p class="community-muted community-calendar-note"><span>${t(`这个月签了 <b>${data.days.length}</b> 天。`, `<b>${data.days.length}</b> days this month. `)}</span>${note}</p></section>`;
+  const calendar = `<section class="community-ck-calendar"><div class="community-cal-nav"><button type="button" class="community-act is-small is-prev" data-action="community-month" data-month="${shift(-1)}" aria-label="${t("上个月", "Previous month")}">${chevron}</button>`
+    + `<h2>${t(`${year} 年 ${month} 月`, data.month)}</h2><button type="button" class="community-act is-small" data-action="community-month" data-month="${shift(1)}" aria-label="${t("下个月", "Next month")}"${data.month >= current ? " disabled" : ""}>${chevron}</button></div>`
+    + `<div class="community-ck-calendar-body"><div class="community-cal-week" aria-hidden="true">${t("一二三四五六日", "MTWTFSS").split("").map((day) => `<span>${day}</span>`).join("")}</div>`
+    + `<div class="community-cal">${cells.join("")}</div></div></section>`;
+  return { calendar, note };
 }
 
 export function communityCheckinHTML({ checkin, me = null, ...common }: Common & { checkin: CommunityLoad<CommunityCheckin>; me?: CommunityMe | null }) {
@@ -206,11 +208,18 @@ export function communityCheckinHTML({ checkin, me = null, ...common }: Common &
   }).join('');
   const historyState = data.badgeState ? { ...data.badgeState, legacy: data.badgeState.legacy.filter(item => communityCheckinBadges.includes(item.id as (typeof communityCheckinBadges)[number])) } : null;
   const history = communityBadgeLegacyHTML(data.badges.filter(id => communityCheckinBadges.includes(id as (typeof communityCheckinBadges)[number])), common, historyState);
-  return `<section class="page community-page" data-community="checkin">`
-    + pageHead('', t("签到", "Check-in"), esc(text), data.owner ? "" : statsHTML([[t("星尘", "Stardust"), data.balance], [t("本月已签", "Days this month"), month.signed.length]]))
+  const { calendar, note } = calendarHTML(data, today, common, data.owner, me);
+  const wallet = data.owner ? "" : `<a class="community-store-balance" href="${stardustHref()}">${icons.sparkles || ""}${esc(data.balance)} ${t("星尘", "stardust")}${icons.outward || ""}</a>`;
+  const count = data.month === today.slice(0, 7) ? t('本月累计', 'This month') : t('当月累计', 'Selected month');
+  return `<section class="page community-page community-calendar-page" data-community="checkin">`
+    + `<header class="community-economy-head"><h1>${t('每日签到', 'Daily check-in')}</h1>${wallet}</header>`
+    + calendar
+    + `<aside class="community-ck-summary">${data.owner ? "" : `<p>${t('已连续签到', 'Current streak')}</p><strong>${esc(data.streak)}</strong> ${t('天', 'days')}　·　${count} ${month.signed.length} ${t('天', 'days')}`}</aside>`
+    + `<div class="community-page-head community-ck-notes"><p>${esc(text)}</p><p class="community-calendar-note">${note}</p><a href="${stardustHref('rules')}">${t('星尘规则', 'Stardust rules')} →</a></div>`
+    + `<details class="community-ck-more"><summary>${t('每月星图', 'Monthly star map')}</summary>`
     + `<section class="community-ck-section community-ck-cycle community-rv" style="--i:1">${cardHead(t("每月星图", "Monthly star map"), "", `<span class="community-muted">${t(`连线上的一颗星代表一天 · ${data.month} 共 ${month.totalDays} 天`, `One connected star per day · ${month.totalDays} days in ${data.month}`)}</span>`)}`
     + checkinStarsHTML({ month: data.month, days: data.days, today, owner: data.owner, monthBonus: data.monthBonus }, t) + `</section>`
-    + `<div class="community-pt-grid community-ck-panels">${calendarHTML(data, today, common, data.owner, me)}`
+    + `</details><div class="community-pt-grid community-ck-panels">`
     + `<section class="community-ck-section community-ck-early community-rv" style="--i:3">${cardHead(t("今日早鸟", "Early birds"), icons.sunrise)}<div class="community-ck-early-body"><p class="community-muted">${t("每天前 10 名，计入“晨光先至”成就", "The first ten each day count toward the First light achievement")}</p>${early}</div></section>`
     + (data.owner ? "" : `<section class="community-ck-section community-ck-badges community-span-2 community-rv" style="--i:4">${cardHead(t("签到徽章", "Check-in badges"), icons.award, data.uid ? moreLink(memberHref(data.uid, "badges"), t("我的徽章", "My badges"), icons) : moreLink(stardustHref(), t("我的星尘", "My stardust"), icons))}<div class="community-badge-row is-large">${achievements}</div>${history}</section>`) + `</div>`
     + `</section>`;
@@ -264,7 +273,7 @@ function stardustRulesHTML({ t, icons = {} }: Common) {
     [t("解锁提示词", "Unlock a prompt"), `${r.unlockMin}–${r.unlockMax}`, t("作者定价，作者得 80%", "Set by the author, who gets 80%")],
     [t("补签", "Make-up"), String(r.makeupCost), t("销毁；每月 2 次", "Burned; twice a month")],
     [t("推荐 24 小时", "Recommend, 24 h"), String(r.pinCost), t("销毁；作品帖和资源帖", "Burned; works and resources")],
-    [t("兑换所", "Exchange"), t("按商品标价", "Listed item price"), t("销毁", "Burned")],
+    [t("商店兑换", "Shop redemptions"), t("按商品标价", "Listed item price"), t("销毁", "Burned")],
   ];
   const table = (head: string[], rows: Array<[string, string, string]>, flow: "in" | "out" = "in") => `<div class="community-table-wrap"><table class="community-table"><thead><tr>${head.map((cell, i) => `<th${i === 1 ? ' class="is-right"' : ""}>${cell}</th>`).join("")}</tr></thead><tbody>${rows.map(([a, b, c]) => `<tr><td>${a}</td><td class="is-right is-mono ${flow === "in" ? "is-plus" : "is-minus"}">${b}</td><td>${c}</td></tr>`).join("")}</tbody></table></div>`;
   return `<div class="community-pt-grid">`
@@ -289,11 +298,11 @@ export function communityStardustHTML({ stardust, tab, levelSelection, ...common
   const text = t(`今天获得 <b>${data.gainedToday}</b> 星尘，行为星尘 <b>${data.behaviourToday} / ${data.dailyCap}</b>。${showCheckin ? "今天还没签到。" : ""}`, `+<b>${data.gainedToday}</b> today; <b>${data.behaviourToday} / ${data.dailyCap}</b> from activity.${showCheckin ? " Not checked in yet." : ""}`);
   return `<section class="page community-page" data-community="stardust" data-tab="${esc(tab)}">`
     + bannerHTML({ eyebrow: "STARDUST", title: t("我的星尘", "My stardust"), text, esc, html: true, side: statsHTML([[t("余额", "Balance"), data.balance]]) + (showCheckin ? `<a class="community-button is-gold is-small" href="#/community/checkin">${icons.calendar || ""}${t("去签到", "Check in")}</a>` : "") })
-    + tabsHTML(tabs, index, t("星尘", "Stardust"), `<a class="community-tab-go" href="${shopHref()}">${icons.box || ""}${t("兑换所", "Exchange")}</a>`)
+    + tabsHTML(tabs, index, t("星尘", "Stardust"), `<a class="community-tab-go" href="${shopHref()}">${icons.box || ""}${t("商店", "Shop")}</a>`)
     + `<div class="community-rv" style="--i:2">${body}</div></section>`;
 }
 
-/* ---------- 兑换所 ---------- */
+/* ---------- 商店 ---------- */
 const limitText = (item: ShopItem, t: Translate) => !item.limit ? "" : item.limit.per === "once" ? t("限兑 1 次", "Once only")
   : item.limit.per === "year" ? t(`每年限 ${item.limit.n} 次`, `${item.limit.n} a year`) : t(`每月限 ${item.limit.n} 次`, `${item.limit.n} a month`);
 const cardIcons: Record<string, string> = { makeup: "calendar", pin: "pin", highlight: "sparkles" };
@@ -352,16 +361,19 @@ function redeemButtonHTML(item: CommunityShopItem, decorations: CommunityDecorat
   return `<button type="button" class="community-button is-small" disabled>${esc(item.state.why)}</button>`;
 }
 
-function shopCardHTML(item: CommunityShopItem, shop: CommunityShop, common: Common, i: number, showPrice = true) {
+function shopCardHTML(item: CommunityShopItem, shop: CommunityShop, common: Common, i: number, showPrice = true, offer?: PaymentOffer) {
   const { t, esc, icons = {} } = common;
+  const category = shop.categories?.find(entry => entry.id === item.category)?.name || exchangeCategory(item.cat, t);
+  const stock = item.state.left == null ? '' : item.state.left === 0 ? t('已兑完', 'Sold out') : t(`余 ${item.state.left} 件`, `${item.state.left} left`);
+  const caption = [category, stock].filter(Boolean).join(' · ');
   const wearingFrame = item.state.owned && item.kind === 'frame' && shop.decorations.frame === item.ref;
   const usingCover = item.state.owned && item.kind === 'cover' && shop.decorations.cover === item.ref;
   const off = item.state.code === "soldout" || item.state.code === "closed";
-  return `<article class="community-sitem community-spot community-rv${showPrice ? ' is-merchandise' : ''}${off ? " is-off" : ""}${item.state.owned ? " is-owned" : ""}" style="--i:${i + 2}">`
+  return `<article class="community-sitem community-spot community-rv${showPrice ? ' is-merchandise' : ''}${off ? " is-off" : ""}${item.state.owned ? " is-owned" : ""}" data-kind="${esc(item.kind)}" data-ref="${esc(item.ref || "")}" style="--i:${i + 2}">`
     + `<button type="button" class="community-sitem-art${(showPrice ? shopCardArtwork(item) : cardArtwork(item)) ? ' is-tool-card' : ''}" data-action="community-shop-detail" data-id="${esc(item.id)}" aria-haspopup="dialog" aria-label="${esc(t(`查看${item.name}详情`, `View details for ${item.name}`))}">${showPrice ? shopArtHTML(item, shop.inventory, common) : itemArtHTML(item, shop.inventory, common)}${item.state.owned ? `<span class="community-owned-tag">${icons.check || ""}${t(wearingFrame ? '已佩戴' : usingCover ? '使用中' : '已拥有', wearingFrame ? 'Wearing' : usingCover ? 'In use' : 'Owned')}</span>` : ""}</button>`
-    + `<div class="community-sitem-body"><h3><button type="button" class="community-sitem-title" data-action="community-shop-detail" data-id="${esc(item.id)}" aria-haspopup="dialog">${esc(item.name)}${icons['chevron-right'] || ''}</button></h3>`
+    + `<div class="community-sitem-body"><div class="community-sitem-heading">${showPrice ? `<small class="community-shop-caption">${esc(caption)}</small>` : ""}<h3><button type="button" class="community-sitem-title" data-action="community-shop-detail" data-id="${esc(item.id)}" aria-haspopup="dialog">${esc(item.name)}${icons['chevron-right'] || ''}</button></h3></div>`
     + shopItemMetaHTML(item, common)
-    + `<div class="community-sitem-foot">${showPrice ? `<span class="community-price">${icons.star || ""}<b>${item.price}</b></span>` : ""}${redeemButtonHTML(item, shop.decorations, common)}</div></div></article>`;
+    + `<div class="community-sitem-foot">${showPrice ? `<span class="community-price">${icons.sparkles || icons.star || ""}<b>${item.price}</b> ${t("星尘", "stardust")}${offer ? `<span> / ${paymentPrice(offer)}</span>` : ""}</span>` : ""}${redeemButtonHTML(item, shop.decorations, common)}</div></div></article>`;
 }
 
 function shopItemMetaHTML(item: CommunityShopItem, { t, esc }: Common) {
@@ -371,14 +383,16 @@ function shopItemMetaHTML(item: CommunityShopItem, { t, esc }: Common) {
   return `<div class="community-sitem-meta">${tags.length ? `<div class="community-stags">${tags.map(tag => `<span>${esc(tag)}</span>`).join('')}</div>` : ''}${stock}</div>`;
 }
 
-export type CommunityShopDetail = { item: CommunityShopItem; shop: CommunityShop; showPrice: boolean; common: Common };
+export type CommunityShopDetail = { item: CommunityShopItem; shop: CommunityShop; showPrice: boolean; common: Common; offer?: PaymentOffer };
 // Use the same item state and purchase controls as the collection. Opening this
 // explanation does not perform a separate read or an economic operation.
-export function communityShopDetailHTML({ item, shop, showPrice, common }: CommunityShopDetail) {
+export function communityShopDetailHTML({ item, shop, showPrice, common, offer }: CommunityShopDetail) {
   const { t, esc, icons = {} } = common;
   return `<div class="community-shop-detail-backdrop" data-a11y-dialog-hide aria-hidden="true"></div>`
     + `<section class="community-shop-detail-window" role="document"><header class="community-shop-detail-head"><h2 id="community-shop-detail-title">${esc(item.name)}</h2><button type="button" class="community-profile-close" data-a11y-dialog-hide data-shop-detail-close autofocus aria-label="${t('关闭商品详情', 'Close item details')}">${icons.close || '×'}</button></header>`
-    + `<div class="community-shop-detail-content"><div class="community-shop-detail-art${showPrice ? ' is-merchandise' : ''}"${showPrice || cardArtwork(item) ? ` tabindex="0" aria-label="${esc(t(`${item.name}商品展示`, `${item.name} artwork`))}"` : ''}>${showPrice ? shopArtHTML(item, shop.inventory, common) : itemArtHTML(item, shop.inventory, common)}</div><div class="community-shop-detail-info"><p class="community-shop-detail-description">${esc(item.desc)}</p>${shopItemMetaHTML(item, common)}<div class="community-shop-detail-foot">${showPrice ? `<span class="community-price">${icons.star || ''}<b>${item.price}</b><span>${t('星尘', 'stardust')}</span></span>` : ''}${redeemButtonHTML(item, shop.decorations, common)}</div></div></div></section>`;
+    + `<div class="community-shop-detail-content"><div class="community-shop-detail-art${showPrice ? ' is-merchandise' : ''}"${showPrice || cardArtwork(item) ? ` tabindex="0" aria-label="${esc(t(`${item.name}商品展示`, `${item.name} artwork`))}"` : ''}>${showPrice ? shopArtHTML(item, shop.inventory, common) : itemArtHTML(item, shop.inventory, common)}</div><div class="community-shop-detail-info"><p class="community-shop-detail-description">${esc(item.desc)}</p>${shopItemMetaHTML(item, common)}<div class="community-shop-detail-foot">${showPrice ? `<span class="community-price">${icons.star || ''}<b>${item.price}</b><span>${t('星尘', 'stardust')}</span></span>` : ''}${redeemButtonHTML(item, shop.decorations, common)}</div>`
+    + (showPrice && offer ? `<div class="community-shop-detail-foot"><span class="community-price">${paymentPrice(offer)}</span>${paymentActionHTML(offer, common)}</div>` : "")
+    + `</div></div></section>`;
 }
 
 // 兑换确认：写清花多少、剩多少；实物要填收货信息（只给站长看，发货或取消后删除）。
@@ -406,42 +420,53 @@ function deliveryPanelHTML(delivery: CommunityDelivery, { t, esc, icons = {} }: 
     + `<div class="community-form-actions">${qq ? `<a class="community-button is-gold" href="${esc(qq)}" target="_blank" rel="noopener noreferrer" data-community-author-qq>${communityQQIcon}${t('QQ 联系作者领取', 'Contact the author on QQ')}</a>` : ''}<button type="button" class="community-button" data-action="community-delivery-close">${t("关闭", "Close")}</button><button type="button" class="community-button is-gold" data-action="community-copy-delivery">${icons.copy || ""}${t("复制", "Copy")}</button></div></section>`;
 }
 
-type ShopOptions = Common & { shop: CommunityLoad<CommunityShop>; tab: string; me?: CommunityMe | null; redeeming?: string | null; delivery?: CommunityDelivery | null };
-export function communityShopHTML({ shop, tab, redeeming = null, delivery = null, ...common }: ShopOptions) {
-  const { t, esc, icons = {} } = common;
+function exchangeCategory(id: string, t: Translate) {
+  if (id === 'digital') return t("数字商品", "Digital");
+  if (id === 'goods') return t("实物", "Goods");
+  const cat = communityShopCats.find(cat => cat.id === id);
+  return cat ? t(cat.name, cat.en) : "";
+}
+
+function exchangeTabs({ t, esc }: Common, current: string, custom: CommunityShop['categories'] = []) {
+  const links = [
+    ['all', t('全部', 'All')],
+    ...communityShopCats.map(cat => [cat.id, exchangeCategory(cat.id, t)]),
+    ...custom.map(cat => [cat.id, cat.name]),
+    ['mine', t('我的兑换', 'My redemptions')],
+  ];
+  return `<nav class="community-seg community-shop-cats" aria-label="${t('分类', 'Categories')}">${links.map(([id, label]) =>
+    `<a href="${esc(shopHref(id))}"${id === current ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav>`;
+}
+
+type ShopOptions = Common & { offers?: ReadonlyMap<string, PaymentOffer>; shop: CommunityLoad<CommunityShop>; tab: string; me?: CommunityMe | null; redeeming?: string | null; delivery?: CommunityDelivery | null };
+export function communityShopHTML({ shop, tab, offers, redeeming = null, delivery = null, ...common }: ShopOptions) {
+  const { t, esc } = common;
   const data = readyData(shop);
-  if (!data) return pageOf("shop", common, shop);
+  if (!data) return pageOf("shop", common, shop, storeHeaderHTML(common));
   const cats = communityShopCats;
   const custom = data.categories || [];
   const current = [...cats, ...custom].some((cat) => cat.id === tab) ? tab : "all";
   const items = data.items.filter((item) => current === "all" || item.cat === current || item.category === current);
-  const seg = `<nav class="community-seg community-shop-cats community-rv" style="--i:1" aria-label="${t("分类", "Categories")}">`
-    + `<a href="${shopHref()}"${current === "all" ? ' aria-current="page"' : ""}>${t("全部", "All")}</a>`
-    + cats.map((cat) => `<a href="${shopHref(cat.id)}"${current === cat.id ? ' aria-current="page"' : ""}>${t(cat.name, cat.en)}<span class="community-seg-n">${data.items.filter((item) => item.cat === cat.id).length}</span></a>`).join("")
-    + custom.map(cat => `<a href="${shopHref(cat.id)}"${current === cat.id ? ' aria-current="page"' : ''}>${esc(cat.name)}<span class="community-seg-n">${data.items.filter(item => item.category === cat.id).length}</span></a>`).join('') + `</nav>`;
-  let i = 0;
-  const grid = current === "all"
-    ? cats.map((cat) => {
-      const list = items.filter((item) => item.cat === cat.id);
-      if (!list.length) return "";
-      return `<section class="community-shop-sec"><div class="community-sec-h community-rv" style="--i:${i + 2}"><h2>${t(cat.name, cat.en)}</h2><p class="community-muted">${esc(t(cat.desc, cat.descEn))}</p></div><div class="community-shop-grid">${list.map((item) => shopCardHTML(item, data, common, i++)).join("")}</div></section>`;
-    }).join("")
-    : items.length ? `<div class="community-shop-grid">${items.map((item, n) => shopCardHTML(item, data, common, n)).join("")}</div>` : emptyHTML(common, t("这里还没有东西", "Nothing here yet"), t("站长上架以后就会出现在这里。", "Items appear here once the owner adds them."));
+  const cards = items.map((item, n) => shopCardHTML(item, data, common, n, true, offers?.get(item.id)));
+  for (const offer of offers?.values() ?? []) {
+    if (!offer.linked) cards.push(productCardHTML(offer, common));
+  }
+  const grid = cards.length
+    ? `<div class="community-shop-grid">${cards.join("")}</div>`
+    : emptyHTML(common, t("这里还没有东西", "Nothing here yet"), t("站长上架以后就会出现在这里。", "Items appear here once the owner adds them."));
   const panelItem = redeeming ? data.items.find((item) => item.id === redeeming) : null;
   return `<section class="page community-page community-shop-page" data-community="shop" data-tab="${esc(current)}">`
-    + bannerHTML({ eyebrow: "EXCHANGE", title: t("兑换所", "Exchange"), text: t("用星尘换装扮、道具卡、站长整理的资源和限量周边。兑换条件以商品为准；作者取消待发货订单时退还星尘。", "Trade stardust for looks, cards, resources and limited goods. Conditions vary by item; owner cancellation of unshipped orders refunds stardust."), esc,
-      side: statsHTML([[t("我的星尘", "My stardust"), data.balance]]) + `<a class="community-button is-small" href="${shopHref("mine")}">${icons.box || ""}${t("已拥有", "Owned")}</a>` })
-    + seg
+    + storeHeaderHTML(common, data.balance) + exchangeTabs(common, current, custom)
     + (panelItem ? redeemPanelHTML(panelItem, data.balance, data.inventory, common) : "")
     + (delivery ? deliveryPanelHTML(delivery, common) : "")
-    + grid + `<p class="community-muted community-shop-policy"><a class="community-link-sm" href="${rulesHref}">${t('社区公约 · 兑换与装扮规则', 'Convention · Exchange and equipment rules')}</a></p></section>`;
+    + grid + `<p class="community-muted community-shop-policy">${t("作者取消待发货订单时退还星尘。", "Stardust is refunded when the owner cancels an unshipped order.")} <a class="community-link-sm" href="${rulesHref}">${t('社区公约 · 兑换与装扮规则', 'Convention · Exchange and equipment rules')}</a></p></section>`;
 }
 
 type MineOptions = Common & { mine: CommunityLoad<CommunityShopMine>; me?: CommunityMe | null; delivery?: CommunityDelivery | null };
 export function communityShopMineHTML({ mine, me = null, delivery = null, ...common }: MineOptions) {
   const { t, esc, icons = {} } = common;
   const data = readyData(mine);
-  const head = `<header class="community-page-head community-rv" style="--i:0"><div><nav class="community-crumb" aria-label="${t("位置", "Location")}"><a href="${shopHref()}">${t("兑换所", "Exchange")}</a>${icons["chevron-right"] || "›"}<span>${t("已拥有", "Owned")}</span></nav><h1>${t("已拥有", "Owned")}</h1></div>${data ? statsHTML([[t("剩余星尘", "Stardust left"), data.balance]]) : ""}</header>`;
+  const head = storeHeaderHTML(common, data?.balance) + exchangeTabs(common, "mine", data?.categories);
   if (!data) return pageOf("shop", common, mine, head).replace('data-community="shop"', 'data-community="shop" data-tab="mine"');
   const cards = (["makeup", "pin", "highlight"] as const).map((ref) => {
     const count = data.inventory[ref];
@@ -453,19 +478,20 @@ export function communityShopMineHTML({ mine, me = null, delivery = null, ...com
   }).join("");
   const looks = data.looks.length
     ? `<div class="community-shop-grid">${data.looks.map((item, i) => shopCardHTML({ ...item, active: true, state: { owned: true, left: null, ok: false, code: "owned", why: "" } }, { balance: data.balance, level: 0, owner: false, items: [], inventory: data.inventory, decorations: data.decorations }, common, i, false)).join("")}</div>`
-    : emptyHTML(common, t("还没有装扮", "No looks yet"), t("去兑换所看看头像框和昵称颜色吧。", "See the frames and name colours in the exchange."), `<a class="community-button is-gold" href="${shopHref("look")}">${t("去看看", "Take a look")}</a>`);
+    : emptyHTML(common, t("还没有装扮", "No looks yet"), t("去商店看看头像框和昵称颜色吧。", "See the frames and name colours in the shop."), `<a class="community-button is-gold" href="${shopHref("look")}">${t("去看看", "Take a look")}</a>`);
   const files = data.digital.length
     ? `<ul class="community-orders">${data.digital.map((item) => `<li><span class="community-o-dot is-ok"></span><div class="community-o-main"><b>${esc(item.name)}</b><span class="community-muted">${esc(item.desc)}</span></div><button type="button" class="community-button is-small" data-action="community-delivery" data-id="${esc(item.id)}">${icons.eye || ""}${t("查看", "View")}</button></li>`).join("")}</ul>` : "";
   const status: Record<string, [string, string, string]> = { done: [t("已到账", "Done"), "ok", ""], pending: [t("待发货", "To ship"), "wait", ""], shipped: [t("已发货", "Shipped"), "ship", ""], cancelled: [t("已取消，已退回", "Cancelled, refunded"), "off", ""] };
   const orders = data.orders.length
     ? `<ol class="community-orders">${data.orders.map((order) => { const [label, cls] = status[order.status] || [order.status, "off"]; return `<li><span class="community-o-dot is-${cls}"></span><div class="community-o-main"><b>${esc(order.itemName)}</b><span class="community-muted">${esc(beijingTime(order.createdAt, true))}</span>${order.tracking?.number ? `<span class="community-order-tracking">${esc(order.tracking.company)} · ${esc(order.tracking.number)}</span>` : ""}</div><span class="community-o-price is-mono">−${order.price}</span><span class="community-o-st is-${cls}">${label}</span></li>`; }).join("")}</ol>`
-    : emptyHTML(common, t("还没有兑换过", "Nothing redeemed yet"), "", `<a class="community-button is-gold" href="${shopHref()}">${t("去兑换所", "Go to the exchange")}</a>`);
+    : emptyHTML(common, t("还没有兑换过", "Nothing redeemed yet"), "", `<a class="community-button is-gold" href="${shopHref()}">${t("去商店", "Go to the shop")}</a>`);
   return `<section class="page community-page community-shop-page" data-community="shop" data-tab="mine">${head}`
     + (delivery ? deliveryPanelHTML(delivery, common) : "")
-    + `<section class="community-rv" style="--i:1"><div class="community-sec-h"><h2>${t("道具卡", "Cards")}</h2><p class="community-muted">${t("用的时候自动扣一张。", "One is used each time.")}</p></div><div class="community-inv-grid">${cards}</div></section>`
-    + `<section class="community-rv" style="--i:2"><div class="community-sec-h"><h2>${t("装扮", "Looks")}</h2><p class="community-muted">${t("在这里更换头像框、昵称颜色和主页封面。头像框的佩戴状态与主站同步。", "Change frames, name colours and covers here. Your worn frame also appears on the main site.")}</p></div>${looks}</section>`
-    + (files ? `<section class="community-rv" style="--i:3"><div class="community-sec-h"><h2>${t("数字资源", "Digital")}</h2></div>${files}</section>` : "")
-    + `<section class="community-rv" style="--i:4"><div class="community-sec-h"><h2>${t("兑换记录", "History")}</h2></div>${orders}</section></section>`;
+    + `<section class="community-rv" style="--i:1"><div class="sr-only"><h2>${t("兑换记录", "History")}</h2></div>${orders}</section>`
+    + `<section class="community-rv" style="--i:2"><div class="community-sec-h"><h2>${t("道具卡", "Cards")}</h2><p class="community-muted">${t("用的时候自动扣一张。", "One is used each time.")}</p></div><div class="community-inv-grid">${cards}</div></section>`
+    + `<section class="community-rv" style="--i:3"><div class="community-sec-h"><h2>${t("装扮", "Looks")}</h2><p class="community-muted">${t("在这里更换头像框、昵称颜色和主页封面。头像框的佩戴状态与主站同步。", "Change frames, name colours and covers here. Your worn frame also appears on the main site.")}</p></div>${looks}</section>`
+    + (files ? `<section class="community-rv" style="--i:4"><div class="community-sec-h"><h2>${t("数字资源", "Digital")}</h2></div>${files}</section>` : "")
+    + "</section>";
 }
 
 /* ---------- 排行 ---------- */
@@ -478,17 +504,26 @@ export function communityRankHTML({ rank, me = null, ...common }: Common & { ran
   const bars = <T extends { person: CommunityPerson }>(rows: T[], text: (row: T) => string, value: (row: T) => number) => {
     const max = Math.max(1, ...rows.map(value));
     return rows.length
-      ? `<ol class="community-rank community-rank-bars">${rows.map((row, i) => `<li class="${mine(row.person) ? "is-me" : ""}" style="--w:${Math.round(value(row) / max * 100)}%;--i:${i}"><span class="community-hot-rank${i < 3 ? " is-top" : ""}">${i + 1}</span>${avatarHTML(row.person, common, "sm")}${whoHTML(row.person, common)}<span class="community-rank-count">${text(row)}</span></li>`).join("")}</ol>`
+      ? `<ol class="community-rank community-rank-bars">${rows.map((row, i) => `<li class="${mine(row.person) ? "is-me" : ""}" style="--w:${Math.round(value(row) / max * 100)}%;--i:${i}"><span class="community-hot-rank${i < 3 ? " is-top" : ""}">${String(i + 1).padStart(2, '0')}</span>${avatarHTML(row.person, common, "sm")}${whoHTML(row.person, common)}<span class="community-rank-count">${text(row)}</span></li>`).join("")}</ol>`
       : `<p class="community-muted">${t("还没有人", "Nobody yet")}</p>`;
   };
   const lead = data.contributions[0];
-  return `<section class="page community-page" data-community="rank">`
-    + bannerHTML({ eyebrow: "LEADERBOARD", title: t("排行榜", "Ranking"), text: t("按收到的赞、被采纳和精华算本月贡献，另有连签榜和今日早鸟。签到不算贡献，星尘余额不排榜。", "This month's contribution counts likes, accepted answers and featured posts; there are also streaks and today's early birds. Check-ins and balances are not ranked."), esc,
-      side: lead ? `<div class="community-banner-lead">${avatarHTML(lead.person, common, "md")}<div><span class="community-muted">${t("本月第一", "Top this month")}</span><b>${nameLabelHTML(lead.person, common)}</b></div></div>` : "" })
+  const leader = lead
+    ? `<div class="community-banner-lead">${avatarHTML(lead.person, common, "md")}<div><span>${t("本月第一", "Top this month")}</span> <b>${nameHTML(lead.person, common)}</b></div></div>`
+    : "";
+  return `<section class="page community-page community-ranking-page" data-community="rank">`
+    + `<header class="community-economy-head community-rank-head"><div><h1>${t("社区排行", "Leaderboard")}</h1>`
+    + `<p>${t("签到不计入贡献，星尘余额不参与排名。", "Check-ins do not count towards contributions. Balances are not ranked.")} <a href="${stardustHref('levels')}">${t("等级说明", "Levels")} ↗</a></p></div>${leader}</header>`
     + `<div class="community-rank-grid">`
-    + `<section class="community-card community-spot community-rv" style="--i:2">${cardHead(t("本月贡献", "This month"), icons.trophy)}<p class="community-muted">${t("收到的赞 + 被采纳 ×5 + 精华 ×10", "Likes + accepted ×5 + featured ×10")}</p>${bars(data.contributions, (row) => String(row.score), (row) => row.score)}</section>`
-    + `<section class="community-card community-spot community-rv" style="--i:3">${cardHead(t("连签榜", "Streaks"), icons.calendar)}<p class="community-muted">${t("当前连续签到天数", "Current check-in streaks")}</p>${bars(data.streaks, (row) => t(`${row.streak} 天`, `${row.streak} d`), (row) => row.streak)}</section>`
-    + `<section class="community-card community-spot community-rv" style="--i:4">${cardHead(t("今日早鸟", "Early birds"), icons.sunrise)}<p class="community-muted">${t("今天最早签到的 10 个人", "The first ten today")}</p>${bars(data.early, (row) => esc(beijingTime(row.at).slice(6)), (row) => Math.max(1, 1440 - minutes(row.at)))}</section>`
+    + `<section class="community-card community-rank-month" id="community-rank-month">${cardHead(t("本月贡献", "This month"), icons.trophy)}`
+    + `<p>${t("收到的赞 + 被采纳 ×5 + 精华 ×10", "Likes + accepted ×5 + featured ×10")}</p>`
+    + bars(data.contributions, (row) => String(row.score), (row) => row.score) + `</section>`
+    + `<section class="community-card community-rank-streak" id="community-rank-streak">${cardHead(t("连签榜", "Streaks"), icons.calendar)}`
+    + `<p>${t("当前连续签到天数", "Current check-in streaks")}</p>`
+    + bars(data.streaks, (row) => t(`${row.streak} 天`, `${row.streak} d`), (row) => row.streak) + `</section>`
+    + `<section class="community-card community-rank-early" id="community-rank-early">${cardHead(t("今日早鸟", "Early birds"), icons.sunrise)}`
+    + `<p>${t("今天最早签到的 10 人", "First ten to check in today")}</p>`
+    + bars(data.early, (row) => esc(beijingTime(row.at).slice(6)), (row) => Math.max(1, 1440 - minutes(row.at))) + `</section>`
     + `</div></section>`;
 }
 
@@ -688,9 +723,9 @@ export function communityRulesHTML({ me = null, contacts = null, convention = nu
   const { t, esc } = common;
   const body = convention ? readyData(convention)?.body : communityConventionText;
   const content = body === undefined ? communityStatusHTML(convention!, common) : communityConventionBodyHTML(body, common);
-  const related = `<div class="community-rule-related"><p>${communityBoards.map(board => `<a class="community-link-sm" href="${boardHref(board.id)}">${esc(t(board.zh, board.en))}</a>`).join(' · ')}</p><p><a class="community-link-sm" href="${stardustHref('rules')}">${t('星尘规则', 'Stardust rules')}</a> · <a class="community-link-sm" href="${shopHref()}">${t('兑换所', 'Exchange')}</a> · <a class="community-link-sm" href="${authorContactURL}" target="_blank" rel="noopener noreferrer">${t('QQ 联系作者', 'Contact the owner on QQ')}</a></p>${moderationContactsHTML(contacts, common)}</div>`;
+  const related = `<div class="community-rule-related"><p>${communityBoards.map(board => `<a class="community-link-sm" href="${boardHref(board.id)}">${esc(t(board.zh, board.en))}</a>`).join(' · ')}</p><p><a class="community-link-sm" href="${stardustHref('rules')}">${t('星尘规则', 'Stardust rules')}</a> · <a class="community-link-sm" href="${shopHref()}">${t('商店', 'Shop')}</a> · <a class="community-link-sm" href="${authorContactURL}" target="_blank" rel="noopener noreferrer">${t('QQ 联系作者', 'Contact the owner on QQ')}</a></p>${moderationContactsHTML(contacts, common)}</div>`;
   return `<section class="page community-page community-narrow community-rules-page" data-community="rules">`
-    + pageHead('GUIDELINES', t('社区公约', 'Community convention'), t('适用于無相社区所有板块与成员', 'Applies to every board and member'))
+    + pageHead('', t('社区公约', 'Community convention'), '')
     + content + (body === undefined ? '' : badgeRulesHTML(common) + related)
     + (me?.agreed ? `<p class="community-muted">${t('你已同意当前版本公约。', 'You have agreed to the current convention.')}</p>` : '') + '</section>';
 }
@@ -742,7 +777,7 @@ export function communityManageHTML({ manage, tab, itemEditing = null, shippingO
     ...(staff !== undefined && permitted('feature.decide') ? [["features", manageHref("features"), t("精选推荐", "Featured recommendations")]] as Array<[string, string, string, number?]> : []),
     ...(permitted('banner.manage') ? [["banners", manageHref("banners"), t("横幅设置", "Banners")]] as Array<[string, string, string, number?]> : []),
     ...(owner ? [["boards", manageHref("boards"), t("板块管理", "Boards")], ["orders", manageHref("orders"), t("兑换发货", "Orders"), data?.counts.orders]] as Array<[string, string, string, number?]> : []),
-    ...(manageItems ? [["items", manageHref("items"), t("兑换所上架", "Shop items")]] as Array<[string, string, string, number?]> : []),
+    ...(manageItems ? [["items", manageHref("items"), t("商店上架", "Shop items")]] as Array<[string, string, string, number?]> : []),
     ...((staff === undefined ? owner : permitted('staff.appoint')) ? [["stewards", manageHref("stewards"), t("管理成员", "Staff")]] as Array<[string, string, string, number?]> : []),
     ...(staff === undefined || permitted('member.mute') || permitted('member.unmute') ? [["sanctions", manageHref("sanctions"), t("处罚记录", "Sanctions")]] as Array<[string, string, string, number?]> : []),
     ...(permitted('content.inspect') ? [["data", manageHref("data"), t("数据", "Data")]] as Array<[string, string, string, number?]> : []),

@@ -130,7 +130,7 @@ export async function memberRoutes(ctx: Ctx): Promise<boolean> {
       const owned = economy.owned(me);
       const items = economy.items();
       ctx.send({
-        balance: ledger.balance(me), inventory: economy.inventory(me), decorations: members.decorations(me),
+        balance: ledger.balance(me), categories: economy.categories(), inventory: economy.inventory(me), decorations: members.decorations(me),
         looks: items.filter(item => item.cat === 'look' && owned.has(item.id)).map(item => ({ ...item, delivery: undefined })),
         digital: items.filter(item => item.kind === 'digital' && owned.has(item.id)).map(item => ({ id: item.id, name: item.name, desc: item.desc })),
         orders: economy.orders(me).map(({ member: _member, ...order }) => order),

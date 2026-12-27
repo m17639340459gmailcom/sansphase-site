@@ -19,6 +19,7 @@ export const typedBrowserModules = new Set([
   'community-icon-policy.mjs',
   'community-icon-display.mjs',
   'community-news.mjs',
+  'community-store.mjs',
   'community-entry.mjs',
   'community-ui.mjs',
   'community-passive-refresh.mjs',

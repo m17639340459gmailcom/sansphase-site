@@ -49,11 +49,16 @@ test('local real client sends, recalls, uploads and keeps the approved fixed com
     await waitFor(`document.getElementById('message-input') && !document.getElementById('message-input').disabled`);
     const identity = await evaluate(`document.getElementById('current-person').textContent`);
     assert.match(identity, /墨白/);
+    assert.equal(await evaluate(`document.querySelector('.community-brand').textContent`), '無相社区');
+    assert.equal(await evaluate(`getComputedStyle(document.body).backgroundColor`), 'rgb(250, 249, 246)');
+    assert.equal(await evaluate(`document.fonts.load('42px "Sansphase Ink"', '無相').then(faces=>faces.length)`), 1);
     await evaluate(`document.getElementById('theme-toggle').click()`);
+    assert.equal(await evaluate(`getComputedStyle(document.body).backgroundColor`), 'rgb(24, 27, 29)');
     await screenshot('desktop-dark.png');
     await evaluate(`document.getElementById('theme-toggle').click()`);
     const geometry = await evaluate(`(()=>{const input=document.getElementById('message-input');const form=document.getElementById('composer');const before=form.getBoundingClientRect().height;input.value=Array(20).fill('固定高度测试').join(String.fromCharCode(10));input.dispatchEvent(new Event('input'));input.scrollTop=50;return {before,after:form.getBoundingClientRect().height,textarea:input.clientHeight,scroll:input.scrollTop,bar:getComputedStyle(input,'::-webkit-scrollbar').width};})()`);
-    assert.equal(geometry.before, geometry.after); assert.equal(geometry.textarea, 34); assert.ok(geometry.scroll > 0); assert.equal(geometry.bar, '8px');
+    assert.equal(geometry.before, geometry.after); assert.equal(geometry.textarea, 34); assert.ok(geometry.scroll > 0); assert.equal(geometry.bar, '0px');
+    assert.ok(await evaluate(`['.message-list','.members-panel','.site-rail','#message-input'].every(selector=>getComputedStyle(document.querySelector(selector)).scrollbarWidth==='none')`));
     const marker = `茶室回归-${Date.now()} <img src=x onerror=alert(1)>`;
     await evaluate(`(()=>{const input=document.getElementById('message-input');input.value=${JSON.stringify(marker)};input.dispatchEvent(new Event('input'));document.getElementById('composer').requestSubmit();})()`);
     await waitFor(`Array.from(document.querySelectorAll('.message-text')).some(node=>node.textContent===${JSON.stringify(marker)}) && !document.getElementById('message-input').value`);

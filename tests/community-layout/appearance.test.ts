@@ -76,12 +76,12 @@ test('switching changes presentation in place and retains the draft, focus, rout
   assert.equal(window.location.href, initialHref, 'a presentation toggle does not encode a startup preference in the URL');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(button.getAttribute('aria-label'), '切换为明亮模式');
-  assert.ok(button.querySelector('[data-test-moon]'));
+  assert.ok(button.querySelector('[data-test-sun]'));
   assert.equal(window.localStorage.getItem('sansphase-community-study-theme'), null, 'a manual choice lasts for this document only');
   appearance.toggle();
   assert.equal(document.body.dataset.communityTheme, 'light');
   assert.equal(button.getAttribute('aria-pressed'), 'true');
-  assert.ok(button.querySelector('[data-test-sun]'));
+  assert.ok(button.querySelector('[data-test-moon]'));
   window.close();
 });
 
@@ -161,7 +161,10 @@ test('reopening or refreshing after a dark choice starts light without an interm
 test('the composed light cascade retains dark ink in selected filters, ranks, links and editor surfaces', async () => {
   const { composeCommunityStyles } = await import('../../scripts/compose-community-styles.mjs');
   const tokens = new Map<string, string>();
-  for (const [file, selector] of [['stable-frame.css', 'body.community-open:is(.community-frame-open, .community-management-open)'], ['appearance.css', 'body.community-open:is(.community-frame-open, .community-management-open)[data-community-theme="light"]']]) {
+  for (const [file, selector] of [['stable-frame.css', 'body.community-open:is(.community-frame-open, .community-management-open)'], ['appearance.css', 'body.community-open:is(.community-frame-open, .community-management-open)[data-community-theme="light"]'],
+    ['appearance.css', 'body.community-open.community-frame-open'],
+    ['appearance.css', 'body.community-open.community-frame-open[data-community-theme="light"]'],
+    ['appearance.css', 'body.community-open.community-frame-open[data-community-theme]']]) {
     postcss.parse(await readFile(new URL(`../../src/community-layout/${file}`, import.meta.url), 'utf8')).walkRules(selector, rule => {
       if (rule.parent?.type !== 'root') return;
       rule.walkDecls(declaration => { tokens.set(declaration.prop, declaration.value); });
@@ -175,33 +178,35 @@ test('the composed light cascade retains dark ink in selected filters, ranks, li
   try {
     const computed = (selector: string) => window.getComputedStyle(window.document.querySelector(selector)!);
     window.document.querySelector('section')!.insertAdjacentHTML('beforeend', `
-      <aside class="community-feed-rail"><nav class="nav"><a><svg class="community-feed-nav-icon"></svg>首页</a></nav><div class="community-frame-boards"><a><svg class="community-frame-board-icon"></svg>学习问答</a></div></aside>
+      <aside class="community-feed-rail"><nav class="nav" id="navigation" data-ink-nav><a><svg class="community-feed-nav-icon"></svg>社区首页</a><div class="community-frame-boards"><a><svg class="community-frame-board-icon"></svg>学习问答</a></div></nav></aside>
       <div class="community-ck-pill"><span>今天还没签到</span><button class="community-button is-small is-gold"><svg class="ui-icon"></svg>签到</button></div>
       <article class="community-topic"><div class="community-feed-byline"><span class="community-who"><a class="community-uname">读者名字</a><span class="community-lv">观测</span></span></div>
         <p class="community-topic-meta"><a class="community-tag" data-tag-tone="tool">本地模型</a><a class="community-tag" data-tag-tone="method">工作流</a><a class="community-tag" data-tag-tone="creative">视频生成</a><a class="community-tag" data-tag-tone="guide">效率</a></p>
         <a class="community-topic-replies"><small><svg class="ui-icon"></svg>6 赞</small><span><svg class="ui-icon"></svg>2</span></a></article>
       <button class="community-button is-good test-hover">确认</button><button class="community-button is-danger test-hover">删除</button>
     `);
-    assert.equal(computed('.community-sort-tabs button').color, 'rgb(87, 66, 33)', 'a selected filter retains readable selected ink');
-    assert.equal(computed('.community-hot-rank').color, 'rgb(120, 95, 62)');
-    assert.equal(computed('.community-topic h3 a').color, 'rgb(38, 54, 78)', 'hover must not turn a title white on paper');
-    assert.equal(computed('.community-feed-rail-compose').color, 'rgb(92, 73, 49)');
-    assert.equal(computed('.community-editor').backgroundColor, 'rgb(248, 244, 236)');
-    assert.equal(computed('.community-editor').borderColor, 'rgb(120, 95, 62)');
+    assert.equal(computed('.community-sort-tabs button').color, 'rgb(36, 36, 34)', 'a selected filter retains readable selected ink');
+    assert.equal(computed('.community-hot-rank').color, 'rgb(183, 60, 40)');
+    assert.equal(computed('.community-topic h3 a').color, 'rgb(183, 60, 40)', 'hover must not turn a title white on paper');
+    assert.equal(computed('.community-feed-rail-compose').color, 'rgb(255, 255, 255)');
+    assert.equal(computed('.community-editor').backgroundColor, 'rgb(255, 254, 250)');
+    assert.equal(computed('.community-editor').borderColor, 'rgb(183, 60, 40)');
     assert.equal(computed('.community-editor textarea').borderWidth, '0px', 'the compound editor retains only its outer focus border');
     assert.equal(computed('.community-account-menu').backdropFilter, 'none');
-    assert.equal(computed('.community-feed-nav-icon').width, '22px');
-    assert.equal(computed('.community-frame-board-icon').width, '22px');
-    assert.equal(computed('.community-feed-byline .community-uname').fontSize, '16px');
+    assert.equal(computed('.community-feed-nav-icon').width, '19px');
+    assert.equal(computed('.community-frame-board-icon').width, '25px');
+    assert.equal(computed('.community-feed-byline .community-uname').fontSize, '13px');
     assert.equal(computed('.community-feed-byline .community-lv').backgroundColor, 'rgb(226, 221, 207)', 'byline marks keep their light backing');
     assert.equal(computed('.community-ck-pill .community-button').height, '36px', 'the old pill rule must not shrink the check-in control');
     assert.equal(computed('.community-ck-pill .community-button').fontSize, '14px');
-    assert.equal(computed('.community-ck-pill .community-button').color, 'rgb(88, 67, 39)');
+    assert.equal(computed('.community-ck-pill .community-button').color, 'rgb(255, 255, 255)');
     assert.equal(computed('.community-ck-pill .ui-icon').width, '18px');
-    assert.equal(computed('.community-topic-replies .ui-icon').width, '22px');
+    assert.equal(computed('.community-topic-replies .ui-icon').width, '16px');
     assert.equal(computed('.community-topic-replies .ui-icon').display, 'block');
-    for (const [tone, colour] of [['tool', 'rgb(219, 227, 234)'], ['method', 'rgb(212, 226, 221)'], ['creative', 'rgb(227, 220, 234)'], ['guide', 'rgb(232, 221, 200)']]) {
-      assert.equal(computed(`.community-topic-meta [data-tag-tone="${tone}"]`).backgroundColor, colour, `${tone} fill must survive the feed override`);
+    for (const tone of ['tool', 'method', 'creative', 'guide']) {
+      const tag = computed(`.community-topic-meta [data-tag-tone="${tone}"]`);
+      assert.equal(tag.backgroundColor, 'rgba(0, 0, 0, 0)', 'inline topics have no chip fill');
+      assert.equal(tag.color, 'rgb(112, 110, 104)');
     }
     assert.equal(computed('.community-button.is-good').backgroundColor, 'rgb(216, 230, 218)', 'neutral hover must retain positive feedback');
     assert.equal(computed('.community-button.is-danger').backgroundColor, 'rgb(239, 217, 212)', 'neutral hover must retain destructive feedback');

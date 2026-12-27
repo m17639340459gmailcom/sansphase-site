@@ -67,7 +67,7 @@ test('profile 無相 glyphs use the same actual font across themes and viewport 
   for (const sample of samples) {
     assert.equal(sample.fonts[0].length, 1, 'traditional 無 must render from one font');
     assert.deepEqual(sample.fonts[0], sample.fonts[1], `無 and 相 must use the same actual font (${sample.width}px ${sample.theme})`);
-    assert.equal(sample.style.size, '28px');
+    assert.equal(sample.style.size, sample.width <= 700 ? '22px' : '28px');
     assert.match(sample.style.family, /^SimSun,/);
   }
   assert.deepEqual(samples[0].style, samples[1].style, 'theme switching does not change nickname typography');

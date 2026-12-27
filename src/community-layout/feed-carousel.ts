@@ -18,6 +18,13 @@ export function createFeedCarousel({ section, track }: FeedCarouselOptions): { r
   let count = 0;
   let width = 0;
   let timer: number | null = null;
+  const dots = [...section.querySelectorAll<HTMLButtonElement>('.community-feed-showcase-dots button')];
+  const select = (position: number) => {
+    if (index === position && dots[index]?.hasAttribute('aria-current')) return;
+    dots[index]?.removeAttribute('aria-current');
+    index = position;
+    dots[index]?.setAttribute('aria-current', 'true');
+  };
 
   const stopTimer = () => {
     if (timer !== null) window?.clearTimeout(timer);
@@ -31,7 +38,7 @@ export function createFeedCarousel({ section, track }: FeedCarouselOptions): { r
   };
   const show = (nextIndex: number) => {
     if (released || count < 1 || track.clientWidth <= 0) return;
-    index = (nextIndex + count) % count;
+    select((nextIndex + count) % count);
     scroll(index * track.clientWidth, reduced ? 'auto' : 'smooth');
   };
   const schedule = () => {
@@ -44,17 +51,25 @@ export function createFeedCarousel({ section, track }: FeedCarouselOptions): { r
       schedule();
     }, 5000);
   };
+  const step = (direction: number) => {
+    stopTimer();
+    show(index + direction);
+    schedule();
+  };
+  const previous = section.querySelector<HTMLButtonElement>('[data-showcase-step="previous"]');
+  const next = section.querySelector<HTMLButtonElement>('[data-showcase-step="next"]');
+  const onPrevious = () => step(-1);
+  const onNext = () => step(1);
+  const jump = dots.map((_, position) => () => step(position - index));
   const onKeydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || count <= 1) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    stopTimer();
-    show(index + (event.key === 'ArrowLeft' ? -1 : 1));
-    schedule();
+    step(event.key === 'ArrowLeft' ? -1 : 1);
   };
   const onScroll = () => {
     if (released || !count || track.clientWidth <= 0) return;
-    index = Math.max(0, Math.min(count - 1, Math.round(track.scrollLeft / track.clientWidth)));
+    select(Math.max(0, Math.min(count - 1, Math.round(track.scrollLeft / track.clientWidth))));
   };
   const onDragStart = () => { dragging = true; schedule(); };
   const onDragEnd = () => { dragging = false; schedule(); };
@@ -73,7 +88,7 @@ export function createFeedCarousel({ section, track }: FeedCarouselOptions): { r
   const refresh = () => {
     if (released) return;
     count = track.querySelectorAll(':scope > .community-feed-showcase-card').length;
-    index = Math.max(0, Math.min(Math.max(0, count - 1), index));
+    select(Math.max(0, Math.min(Math.max(0, count - 1), index)));
     const nextWidth = track.clientWidth;
     if (nextWidth > 0 && width !== nextWidth && track.scrollLeft !== index * nextWidth) scroll(index * nextWidth, 'auto');
     width = nextWidth;
@@ -82,6 +97,9 @@ export function createFeedCarousel({ section, track }: FeedCarouselOptions): { r
 
   const dragEndEvents = ['pointerup', 'pointercancel', 'touchend', 'touchcancel'] as const;
   track.addEventListener('keydown', onKeydown);
+  previous?.addEventListener('click', onPrevious);
+  next?.addEventListener('click', onNext);
+  dots.forEach((dot, position) => dot.addEventListener('click', jump[position]));
   track.addEventListener('pointerdown', onDragStart, { passive: true });
   track.addEventListener('touchstart', onDragStart, { passive: true });
   track.addEventListener('wheel', onWheel, { passive: true });
@@ -110,6 +128,9 @@ export function createFeedCarousel({ section, track }: FeedCarouselOptions): { r
       released = true;
       stopTimer();
       track.removeEventListener('keydown', onKeydown);
+      previous?.removeEventListener('click', onPrevious);
+      next?.removeEventListener('click', onNext);
+      dots.forEach((dot, position) => dot.removeEventListener('click', jump[position]));
       track.removeEventListener('pointerdown', onDragStart);
       track.removeEventListener('touchstart', onDragStart);
       track.removeEventListener('wheel', onWheel);

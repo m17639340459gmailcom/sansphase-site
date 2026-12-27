@@ -59,7 +59,13 @@ test('fresh built CSS image references stay available locally and the delivered 
     for (const reference of references) {
       const resolved = new URL(reference.path, 'http://127.0.0.1:4220/community.css');
       assert.equal(resolved.href, `http://127.0.0.1:4220/${assetPath(reference.path)}`, reference.selector);
-      const image = await sharp(await readFile(join(root, assetPath(reference.path)))).metadata();
+      const bytes = await readFile(join(root, assetPath(reference.path)));
+      if (reference.property === 'src') {
+        const signature = bytes.toString('ascii', 0, 4);
+        assert.ok(signature === 'wOFF' || signature === 'wOF2' || bytes.readUInt32BE(0) === 0x00010000, reference.path);
+        continue;
+      }
+      const image = await sharp(bytes).metadata();
       assert.ok(image.width && image.height, `${reference.selector} points to a real built image`);
     }
   } finally { await rm(root, { recursive: true, force: true }); }

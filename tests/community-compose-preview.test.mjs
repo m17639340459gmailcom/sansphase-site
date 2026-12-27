@@ -2,8 +2,43 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { communityComposeHTML, editingFrom } from '../src/community-post.ts';
+import { communityBoards, composeHref } from '../src/community.ts';
+import { composeCommunityStyles } from '../scripts/compose-community-styles.mjs';
 
 const common = { t: zh => zh, esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'), members: true, me: { name: '预览读者', role: 'reader', level: 2, agreed: true } };
+
+test('simple write has one heading, accessible labels and only permitted compose destinations', async () => {
+  const css = await composeCommunityStyles();
+  const html = communityComposeHTML({ ...common, board: 'qa', simple: true, members: false });
+  const { window } = new JSDOM(`<style>${css}</style>${html}`);
+  try {
+    const doc = window.document;
+    assert.equal(doc.querySelector('h1').textContent, '发布主题');
+    assert.equal(doc.querySelector('.community-crumb'), null);
+    assert.equal(doc.querySelector('.community-compose-destination [aria-current]').textContent, '学习问答');
+    assert.deepEqual([...doc.querySelectorAll('.community-compose-destination a')].map(a => a.getAttribute('href')),
+      communityBoards.filter(b => !['qa', 'vip'].includes(b.id)).map(b => composeHref(b.id)));
+    for (const id of ['community-title', 'community-body']) assert.ok(doc.querySelector(`label.sr-only[for="${id}"]`));
+    assert.equal(window.getComputedStyle(doc.querySelector('[data-preview-for="community-body"]')).display, 'none');
+    assert.equal(doc.querySelector('.community-compose-destination a[href$="/vip"]'), null);
+    assert.ok(doc.querySelector('[data-compose-extras] input[name="tags"]'));
+  } finally { window.close(); }
+});
+
+test('editing keeps its destination locked and separate tea rooms are not offered as posting boards', () => {
+  const editing = { id: 'one', board: 'showcase', title: '作品', body: '正文', tags: [] };
+  const edit = new JSDOM(communityComposeHTML({ ...common, board: 'qa', simple: true, editing }));
+  const write = new JSDOM(communityComposeHTML({ ...common, board: 'qa', simple: true, teahouseEnabled: true }));
+  try {
+    const doc = edit.window.document;
+    assert.equal(doc.querySelector('h1').textContent, '编辑主题');
+    assert.equal(doc.querySelector('.community-crumb, .community-compose-destination a'), null);
+    assert.equal(doc.querySelector('input[name="board"]').value, 'showcase');
+    assert.equal(doc.querySelector('input[name="title"]').value, '作品');
+    assert.equal(write.window.document.querySelector('.community-compose-destination a[href$="/vip"]'), null);
+  } finally { edit.window.close(); write.window.close(); }
+});
+
 for (const board of ['qa', 'showcase', 'tools', 'moments', 'meta', 'vip']) {
   test(`simple compose ${board}: fixed board, required text and first-image cover, optional extras`, () => {
     const dom = new JSDOM(communityComposeHTML({ ...common, board, simple: true }));

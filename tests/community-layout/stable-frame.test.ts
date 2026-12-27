@@ -3,12 +3,76 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { createStableCommunityFrame } from '../../src/community-layout/stable-frame.ts';
-import { communityRoute } from '../../src/community.ts';
+import { communityHeaderHTML, communityHomeHTML, communityRoute, postHref, tagHref } from '../../src/community.ts';
 interface TestWindow extends Window { Event: typeof Event }
 const { JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: new (html: string, options: { url: string }) => { window: TestWindow } };
 const summary = '<section data-community="home"><div class="community-banner-side"><dl class="community-stats"><dd>22</dd></dl><button data-action="community-checkin">签到</button></div><aside class="community-aside"><section class="community-card"><header><h2>热门讨论</h2></header><p>还没有帖子</p></section><section class="community-card"><div class="community-boards">板块</div></section></aside></section>';
 const header = '<div class="community-brand-group">社区</div><nav id="navigation" class="nav community-nav"><a href="#/community/home" aria-current="page">首页</a><a href="#/community/boards">版块</a><a href="#/community/checkin">签到</a></nav><div class="header-actions"><button>账号</button></div>';
 const page = (view: string) => `<section data-community="${view}"><h1>${view}</h1><button>内容按钮</button></section>`;
+
+test('the community rail ranks visible tags with post counts, preserves links and falls back to posts per board or with sparse data', () => {
+  const { window } = new JSDOM('<main></main>', { url: 'http://localhost/#/community/home' });
+  const calls: string[] = [];
+  const frame = createStableCommunityFrame(window.document, window, async input => {
+    calls.push(String(input));
+    return Response.json({ items: [], total: 0, pageSize: 20 });
+  });
+  const main = window.document.querySelector('main')!;
+  const render = (tags: Record<string, number>, activityBoard = '') => communityHomeHTML({
+    t: zh => zh, esc: String, members: true, sort: 'curated', showTopicCovers: true, activityBoard,
+    list: { state: 'loading' }, summary: { state: 'ready', data: {
+      total: 4200, repliesToday: 0, checkinsToday: 0, boards: {}, tags,
+      hot: [{ id: 'post-1', board: 'qa', title: '热门讨论', author: { uid: 'u1', name: '作者', role: 'reader' },
+        createdAt: '', lastActivityAt: '', likes: 1, replies: 0 }],
+    } },
+  });
+  const tags = { 工作流: 856, 提示词: 2846, Claude: 72, ComfyUI: 10, 效率: 3, 'Stable Diffusion': 1, 新手: 0, Cursor: -1, 未开放标签: 9000 };
+  try {
+    frame.render(main, page('home'), render(tags));
+    const list = main.querySelector('[data-frame-hot] .community-hot')!;
+    assert.deepEqual([...list.querySelectorAll('a')].map(a => a.textContent), ['提示词', '工作流', 'Claude', 'ComfyUI', '效率', 'Stable Diffusion']);
+    assert.equal(list.querySelector('.community-hot-rank')?.textContent, '1');
+    assert.equal(list.querySelector('.community-hot-count')?.textContent, '2,846');
+    assert.equal(list.querySelector('a')?.getAttribute('href'), tagHref('提示词'));
+    assert.equal(main.querySelector('.community-creators .community-creator-view')?.textContent, '查看');
+    assert.ok(main.querySelector('[data-trending-next]'));
+    assert.equal(list.lastElementChild?.querySelector('a')?.getAttribute('href'), tagHref('Stable Diffusion'));
+    assert.ok(!calls.some(path => path.includes('sort=hot')));
+    frame.sync(render({ 工作流: 1 }));
+    assert.equal(main.querySelector('.community-hot a')?.getAttribute('href'), postHref('post-1'));
+    assert.ok(calls.some(path => path.includes('sort=hot')));
+    frame.sync(render(tags, 'qa'));
+    assert.equal(main.querySelector('.community-hot[data-board="qa"] a')?.getAttribute('href'), postHref('post-1'));
+  } finally { frame.dispose(); window.close(); }
+});
+
+test('switching trending topics scrolls only the current list without replacing any links', () => {
+  const { window } = new JSDOM('<main></main>', { url: 'http://localhost/#/community/home' });
+  const frame = createStableCommunityFrame(window.document, window);
+  const main = window.document.querySelector('main')!;
+  const listHTML = '<ol class="community-hot">' + Array.from({ length: 9 }, (_, i) => `<li><a href="#/community/post/${i}">${i}</a></li>`).join('') + '</ol>';
+  try {
+    frame.render(main, page('home'), summary.replace('<header>', '<header class="community-card-h">').replace('<p>还没有帖子</p>', listHTML));
+    const list = main.querySelector('.community-hot')!;
+    const first = list.querySelector('a');
+    const swap = main.querySelector<HTMLButtonElement>('[data-trending-next]')!;
+    Object.defineProperty(list.children[0], 'offsetTop', { value: 38 });
+    Object.defineProperty(list.children[5], 'offsetTop', { value: 240 });
+    Object.defineProperty(list, 'scrollHeight', { value: 365 });
+    Object.defineProperty(list, 'clientHeight', { value: 150, configurable: true });
+    list.scrollTop = 70;
+    swap.click();
+    assert.equal(list.scrollTop, 202);
+    swap.click();
+    assert.equal(list.scrollTop, 0);
+    Object.defineProperty(list, 'clientHeight', { value: 202 });
+    swap.click();
+    assert.equal(list.scrollTop, 163, 'a shorter last group scrolls to the end');
+    swap.click();
+    assert.equal(list.scrollTop, 0);
+    assert.equal(list.querySelector('a'), first);
+  } finally { frame.dispose(); window.close(); }
+});
 const postPage = (author: string) => `<section data-community="post"><div class="community-post-grid"><article class="community-thread"><p>${author}的正文</p><form><textarea>未发送的回复</textarea></form></article><aside class="community-post-side"><section class="community-card community-author-card">${author}<button data-action="community-follow">关注</button></section><section class="community-card"><h2>作品信息</h2><button data-action="community-unlock">解锁</button></section><section class="community-card"><h2>同版块</h2><a href="#/post/related">相关帖子</a></section></aside></div></section>`;
 
 test('a dynamic board activity title follows controller metadata without replacing the reading shell', () => {
@@ -137,7 +201,7 @@ test('desktop frame clears inherited document scrolling without changing its rea
   } finally { frame.dispose(); window.close(); }
 });
 
-test('crossing between the reading frame and management preserves the document scrollbar gutter', async () => {
+test('reading and management share a hidden document scrollbar without a reserved gutter', async () => {
   const foundation = await readFile(new URL('../../src/styles-foundation.css', import.meta.url), 'utf8');
   const stable = await readFile(new URL('../../src/community-layout/stable-frame.css', import.meta.url), 'utf8');
   const { window } = new JSDOM(`<style>${foundation}\n${stable}</style><body class="community-open community-frame-open"></body>`, { url: 'http://localhost/#/community/home' });
@@ -146,8 +210,8 @@ test('crossing between the reading frame and management preserves the document s
     root.classList.add('community-frame-document');
     const reading = window.getComputedStyle(root);
     const gutter = reading.scrollbarGutter, width = reading.scrollbarWidth;
-    assert.equal(gutter, 'stable', 'reserve the outer gutter even while the center owns scrolling');
-    assert.equal(width, 'auto', 'a hidden-width scrollbar would remove that reservation');
+    assert.equal(gutter, 'auto');
+    assert.equal(width, 'none');
     root.classList.remove('community-frame-document');
     window.document.body.classList.replace('community-frame-open', 'community-management-open');
     const management = window.getComputedStyle(root);
@@ -194,6 +258,39 @@ for (const mobile of [false, true]) test(`${mobile ? 'mobile document' : 'deskto
     assert.equal(slot.style.minHeight, '', 'another member does not inherit empty space from the old page');
   } finally { frame.dispose(); window.close(); }
 });
+for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'} repeated masthead navigation returns to the top without replacing the feed`, () => {
+  const mast = communityHeaderHTML({ view: 'home', t: zh => zh, icons: {}, actionsHTML: '' });
+  const { window } = new JSDOM(`<header id="site-header">${mast}</header><main></main>`, { url: 'http://localhost/#/community/home' });
+  Object.defineProperty(window, 'matchMedia', { value: () => ({ matches: mobile, addEventListener() {}, removeEventListener() {} }) });
+  const frame = createStableCommunityFrame(window.document, window), main = window.document.querySelector('main')!;
+  try {
+    frame.render(main, page('home'), summary);
+    const host = mobile ? window.document.documentElement : frame.center()!;
+    const content = main.querySelector('[data-community="home"]')!;
+    for (const selector of mobile ? ['.community-brand strong'] : ['.community-brand strong', '.community-mast-sections a[href="#/community/home"]']) {
+      host.scrollTop = 275;
+      window.document.querySelector<HTMLElement>(selector)!.click();
+      assert.equal(host.scrollTop, 0, selector);
+      assert.ok(content.isConnected);
+    }
+  } finally { frame.dispose(); window.close(); }
+});
+
+test('the masthead shop link resets redemption scroll even though both views belong to the store', () => {
+  const mast = communityHeaderHTML({ view: 'shop', t: zh => zh, icons: {}, actionsHTML: '' });
+  const { window } = new JSDOM(`<header id="site-header">${mast}</header><main></main>`, { url: 'http://localhost/#/community/shop/card' });
+  const frame = createStableCommunityFrame(window.document, window), main = window.document.querySelector('main')!;
+  try {
+    frame.render(main, page('shop'), summary);
+    const entry = window.document.querySelector<HTMLAnchorElement>('.community-mast-sections a[href="#/community/shop"]')!;
+    frame.center()!.scrollTop = 275;
+    entry.click();
+    window.history.replaceState(null, '', entry.hash);
+    frame.render(main, page('shop'), summary);
+    assert.equal(frame.center()!.scrollTop, 0);
+  } finally { frame.dispose(); window.close(); }
+});
+
 test('in-page category and profile tab navigation retains scroll, including clicking the current tab', () => {
   const { window } = new JSDOM(`<header id="site-header">${header}</header><main id="main"></main>`, { url: 'http://localhost:4214/#/community/shop' });
   const main = window.document.getElementById('main')!;
@@ -399,70 +496,120 @@ for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'} scrol
   } finally { frame.dispose(); window.close(); }
 });
 
-test('the center scrollbar starts hidden, shows on scrolling and hides five seconds after the last movement', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { window } = new JSDOM(`<main id="main"></main>`, { url: 'http://localhost:4213/#/community/home' });
+test('scrolling, focus, route changes and disposal never bring back a visible scrollbar', () => {
+  const { window } = new JSDOM('<main id="main"></main>', { url: 'http://localhost:4213/#/community/home' });
   const frame = createStableCommunityFrame(window.document, window);
   try {
-    frame.render(window.document.getElementById('main')!, page('home'), summary);
+    const main = window.document.getElementById('main')!;
+    frame.render(main, page('home'), summary);
     const center = frame.center()!;
-    assert.equal(center.dataset.frameScrolling, undefined);
-    center.focus({ preventScroll: true });
-    center.dispatchEvent(new window.Event('scroll'));
-    window.document.querySelector('[data-frame-right]')!.dispatchEvent(new window.Event('scroll'));
-    assert.equal(center.dataset.frameScrolling, undefined, 'focus, unchanged position and right-rail scrolling do not reveal the center scrollbar');
-    center.scrollTop = 120;
-    center.dispatchEvent(new window.Event('scroll'));
-    assert.equal(center.dataset.frameScrolling, 'true');
-    t.mock.timers.tick(4999);
-    assert.equal(center.dataset.frameScrolling, 'true');
-    t.mock.timers.tick(1);
-    assert.equal(center.dataset.frameScrolling, undefined);
-    center.scrollTop = 240;
-    center.dispatchEvent(new window.Event('scroll'));
-    t.mock.timers.tick(4000);
-    center.scrollTop = 200; // Scrolling back up also counts as activity.
-    center.dispatchEvent(new window.Event('scroll'));
-    t.mock.timers.tick(4999);
-    assert.equal(center.dataset.frameScrolling, 'true', 'the last movement resets the five-second delay');
-    t.mock.timers.tick(1);
-    assert.equal(center.dataset.frameScrolling, undefined);
-    assert.equal(center.scrollTop, 200, 'hiding the control does not alter the reading position');
+    for (const route of ['home', 'boards/qa']) {
+      center.focus({ preventScroll: true });
+      center.scrollTop = 240;
+      center.dispatchEvent(new window.Event('scroll'));
+      assert.equal(center.dataset.frameScrolling, undefined);
+      assert.equal(center.scrollTop, 240);
+      window.history.replaceState(null, '', '#/community/' + route);
+      frame.render(main, page(route === 'home' ? 'home' : 'board'), summary);
+      assert.equal(center.dataset.frameScrolling, undefined);
+    }
+    frame.dispose();
+    assert.equal(window.document.documentElement.hasAttribute('data-frame-scrolling'), false);
   } finally { frame.dispose(); window.close(); }
 });
 
-test('route restoration does not reveal the scrollbar and disposing the frame removes its timer and activity state', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { window } = new JSDOM('<main id="main"></main>', { url: 'http://localhost:4213/#/community/home' });
-  const main = window.document.getElementById('main')!;
+test('the overview stays fixed and only the two lists scroll below their own headings', async () => {
+  const { composeCommunityStyles } = await import('../../scripts/compose-community-styles.mjs');
+  const { window } = new JSDOM(`<style>${await composeCommunityStyles()}</style><body class="community-open"><main></main></body>`, { url: 'http://localhost/#/community/home' });
   const frame = createStableCommunityFrame(window.document, window);
   try {
+    const home = summary.replace('<button', '<button class="community-ck-pill"')
+      .replace('<header><h2>热门讨论</h2></header>', '<div class="community-card-h"><h2>热门话题</h2></div>')
+      .replace('<p>还没有帖子</p>', '<ol class="community-hot">' + '<li>话题</li>'.repeat(10) + '</ol><section class="community-creators"><header><h2>活跃创作者</h2></header><ul><li>作者</li></ul></section>');
+    frame.render(window.document.querySelector('main')!, page('home'), home);
+    const rail = window.document.querySelector('[data-frame-right]')!;
+    const overview = rail.querySelector('[data-frame-overview]')!;
+    const hot = rail.querySelector('[data-frame-hot]')!;
+    assert.equal(overview.nextElementSibling, hot);
+    assert.ok(overview.querySelector('.community-stats'));
+    assert.ok(overview.querySelector('.community-ck-pill'));
+    assert.notEqual(window.getComputedStyle(overview).display, 'contents');
+    assert.equal(window.getComputedStyle(rail).gridTemplateRows, 'auto minmax(0, 1fr)');
+    assert.equal(window.getComputedStyle(rail).overflow, 'clip');
+    const style = window.getComputedStyle(hot);
+    assert.equal(style.overflow, 'clip');
+    const creators = window.getComputedStyle(hot.querySelector('.community-creators > ul')!);
+    assert.ok(parseFloat(creators.paddingInline) >= 6, 'keep the outer edges of avatar frames visible');
+    assert.ok(parseFloat(creators.paddingTop) >= 6 && parseFloat(creators.paddingBottom) >= 6);
+    for (const selector of ['.community-hot', '.community-creators > ul']) {
+      const list = hot.querySelector(selector)!;
+      assert.ok(list.previousElementSibling?.querySelector('h2'));
+      for (const row of list.children) assert.notEqual(window.getComputedStyle(row).display, 'none');
+      const scroll = window.getComputedStyle(list);
+      assert.equal(scroll.overflowY, 'auto');
+      assert.equal(scroll.overscrollBehaviorY, 'contain');
+      assert.equal(scroll.scrollbarWidth, 'none');
+    }
+    assert.equal(style.borderWidth, '0px');
+    assert.equal(style.boxShadow, 'none');
+    assert.equal(style.backgroundColor, 'rgba(0, 0, 0, 0)');
+  } finally { frame.dispose(); window.close(); }
+});
+
+test('only the post sidebar fits late content and shorter desktops, restoring natural size on return', () => {
+  const { window } = new JSDOM('<main></main>', { url: 'http://localhost/#/community/home' });
+  let notify: () => void = () => assert.fail('no rail observer');
+  let nextFrame: (() => void) | undefined;
+  window.requestAnimationFrame = callback => { nextFrame = () => callback(0); return 1; };
+  window.cancelAnimationFrame = () => { nextFrame = undefined; };
+  const measure = () => { notify(); nextFrame?.(); nextFrame = undefined; };
+  const watched = new Set<Element>();
+  Object.defineProperty(window, 'ResizeObserver', { value: class {
+    constructor(callback: () => void) { notify = callback; }
+    observe(element: Element) { watched.add(element); }
+    disconnect() { watched.clear(); }
+  } });
+  const frame = createStableCommunityFrame(window.document, window);
+  try {
+    const main = window.document.querySelector('main')!;
     frame.render(main, page('home'), summary);
-    const center = frame.center()!;
-    center.scrollTop = 180;
-    center.dispatchEvent(new window.Event('scroll'));
-    assert.equal(center.dataset.frameScrolling, 'true');
-    window.history.replaceState(null, '', '#/community/boards/qa');
-    frame.render(main, page('board'), summary);
-    center.dispatchEvent(new window.Event('scroll'));
-    assert.equal(center.dataset.frameScrolling, undefined, 'a new board opens with the control hidden');
+    const rail = main.querySelector<HTMLElement>('[data-frame-right]')!;
+    const layout = rail.parentElement!;
+    assert.equal(watched.size, 0, 'activity lists should scroll instead of shrinking');
+    window.history.replaceState(null, '', '#/post/example');
+    frame.render(main, postPage('作者'), summary);
+    assert.ok(watched.has(rail) && watched.has(layout));
+    let available = 690, content = 610;
+    Object.defineProperty(layout, 'clientHeight', { get: () => available });
+    Object.defineProperty(rail, 'offsetHeight', { get: () => content });
+    const scale = () => Number(rail.style.getPropertyValue('--rail-fit') || 1);
+    measure();
+    assert.equal(scale(), 1);
+    content = 780;
+    notify();
+    assert.equal(scale(), 1, 'do not resize the observed rail inside the observer callback');
+    measure();
+    assert.ok(scale() * content <= available && scale() > 0.85);
+    available = 560;
+    measure();
+    assert.ok(scale() * content <= available && scale() > 0.69);
+    available = 920;
+    measure();
+    assert.equal(scale(), 1);
+    available = 560;
+    measure();
+    notify();
     window.history.replaceState(null, '', '#/community/home');
     frame.render(main, page('home'), summary);
-    center.dispatchEvent(new window.Event('scroll'));
-    assert.equal(center.scrollTop, 0);
-    assert.equal(center.dataset.frameScrolling, undefined, 'route resets are not user scrolling');
-    center.scrollTop = 240;
-    center.dispatchEvent(new window.Event('scroll'));
-    assert.equal(center.dataset.frameScrolling, 'true');
+    assert.equal(scale(), 1);
+    assert.equal(watched.size, 0);
+    assert.equal(nextFrame, undefined);
+  } finally {
     frame.dispose();
-    assert.equal(center.dataset.frameScrolling, undefined);
-    center.scrollTop = 300;
-    center.dispatchEvent(new window.Event('scroll'));
-    t.mock.timers.tick(5000);
-    assert.equal(center.dataset.frameScrolling, undefined, 'a disposed frame no longer handles scroll events');
-    frame.render(main, page('home'), summary);
-    assert.equal(frame.center()!.dataset.frameScrolling, undefined);
-  } finally { frame.dispose(); window.close(); }
+    assert.equal(watched.size, 0);
+    assert.equal(nextFrame, undefined);
+    window.close();
+  }
 });
 
 test('the combined style cascade gives long center pages natural height inside the scroll viewport', async () => {
@@ -475,16 +622,15 @@ test('the combined style cascade gives long center pages natural height inside t
   const viewport = window.getComputedStyle(frame.center()!);
   assert.equal(viewport.display, 'block', 'a constrained grid viewport can compress an overflowing child grid header');
   assert.equal(viewport.overflow, 'auto');
-  assert.equal(viewport.scrollbarWidth, 'auto');
-  assert.equal(viewport.scrollbarGutter, 'stable');
-  // JSDOM serializes this two-colour property as one computed RGBA value.
-  assert.match(viewport.scrollbarColor, /^(transparent transparent|rgba\(0, 0, 0, 0\))$/, 'the initial scrollbar must be invisible without changing its gutter');
+  assert.equal(viewport.scrollbarWidth, 'none');
+  assert.equal(viewport.scrollbarGutter, 'auto');
   assert.equal(viewport.overflowAnchor, 'none');
   const aside = window.getComputedStyle(window.document.querySelector('[data-frame-right]')!);
-  assert.equal(aside.overflow, 'auto');
+  assert.equal(aside.overflow, 'clip', 'the right rail must not become a scroll host');
+  assert.equal(aside.alignSelf, 'stretch', 'reserve the unused height for trending topics and creators');
   assert.equal(aside.scrollbarWidth, 'none');
-  assert.equal(window.getComputedStyle(window.document.documentElement).scrollbarWidth, 'auto');
-  assert.equal(window.getComputedStyle(window.document.documentElement).scrollbarGutter, 'stable');
+  assert.equal(window.getComputedStyle(window.document.documentElement).scrollbarWidth, 'none');
+  assert.equal(window.getComputedStyle(window.document.documentElement).scrollbarGutter, 'auto');
   frame.dispose();
   assert.equal(window.document.documentElement.classList.contains('community-frame-document'), false);
   window.close();
@@ -505,7 +651,7 @@ test('community center routes retain inner cards and alignment, with compact spa
       assert.equal(route.backgroundImage, 'none');
       assert.equal(route.backgroundColor, 'rgba(0, 0, 0, 0)');
       assert.equal(route.boxShadow, 'none');
-      assert.equal(route.padding, `${view === 'home' || view === 'board' ? 8 : 28}px 28px 4px`, 'horizontal alignment is retained and only the carousel gap is reduced');
+      assert.equal(route.padding, '0px', 'the frame leaves spacing to each page without a second inset');
       const card = window.getComputedStyle(window.document.querySelector('[data-frame-route] .community-card')!);
       assert.equal(card.borderTopWidth, '1px', 'only the enclosing panel is removed');
       assert.ok(parseFloat(card.borderRadius) > 0);
@@ -517,7 +663,7 @@ test('community center routes retain inner cards and alignment, with compact spa
   }
 });
 
-test('discussion separators use a single two-pixel rule in the shared blog-frame colour', async () => {
+test('discussion separators use a single hairline in the shared blog-frame colour', async () => {
   const { composeCommunityStyles } = await import('../../scripts/compose-community-styles.mjs');
   // Resolve the custom property here because JSDOM does not resolve inherited CSS variables.
   const css = (await composeCommunityStyles()).replaceAll('var(--feed-row-line)', '#a8bfd7');
@@ -526,21 +672,19 @@ test('discussion separators use a single two-pixel rule in the shared blog-frame
   try {
     frame.render(window.document.querySelector('main')!, '<section class="page community-page" data-community="member"><div class="community-topics"><article class="community-topic">帖子一</article><article class="community-topic">帖子二</article></div></section>', summary);
     const list = window.getComputedStyle(window.document.querySelector('.community-topics')!);
-    assert.equal(list.borderTopWidth, '2px');
-    assert.equal(list.borderTopColor, 'rgb(168, 191, 215)');
+    assert.equal(list.borderTopWidth, '0px', 'the tab underline already separates the list');
     for (const row of window.document.querySelectorAll('.community-topic')) {
       const style = window.getComputedStyle(row);
       assert.equal(style.borderTopWidth, '0px', 'adjacent posts do not double up their separator');
-      assert.equal(style.borderBottomWidth, '2px');
-      assert.equal(style.borderBottomColor, list.borderTopColor);
+      assert.equal(style.borderBottomWidth, '1px');
+      assert.equal(style.borderBottomColor, 'rgb(168, 191, 215)');
       assert.equal(style.backgroundImage, 'none');
       assert.equal(style.backgroundColor, 'rgba(0, 0, 0, 0)');
     }
   } finally { frame.dispose(); window.close(); }
 });
 
-test('keyboard route focus marks an active scrollbar without revealing it while idle or framing the content', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('keyboard route focus and scrolling never frame the reading column or reveal a scrollbar', async () => {
   const { composeCommunityStyles } = await import('../../scripts/compose-community-styles.mjs');
   // JSDOM does not invalidate computed styles for focus modality changes.
   const css = (await composeCommunityStyles()).replaceAll(':focus-visible', '.test-keyboard-focus').replaceAll(':focus', '.test-focus');
@@ -560,8 +704,49 @@ test('keyboard route focus marks an active scrollbar without revealing it while 
     assert.equal(focused.boxShadow, 'none', 'a reading viewport must not acquire a large gold frame');
     assert.equal(focused.scrollbarColor, resting, 'route focus alone must not reveal the control');
     center.dispatchEvent(new window.Event('scroll'));
-    assert.notEqual(window.getComputedStyle(center).scrollbarColor, resting, 'keyboard scrolling retains visible focus feedback on the active control');
-    t.mock.timers.tick(5000);
-    assert.equal(window.getComputedStyle(center).scrollbarColor, resting, 'remaining focused does not prevent the idle control from hiding');
+    assert.equal(window.getComputedStyle(center).scrollbarWidth, 'none');
   } finally { frame.dispose(); window.close(); }
+});
+
+test('the shared showcase never displaces search results or board content', () => {
+  const { window } = new JSDOM('<main></main>', { url: 'http://localhost/#/community/home' });
+  const frame = createStableCommunityFrame(window.document, window);
+  const main = window.document.querySelector('main')!;
+  try {
+    frame.render(main, '<section data-community="home"><p class="community-search-summary">搜索结果</p></section>', summary);
+    const slot = main.querySelector<HTMLElement>('[data-frame-showcase]')!;
+    assert.equal(slot.hidden, true);
+    assert.equal(slot.childElementCount, 0);
+  } finally { frame.dispose(); window.close(); }
+});
+
+test('the dedicated community host hides tracks before the route styles load, without changing the main site', async () => {
+  const css = (await Promise.all(['styles-foundation.css', 'styles-controls.css']
+    .map(file => readFile(new URL('../../src/' + file, import.meta.url), 'utf8')))).join('\n');
+  const { window } = new JSDOM('<style>' + css + '</style><body data-community-only="true" data-community-boot="pending"><main></main></body>', { url: 'http://localhost/#/community/home' });
+  try {
+    const { document } = window;
+    for (const item of document.querySelectorAll('html, body, main')) {
+      assert.equal(window.getComputedStyle(item).scrollbarWidth, 'none');
+      assert.equal(window.getComputedStyle(item).scrollbarGutter, 'auto');
+    }
+    document.body.removeAttribute('data-community-only');
+    assert.equal(window.getComputedStyle(document.documentElement).scrollbarGutter, 'stable');
+    assert.equal(window.getComputedStyle(document.querySelector('main')!).scrollbarWidth, 'thin');
+  } finally { window.close(); }
+});
+
+test('all stable community scroll hosts, including dialogs, remain scrollable without a track or gutter', async () => {
+  const { composeCommunityStyles } = await import('../../scripts/compose-community-styles.mjs');
+  const css = await composeCommunityStyles();
+  assert.doesNotMatch(css, /scrollbar-width:\s*(auto|thin)|scrollbar-color:|scrollbar-gutter:\s*stable|data-frame-scrolling/);
+  const { window } = new JSDOM('<style>' + css + '</style><body class="community-open community-frame-open"><dialog open><div class="community-profile-content"><div class="community-select-viewport"></div></div></dialog></body>');
+  try {
+    for (const item of window.document.querySelectorAll('body, dialog, .community-profile-content, .community-select-viewport')) {
+      assert.equal(window.getComputedStyle(item).scrollbarWidth, 'none');
+    }
+    assert.equal(window.getComputedStyle(window.document.querySelector('.community-select-viewport')!).overflowY, 'auto');
+    window.document.body.className = '';
+    assert.notEqual(window.getComputedStyle(window.document.body).scrollbarWidth, 'none');
+  } finally { window.close(); }
 });

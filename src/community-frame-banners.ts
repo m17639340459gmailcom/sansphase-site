@@ -20,7 +20,9 @@ export function communityFrameBannersHTML(load: CommunityLoad<CommunityBannerCon
     const title = item.title.trim() || item.topicTitle.trim();
     if (!title) return '';
     const image = item.image && imageId.test(item.image) ? item.image : '';
-    return `<a data-frame-banner-item href="${esc(postHref(item.topicId))}" data-frame-banner-board="${esc(item.board)}" data-frame-banner-image="${esc(image)}"><span data-frame-banner-title>${esc(title)}</span></a>`;
+    const subtitle = item.topicTitle.trim();
+    const original = subtitle && subtitle !== title ? `<span data-frame-banner-subtitle>${esc(subtitle)}</span>` : '';
+    return `<a data-frame-banner-item href="${esc(postHref(item.topicId))}" data-frame-banner-board="${esc(item.board)}" data-frame-banner-image="${esc(image)}"><span data-frame-banner-title>${esc(title)}</span>${original}</a>`;
   }).join('');
   return `<div data-frame-banners-state="${state}" data-frame-banners-scope="${esc(scope)}">${rows}</div>`;
 }

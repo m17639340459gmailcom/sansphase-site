@@ -62,7 +62,8 @@ test('the convention link moves to the auxiliary rail and returns to the mobile 
   const rail = doc.querySelector('.community-feed-rail')!;
   assert.equal(rail.querySelector(':scope > .community-nav-guidelines'), link);
   assert.equal(link.previousElementSibling?.className, 'community-feed-rail-compose');
-  assert.equal(link.nextElementSibling?.className, 'community-feed-return');
+  assert.equal(link.nextElementSibling?.className, 'community-feed-contact');
+  assert.equal(link.nextElementSibling?.nextElementSibling?.className, 'community-feed-return');
   assert.equal(doc.querySelector('#navigation .community-nav-guidelines'), null);
   const observer = new dom.window.MutationObserver(() => {});
   observer.observe(rail, { childList: true, subtree: true, attributes: true });

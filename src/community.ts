@@ -1,4 +1,4 @@
-import { validCommunityBoardId, communityTabs, communityHomeHref, tabHref, boardHref, composeHref, postHref, tagHref, memberHref, stardustHref, inboxHref, manageHref, rulesHref } from './community-routing.mjs';
+import { validCommunityBoardId, communityTabs, communityHomeHref, teahouseHref, tabHref, boardHref, composeHref, postHref, tagHref, memberHref, stardustHref, inboxHref, manageHref, rulesHref } from './community-routing.mjs';
 import type { CommunityView } from './community-routing.ts';
 export * from './community-routing.mjs';
 export * from './community-introduction.mjs';
@@ -25,14 +25,14 @@ import { communityStaffArtRole, communityStaffArtHTML } from './community-staff-
 import { communityVipFrameRef, communityVipFrameHTML } from './community-vip-frame.mjs';
 import type { CommunityStaffRole, CommunityStaffState } from './community-staff.ts';
 import { communityBoardIcon } from './community-board-icons.mjs';
-import { communityNewsHTML } from './community-news.mjs';
+import { communityNewsBoard, communityNewsHTML } from './community-news.mjs';
 export * from './community-rules.mjs';
 
 export type Translate = (zh: string, en: string) => string;
 export type Escape = (value?: unknown) => string;
 export type Icons = Record<string, string>;
 // What every template needs: translation, escaping, the clock, icons and the owner's site avatar.
-export type Common = { t: Translate; esc: Escape; now?: number; icons?: Icons; ownerAvatar?: string | null; meForSort?: CommunityMe | null; showTopicCovers?: boolean; teahouseEnabled?: boolean };
+export type Common = { t: Translate; esc: Escape; now?: number; icons?: Icons; ownerAvatar?: string | null; meForSort?: CommunityMe | null; showTopicCovers?: boolean; savedTopics?: ReadonlySet<string>; teahouseEnabled?: boolean };
 
 export type CommunityBoard = {
   id: string; zh: string; en: string; description: string; descriptionEn: string; color: string; lightColor: string;
@@ -367,7 +367,7 @@ const tagTones: Readonly<Record<string, string>> = {
   '提示词': 'method', '工作流': 'method', '视频生成': 'creative', '音乐生成': 'creative',
   '新手': 'guide', '可商用': 'guide', '效率': 'guide',
 };
-export const tagLink = (tag: string, esc: Escape, count = 0) => `<a class="community-tag" data-tag-tone="${tagTones[tag] || 'guide'}" href="${tagHref(tag)}">${esc(tag)}${count > 0 ? `<span class="community-tag-count">${count}</span>` : ''}</a>`;
+export const tagLink = (tag: string, esc: Escape) => `<a class="community-tag" data-tag-tone="${tagTones[tag] || 'guide'}" href="${tagHref(tag)}">${esc(tag)}</a>`;
 export function flagsHTML(topic: Pick<CommunityTopic, "pinned" | "paidPin" | "featured" | "board" | "solved" | "bounty" | "bountyState" | "locked" | "pending" | "hidden" | "resource">, { t, icons = {} }: Common) {
   const flags: string[] = [];
   if (topic.pending) flags.push(`<span class="community-flag is-warn">${icons.clock || ""}${t("审核中", "In review")}</span>`);
@@ -490,20 +490,26 @@ export const plainText = (body: string) => bodyImageContent(body).text.replace(/
 /* ---------- 顶栏与账号菜单 ---------- */
 type HeaderOptions = { view: CommunityView; t: Translate; icons: Icons; actionsHTML: string; unchecked?: boolean };
 
-// 社区顶栏：左边社区字标，中间社区导航（沿用 #navigation，手机菜单照常工作），右边通知和账号菜单。
-// 回無相主站的入口放在右上角的账号菜单里；发帖在帖子列表上方那一栏。
-export function communityHeaderHTML({ view, t, actionsHTML, unchecked = false }: HeaderOptions) {
+// Keep #navigation intact for the sidebar and mobile drawer. Only the reader
+// frame displays masthead shortcuts and moves the existing home search here.
+export function communityHeaderHTML({ view, t, icons = {}, actionsHTML, unchecked = false }: HeaderOptions) {
   if (view === 'manage') return `<div class="community-brand-group"><a href="${communityHomeHref}" class="community-brand"><strong>${t('社区', 'Community')}</strong><span>${t('管理工作台', 'MANAGEMENT')}</span></a></div><div class="header-actions">${actionsHTML}</div>`;
   const current = view === "board" ? "boards" : view;
+  const section = current === "boards" || current === "tag" || current === "post" ? "home" : current;
   const nav = communityTabs
     .map(([id, zh, en]) => `<a href="${tabHref(id)}"${current === id ? ' aria-current="page"' : ""}>${t(zh, en)}${id === "checkin" && unchecked ? `<i class="community-nav-dot" aria-hidden="true"></i><span class="sr-only">${t("（今天还没签到）", " (not checked in today)")}</span>` : ""}</a>`)
     .join("");
-  return `<div class="community-brand-group"><a href="${communityHomeHref}" class="community-brand" aria-label="${t("社区首页", "Community home")}"><strong>${t("社区", "Community")}</strong><span aria-hidden="true">COMMUNITY</span></a></div>`
+  const sections = ([
+    ['home', '社区', 'Community'], ['shop', '商店', 'Shop'], ['rank', '排行榜', 'Ranking'],
+  ] as const).map(([id, zh, en]) => `<a href="${tabHref(id)}"${id === section ? ' aria-current="page"' : ''}>${t(zh, en)}</a>`).join('');
+  const publish = view !== 'new' && view !== 'edit' ? `<button type="button" class="community-mast-compose" popovertarget="community-mast-boards" aria-label="${t('发布主题，选择板块', 'New topic, choose board')}">${icons.pen || icons.plus || ''}<span>${t('发布主题', 'New topic')}</span></button>` : '';
+  return `<div class="community-brand-group"><a href="${communityHomeHref}" class="community-brand" aria-label="${t("無相社区首页", "SANSPHASE community home")}"><strong>無相</strong><span aria-hidden="true">社区</span></a><div class="community-mast-sections">${sections}</div></div>`
     + `<nav class="nav community-nav" id="navigation" aria-label="${t("社区导航", "Community navigation")}">${nav}<a class="community-nav-guidelines" href="${rulesHref}"${view === 'rules' ? ' aria-current="page"' : ''}>${t('社区公约', 'Guidelines')}</a></nav>`
-    + `<div class="header-actions">${actionsHTML}</div>`;
+    + `<div data-mast-search></div><div class="header-actions">${actionsHTML}${publish}</div>`
+    + `<div data-mast-boards id="community-mast-boards" popover="auto" aria-label="${t('选择发布板块', 'Choose board')}"></div>`;
 }
 
-type AccountOptions = { t: Translate; esc: Escape; icons: Icons; nickname?: string | null; author?: boolean; me?: CommunityMe | null; ownerAvatar?: string | null; communityOnly?: boolean };
+type AccountOptions = { t: Translate; esc: Escape; icons: Icons; nickname?: string | null; author?: boolean; me?: CommunityMe | null; ownerAvatar?: string | null; communityOnly?: boolean; languageInMenu?: boolean };
 
 // Only the verified account response supplies management authority. Older
 // responses may omit management; their active mod flag remains compatible.
@@ -542,8 +548,8 @@ export function communityReaderReadOnly(me: CommunityMe | null | undefined) {
     && me?.role === 'reader' && me.uid && !me.owner && !me.mod));
 }
 
-// 右上角：通知铃铛和个人入口。兑换和返回主站沿用左侧导航入口。
-export function communityAccountHTML({ t, esc, icons, nickname, author, me = null, ownerAvatar = null, communityOnly = false }: AccountOptions) {
+// 右上角：通知铃铛和个人入口。主站入口保留在社区账号菜单中。
+export function communityAccountHTML({ t, esc, icons, nickname, author, me = null, ownerAvatar = null, communityOnly = false, languageInMenu = false }: AccountOptions) {
   const common: Common = { t, esc, icons, ownerAvatar };
   const signedIn = Boolean(author || nickname || me);
   const label = author ? communityOnly ? t("作者", "Owner") : t("作者台", "Author studio") : nickname ? esc(nickname) : t("登录 / 注册", "Sign in / Register");
@@ -572,38 +578,57 @@ export function communityAccountHTML({ t, esc, icons, nickname, author, me = nul
     ? `${avatarHTML(me, common, "xs", false)}${nameLabelHTML(me, common)}`
     : `<span>${label}</span>`;
   const accountName = me?.name || nickname;
+  const back = languageInMenu ? item("#/home", "left", t("返回主站", "Back to main site")) : "";
+  const language = languageInMenu ? `<button type="button" role="menuitem" data-action="language">${icons.globe || ''}<span>${t('切换至 English', '切换至简体中文')}</span></button>` : '';
   const accountLabel = accountName ? ` title="${esc(accountName)}" aria-label="${esc(t(`${accountName}，打开账号菜单`, `${accountName}, open account menu`))}"` : '';
   return `${bell}<div class="community-account"><button type="button" class="account-button${me ? " has-avatar" : ""}" data-action="community-account"${accountLabel} aria-haspopup="menu" aria-expanded="false" aria-controls="community-account-menu">${button}${icons["chevron-down"] || ""}</button>`
-    + `<div class="community-account-menu" id="community-account-menu" role="menu" hidden>${head}${personal}${account}</div></div>`;
+    + `<div class="community-account-menu" id="community-account-menu" role="menu" hidden>${head}${personal}${account}${back}${language}</div></div>`;
 }
 
 /* ---------- 帖子列表 ---------- */
-export function communityTopicsHTML(items: readonly CommunityTopic[], common: Common, { showBoard = true, showAuthor = true } = {}) {
+export function communityTopicsHTML(items: readonly CommunityTopic[], common: Common, { showBoard = true, showAuthor = true, curated = false, homeFeed = false } = {}) {
   const { t, esc, now = Date.now(), icons = {} } = common;
-  return `<div class="community-topics">${items.map((topic, i) => {
+  const rows = items.map((topic, i) => {
     const when = topic.lastReply
       ? `<time datetime="${esc(topic.lastReply.at)}">${t(`${nameLabelHTML(topic.lastReply.author, common)} ${relativeTime(topic.lastReply.at, now, t)}回复`, `${nameLabelHTML(topic.lastReply.author, common)} replied ${relativeTime(topic.lastReply.at, now, t)}`)}</time>`
       : `<time datetime="${esc(topic.createdAt)}" data-relative-time="true">${relativeTime(topic.createdAt, now, t)}</time>`;
     const previewImages = topic.thumbs?.slice(0, common.showTopicCovers ? 1 : 4) || [];
+    // List responses only include four thumbnails, even for nine-image showcases.
+    const count = topic.thumbs?.length || 0;
+    const badge = common.showTopicCovers && count > 1
+      ? `<span class="community-feed-image-count">${icons.image || ""}${count}${topic.board === "showcase" && count === 4 ? "+" : ""}</span>` : "";
     const thumbs = previewImages.length && (common.showTopicCovers || topic.board === "showcase" || topic.board === "moments")
-      ? `<a class="community-topic-thumbs" href="${postHref(topic.id)}" tabindex="-1" aria-hidden="true">${previewImages.map((id) => `<img src="${imageSrc(id, false, previewImages.length > 1 ? 384 : 768)}" alt="" loading="lazy" decoding="async" width="84" height="60">`).join("")}</a>`
+      ? `<a class="community-topic-thumbs" href="${postHref(topic.id)}" tabindex="-1" aria-hidden="true">${previewImages.map((id) => `<img src="${imageSrc(id, false, previewImages.length > 1 ? 384 : 768)}" alt="" loading="lazy" decoding="async" width="84" height="60">`).join("")}${badge}</a>`
       : "";
-    const tags = (topic.tags || []).slice(0, 2).map((tag) => tagLink(tag, esc)).join("");
-    const flags = flagsHTML(topic, common);
+    const tags = homeFeed ? '' : (topic.tags || []).slice(0, 2).map((tag) => tagLink(tag, esc)).join("");
+    const flags = flagsHTML(homeFeed ? { ...topic, featured: false } : topic, common);
     const moment = topic.board === "moments";
     const heading = moment && !topic.hasTitle
       ? `${flags ? `<div class="community-topic-flags">${flags}</div>` : ""}<a class="community-topic-moment" href="${postHref(topic.id)}">${esc(topic.excerpt || topic.title)}</a>`
       : `<h3>${flags}<a href="${postHref(topic.id)}">${esc(topic.title)}</a></h3>`;
-    const preview = plainText(topic.excerpt || '');
+    const preview = plainText(homeFeed ? (topic.excerpt || '').trim().split(/\r?\n/, 1)[0] : topic.excerpt || '');
     const excerpt = preview && (!moment || topic.hasTitle)
       ? `<p class="community-topic-excerpt">${esc(preview)}</p>` : "";
     const classes = `community-topic${topic.pinned ? " is-pinned" : ""}${topic.glow ? " is-glow" : ""}${topic.pending || topic.hidden ? " is-muted" : ""}`;
-    return `<article class="${classes}" data-created-at="${esc(topic.createdAt)}" style="${communityBoardStyle(topic.board)};--i:${i}">`
+    const filterData = homeFeed
+      ? ` data-feed-index="${i}" data-feed-likes="${Number(topic.likes) || 0}"${topic.featured ? ' data-feed-featured' : ''}${previewImages.length ? ' data-feed-images' : ''}${topic.board === 'qa' && !topic.solved ? ' data-feed-unsolved' : ''}`
+      : '';
+    const saved = common.savedTopics?.has(topic.id);
+    const save = homeFeed && !communityReaderReadOnly(common.meForSort)
+      ? `<button type="button" class="community-feed-save" data-action="community-bookmark" data-id="${esc(topic.id)}" aria-label="${t('收藏帖子', 'Bookmark topic')}" aria-pressed="${Boolean(saved)}"${saved == null ? ' disabled' : ''}>${icons.bookmark || ''}</button>` : '';
+    const counts = homeFeed
+      ? `<small>${icons.heart || icons.like || ''}${(topic.likes || 0).toLocaleString('en-US')}</small><span>${icons.reply || ''}${topic.replies.toLocaleString('en-US')}</span><span>${icons.eye || ''}${(topic.views || 0).toLocaleString('en-US')}</span>`
+      : `<small>${icons.like || ""}${t(`${topic.likes || 0} 赞`, `${topic.likes || 0} likes`)}</small><span>${icons.reply || ""}${topic.replies}</span>`;
+    const row = `<article class="${classes}" data-created-at="${esc(topic.createdAt)}"${curated ? '' : filterData} style="${communityBoardStyle(topic.board)};--i:${i}">`
       + avatarHTML(topic.author, common)
       + `<div class="community-topic-main">${heading}${excerpt}${thumbs}`
-      + `<p class="community-topic-meta">${showBoard ? boardChip(topic.board, t, esc) : ""}${tags}${showBoard || tags ? dot : ""}${showAuthor ? `${whoHTML(topic.author, common)}${dot}` : ""}${when}</p></div>`
-      + `<a class="community-topic-replies" href="${postHref(topic.id)}" tabindex="-1" aria-label="${t(`${topic.replies} 条回复，${topic.likes || 0} 个赞`, `${topic.replies} replies, ${topic.likes || 0} likes`)}"><small>${icons.like || ""}${t(`${topic.likes || 0} 赞`, `${topic.likes || 0} likes`)}</small><span>${icons.reply || ""}${topic.replies}</span></a></article>`;
-  }).join("")}</div>`;
+      + `<p class="community-topic-meta">${showBoard ? boardChip(topic.board, t, esc) : ""}${tags}${showBoard || tags ? dot : ""}${showAuthor ? `${whoHTML(topic.author, common)}${dot}` : ""}${when}${save}</p></div>`
+      + `<a class="community-topic-replies" href="${postHref(topic.id)}" tabindex="-1" aria-label="${t(`${topic.replies} 条回复，${topic.likes || 0} 个赞`, `${topic.replies} replies, ${topic.likes || 0} likes`)}">${counts}</a></article>`;
+    return curated ? `<li data-topic-id="${esc(topic.id)}"${filterData}>${row}</li>` : row;
+  }).join("");
+  return curated
+    ? `<ol class="community-topics community-curated-list" role="list" aria-label="${t('精选讨论', 'Curated discussions')}">${rows}</ol>`
+    : `<div class="community-topics">${rows}</div>`;
 }
 
 export const communitySearchLimit = 40;
@@ -625,53 +650,101 @@ function communityCuratedHTML(items: readonly CommunityTopic[], common: Common, 
 }
 
 type NewsOptions = { board: CommunityBoard | null; list: CommunityLoad<CommunityListing>; catalogPending?: boolean };
-type ListingOptions = Common & { list: CommunityLoad<CommunityListing>; sort: CommunitySort; query: string; board: string; empty: string; meForSort?: CommunityMe | null; showCompose?: boolean; compactCurated?: boolean; news?: NewsOptions };
+type ListingOptions = Common & { list: CommunityLoad<CommunityListing>; sort: CommunitySort; query: string; board: string; empty: string; meForSort?: CommunityMe | null; showCompose?: boolean; compactCurated?: boolean; bookmarks?: boolean; news?: NewsOptions };
 
 // 帖子列表上方的一栏（首页、版块页和标签页共用）：左边排序，右边搜索和发帖。
 // 版块页里的“发帖”默认发到这个版块。“加载更多”在还有下一页时出现。
-function listingHTML({ list, sort, query, board, empty, showCompose = true, compactCurated = false, news, ...common }: ListingOptions) {
+function listingHTML({ list, sort, query, board, empty, showCompose = true, compactCurated = false, bookmarks = false, news, ...common }: ListingOptions) {
   const { t, esc, icons = {} } = common;
-  // Curated is a sort everywhere; only the home page presents it as a ranking.
+  // The image feed and the compact listing share the same curated order and cursor.
   const ranked = compactCurated && sort === 'curated';
-  const sortHTML = communitySorts.filter(([id]) => id !== "following" || Boolean(common.meForSort)).map(([id, zh, en]) =>
-    `<button type="button" data-action="community-sort" data-sort="${id}" aria-pressed="${sort === id}">${t(zh, en)}</button>`).join("");
-  const search = `<form class="community-search" role="search" data-community-form="search"><label class="sr-only" for="community-search">${t("搜索帖子", "Search posts")}</label>${icons.search || ""}<input id="community-search" name="q" type="search" autocomplete="off" maxlength="${communitySearchLimit}" value="${esc(query)}" placeholder="${t("搜索帖子", "Search posts")}"></form>`;
+  const homeFeed = Boolean(common.showTopicCovers);
+  const photoFeed = ranked && homeFeed;
+  const sortHTML = communitySorts.filter(([id]) => id !== "following" || (!bookmarks && Boolean(common.meForSort))).map(([id, zh, en]) =>
+    `<button type="button" data-action="community-sort" data-sort="${id}" aria-pressed="${sort === id}">${id === 'curated' && homeFeed ? t('推荐', 'Recommended') : t(zh, en)}</button>`).join("");
+  const filter = homeFeed
+    ? `<button type="button" class="community-filter-toggle" aria-haspopup="dialog" data-label="${t('筛选', 'Filter')}" aria-label="${t('筛选主题', 'Filter topics')}">${icons.sliders || ''}<span>${t('筛选', 'Filter')}</span></button>`
+      + `<dialog class="community-filter-dialog" closedby="any" aria-label="${t('筛选主题', 'Filter topics')}"><header><strong>${t('筛选主题', 'Filter topics')}</strong><button type="button" data-feed-close aria-label="${t('关闭', 'Close')}">${icons.close || '×'}</button></header>`
+      + `<p>${t('仅筛选已加载的帖子', 'Only applies to loaded topics')}</p>`
+      + [['all', '全部', 'All'], ['featured', '仅看精选', 'Featured'], ['images', '仅看有图', 'With images'], ['likes', '点赞最多', 'Most liked'], ['unsolved', '未解决', 'Unsolved questions']]
+        .map(([id, zh, en]) => `<button type="button" data-feed-choice="${id}" aria-pressed="${id === 'all'}"><span>${t(zh, en)}</span>${icons.check || ''}</button>`).join('')
+      + `</dialog><p class="community-filter-empty" role="status" hidden>${t('已加载的帖子中没有符合条件的主题', 'No loaded topics match this filter.')}</p>`
+    : '';
+  const search = bookmarks ? "" : `<form class="community-search" role="search" data-community-form="search"><label class="sr-only" for="community-search">${t("搜索帖子", "Search posts")}</label>${icons.search || ""}<input id="community-search" name="q" type="search" autocomplete="off" maxlength="${communitySearchLimit}" value="${esc(query)}" placeholder="${t("搜索帖子标题或正文", "Search posts by title or text")}"></form>`;
   const compose = showCompose ? `<a class="community-post" href="${composeHref(board)}">${icons.plus || ""}<span>${t("发帖", "New post")}</span></a>` : "";
   let body = communityStatusHTML(list, common);
   if (list.state === "ready") {
-    const { items, total: count } = list.data;
+    const { items: loaded, total: count } = list.data;
+    const newsId = photoFeed && !query && news?.board ? communityNewsBoard([news.board])?.id : undefined;
+    const items = newsId ? loaded.filter(topic => topic.board !== newsId) : loaded;
     // Dynamic rankings can overlap between pages. Exhaustion follows the
     // server cursor, not the number of unique rows retained by the client.
-    const more = items.length < count && list.data.page * list.data.pageSize < count;
+    const more = loaded.length < count && list.data.page * list.data.pageSize < count;
     const summary = query
       ? `<p class="community-search-summary">${t(`搜索“${esc(query)}”，找到 ${count} 个主题`, `${count} results for “${esc(query)}”`)}<button type="button" data-action="community-search-clear">${t("清除搜索", "Clear search")}</button></p>`
       : "";
-    const none = query ? emptyHTML(common, t("没有找到相关的帖子", "Nothing found"), t("换个关键词试试。", "Try other words."))
+    const none = bookmarks ? emptyHTML(common, t("还没有收藏", "No bookmarks yet"), t("在帖子下面点“收藏”，就会出现在这里。", "Use “Bookmark” under a post to keep it here."))
+      : query ? emptyHTML(common, t("没有找到相关的帖子", "Nothing found"), t("换个关键词试试。", "Try other words."))
       : sort === "following" ? emptyHTML(common, list.data.followingCount ? t("关注的人还没有发帖", "People you follow have not posted yet") : t("还没有关注的人，去成员主页点关注", "You are not following anyone yet. Follow people from their member pages."))
       : sort === "featured" ? emptyHTML(common, t("还没有精华帖", "No featured posts yet"))
       : emptyHTML(common, t("这里还没有帖子", "No posts yet"), empty);
-    body = summary + (items.length
-      ? (ranked ? communityCuratedHTML(items, common, !board) : communityTopicsHTML(items, common, { showBoard: !board })) + (more
+    // A whole page can belong to the news board. Keep the list and its cursor
+    // mounted so later pages can append ordinary discussions without moving the pin.
+    body = summary + (loaded.length
+      ? (ranked && !photoFeed ? communityCuratedHTML(items, common, !board) : communityTopicsHTML(bookmarks ? sortTopics(items, sort) : items, common, { showBoard: homeFeed || !board, curated: photoFeed, homeFeed })) + (more
         ? `<button type="button" class="community-button community-more" data-action="community-more"${list.more ? " disabled" : ""}>${list.more ? t("正在加载…", "Loading…") : ranked ? t('查看更多', 'View more') : t(`加载更多 · 还有 ${count - items.length} 个`, `Load more · ${count - items.length} left`)}</button>`
         : `<p class="community-end">${t("已经到底了", "That's everything")}</p>`)
       : none);
   }
   if (news && ranked && !query) {
     const main = `<div class="community-discussion-primary">${body}</div>`;
-    body = `<div class="community-discussion-boards"><div class="community-discussion-grid">${main}${communityNewsHTML({ ...common, ...news })}</div></div>`;
+    const latest = communityNewsHTML({ ...common, ...news });
+    body = `<div class="community-discussion-boards"><div class="community-discussion-grid${photoFeed ? ' is-feed' : ''}">${photoFeed ? latest + main : main + latest}</div></div>`;
   }
-  return `<div class="community-sort community-rv" style="--i:1"><div class="community-sort-tabs" role="group" aria-label="${t("排序", "Sort")}">${sortHTML}</div><div class="community-sort-actions">${search}${compose}</div></div><div class="community-results">${body}</div>`;
+  return `<div class="community-sort community-rv" style="--i:1"><div class="community-sort-tabs" role="group" aria-label="${t("排序", "Sort")}">${sortHTML}</div><div class="community-sort-actions">${search}${compose}</div>${filter}</div><div class="community-results">${body}</div>`;
 }
 
 /* ---------- 首页 ---------- */
 type HomeOptions = Common & { summary: CommunityLoad<CommunitySummary>; list: CommunityLoad<CommunityListing>; sort: CommunitySort; query?: string; members: boolean; me?: CommunityLoad<CommunityMe> | null; showCompose?: boolean; activityBoard?: string; news?: NewsOptions };
 
-// 横幅里的签到胶囊：没签到时直接签，签过了去签到页。
-function checkinPill(me: CommunityMe | null, { t, icons = {} }: Common) {
+// One check-in control moves between the desktop rail and the compact layout.
+function checkinPill(me: CommunityMe | null, { t, icons = {}, showTopicCovers }: Common) {
   if (!me || me.owner || me.role === 'owner') return "";
   if (communityReaderReadOnly(me)) return '';
-  if (!me.checkedIn) return `<div class="community-ck-pill is-todo"><span class="community-ck-dot" aria-hidden="true"></span><span>${t(`今天还没签到 · 签到后连签 ${me.streak + 1} 天 <b>+${me.nextReward.total}</b>`, `Not checked in today · check in for a ${me.streak + 1}-day streak <b>+${me.nextReward.total}</b>`)}</span><button type="button" class="community-button is-gold is-small" data-action="community-checkin">${icons.star || ""}${t("签到", "Check in")}</button></div>`;
-  return `<a class="community-ck-pill is-done" href="#/community/checkin">${icons.check || ""}<span>${t(`已连续签到 <b>${me.streak}</b> 天 · 明天 +${me.nextReward.total}`, `<b>${me.streak}</b>-day streak · +${me.nextReward.total} tomorrow`)}</span>${icons["chevron-right"] || ""}</a>`;
+  const title = `<strong class="community-ck-heading">${t("每日签到", "Daily check-in")}${icons.calendar || ""}</strong>`;
+  const balance = `<span class="community-ck-balance">${icons.sparkles || icons.star || ""}<strong>${me.balance}</strong> ${t("星尘", "Stardust")}</span>`;
+  const streak = t(`已连续签到 <b>${me.streak}</b> 天`, `<b>${me.streak}</b>-day streak`);
+  const next = t(`签到奖励 +${me.nextReward.total} 星尘`, `Check-in reward +${me.nextReward.total} stardust`);
+  if (!me.checkedIn) return `<div class="community-ck-pill is-todo"><a href="#/community/checkin">${title}</a><span class="community-ck-streak" title="${next}">${showTopicCovers ? streak : t(`签到后连签 ${me.streak + 1} 天 <b>+${me.nextReward.total}</b>`, `Check in for a ${me.streak + 1}-day streak <b>+${me.nextReward.total}</b>`)}</span>${balance}<button type="button" class="community-button is-small is-gold" data-action="community-checkin">${t("立即签到", "Check in")}</button></div>`;
+  return `<a class="community-ck-pill is-done" href="#/community/checkin">${title}<span class="community-ck-streak">${streak}${t(` · 明天 +${me.nextReward.total}`, ` · +${me.nextReward.total} tomorrow`)}</span>${balance}<span class="community-ck-link">${icons.check || ""}${t("已签到", "Checked in")}</span></a>`;
+}
+
+// Reuse visible authors from the summary and the current feed. No member lookups.
+function creatorsHTML(topics: CommunityTopic[], common: Common) {
+  const { t } = common;
+  const seen = new Set<string>();
+  const rows: string[] = [];
+  for (const { author, board } of topics) {
+    if (!author?.uid || seen.has(author.uid)) continue;
+    seen.add(author.uid);
+    const person = currentAppearance(author, common);
+    const growth = person.role !== 'owner' && person.growth ? communityGrowthLevel(person.growth.level) : null;
+    const subtitle = (growth ? `${t(growth.name, growth.en)} · ` : '') + boardChip(board, t, common.esc);
+    rows.push(`<li>${avatarHTML(author, common, "sm")}<div>${whoHTML(author, common)}<small>${subtitle}</small></div><a class="community-creator-view" href="${memberHref(author.uid)}" aria-label="${common.esc(t(`查看${author.name}的主页`, `View ${author.name}’s profile`))}">${t('查看', 'View')}</a></li>`);
+    if (rows.length === 4) break;
+  }
+  return rows.length ? `<section class="community-creators"><header><h2>${t('活跃创作者', 'Active creators')}</h2>${moreLink(tabHref('rank'), t('查看更多', 'More'), common.icons || {})}</header><ul>${rows.join('')}</ul></section>` : '';
+}
+
+// Only link tags known to the router. A sparse summary keeps the existing hot posts.
+function trendingTagsHTML(counts: CommunitySummary["tags"], { t, esc }: Common) {
+  const tags = communityTags.filter(tag => Number.isSafeInteger(counts[tag]) && counts[tag] > 0)
+    .sort((a, b) => counts[b] - counts[a]).slice(0, 10);
+  if (tags.length < 5) return "";
+  return `<ol class="community-hot" data-trending-tags>${tags.map((tag, i) =>
+    `<li><span class="community-hot-rank${i < 3 ? " is-top" : ""}">${i + 1}</span><a href="${tagHref(tag)}">${esc(tag)}</a>`
+    + `<span class="community-hot-count" title="${t("相关帖子数", "Tagged posts")}">${counts[tag].toLocaleString("en-US")}</span></li>`
+  ).join("")}</ol>`;
 }
 
 // 左边热门讨论和版块（带按帖子数的细条），右边排序栏和列表。
@@ -681,7 +754,7 @@ function boardsMiniHTML(summary: CommunitySummary | null, members: boolean, comm
   return communityBoards.map((item) => {
     const locked = item.id === "vip" && !members;
     const count = summary?.boards[item.id]?.topics || 0;
-    return `<a class="community-board-link" href="${item.id === 'vip' && common.teahouseEnabled ? '/teahouse' : boardHref(item.id)}" data-board-id="${esc(item.id)}" data-board-icon="${esc(item.icon)}" data-board-color="${esc(item.color)}" data-board-light-color="${esc(item.lightColor)}" style="${communityBoardStyle(item.id)};--w:${locked ? 0 : Math.round(count / max * 100)}%"><i aria-hidden="true"></i><span>${esc(t(item.zh, item.en))}</span>`
+    return `<a class="community-board-link" href="${item.id === 'vip' && common.teahouseEnabled ? teahouseHref : boardHref(item.id)}" data-board-id="${esc(item.id)}" data-board-icon="${esc(item.icon)}" data-board-color="${esc(item.color)}" data-board-light-color="${esc(item.lightColor)}" style="${communityBoardStyle(item.id)};--w:${locked ? 0 : Math.round(count / max * 100)}%"><i aria-hidden="true"></i><span>${esc(t(item.zh, item.en))}</span>`
       + (locked ? `<span class="community-board-lock" aria-label="${t("仅 VIP", "VIP only")}">${icons.lock || ""}</span>` : `<span class="community-board-count">${summary ? count : ""}</span>`) + `</a>`;
   }).join("");
 }
@@ -691,6 +764,8 @@ export function communityHomeHTML({ summary, list, sort, query = "", members, me
   const ready = readyData(summary);
   const locked = activityBoard === 'vip' && !members;
   const hot = locked ? [] : (ready?.hot || []).filter(topic => !activityBoard || topic.board === activityBoard);
+  const contributors = ready && common.showTopicCovers && !activityBoard ? [...hot, ...(readyData(list)?.items || [])] : hot;
+  const hotTags = common.showTopicCovers && !activityBoard && ready?.tags ? trendingTagsHTML(ready.tags, common) : "";
   const hotHTML = locked ? `<p class="community-muted">${t('会员茶室仅 VIP 可见。', 'This board is for VIP members.')}</p>` : hot.length || activityBoard
     ? `<ol class="community-hot"${activityBoard ? ` data-board="${esc(activityBoard)}"` : ''}>${hot.map((topic, i) => `<li><span class="community-hot-rank${i < 3 ? " is-top" : ""}">${String(i + 1).padStart(2, "0")}</span><a href="${postHref(topic.id)}">${esc(topic.title)}</a></li>`).join("")}</ol>`
     : `<p class="community-muted">${summary.state === "loading" ? t("正在读取…", "Loading…") : t("还没有帖子。有了讨论以后，这里会列出最热的五个。", "No posts yet. The five most active will appear here.")}</p>`;
@@ -701,33 +776,28 @@ export function communityHomeHTML({ summary, list, sort, query = "", members, me
   return `<section class="page community-page" data-community="home">`
     + bannerHTML({ eyebrow: "COMMUNITY", title: t("社区", "Community"), text: t("聊 AI 学习、AI 创作，以及好用的软件和资源。", "Talk about learning AI, making things with it, and useful tools."), esc, side: stats + checkinPill(readyData(me), common) })
     + `<div class="community-layout"><aside class="community-aside">`
-    + `<section class="community-card community-rv community-spot" style="--i:2">${cardHead(t("热门讨论", "Trending"), icons.trending)}${hotHTML}</section>`
-    + `<section class="community-card community-rv community-spot" style="--i:3">${cardHead(t("版块", "Boards"), icons.grid, moreLink("#/community/boards", t("全部版块", "All boards"), icons))}<div class="community-boards">${boardsMiniHTML(ready, members, common)}</div></section>`
+    + `<section class="community-card community-rv community-spot" style="--i:2">${cardHead(t(hotTags ? "热门话题" : "热门讨论", "Trending"), icons.trending)}${hotTags || hotHTML}${common.showTopicCovers ? creatorsHTML(contributors, common) : ''}</section>`
+    + `<section class="community-card community-rv community-spot" style="--i:3">${cardHead(t("版块", "Boards"), icons.grid, moreLink("#/community/boards", t("全部版块", "All boards"), icons))}<div class="community-boards"${news?.board ? ` data-news-board="${esc(news.board.id)}"` : ""}>${boardsMiniHTML(ready, members, common)}</div></section>`
     + `</aside><div class="community-main">${listingHTML({ list, sort, query, board: "", showCompose, compactCurated: true, news, empty: showCompose ? t("点上方的“发帖”，来发第一帖吧。", "Use “New post” to start the first discussion.") : t("选择一个板块，开始第一场讨论。", "Choose a board to start the first discussion."), meForSort: readyData(me), ...common })}</div></div></section>`;
 }
 
 /* ---------- 版块目录 ---------- */
 export function communityBoardsHTML({ summary, members, ...common }: Common & { summary: CommunityLoad<CommunitySummary>; members: boolean }) {
-  const { t, esc, now = Date.now(), icons = {} } = common;
+  const { t, esc, icons = {} } = common;
   const ready = readyData(summary);
   const blocked = summary.state === "error" && [401, 503].includes(summary.status);
-  const cards = communityBoards.map((item, i) => {
-    const locked = item.id === "vip" && !members;
-    const stats = ready?.boards[item.id];
-    const latest = !locked && stats?.latest;
-    return `<a class="community-board-card community-rv community-spot${locked ? " is-locked" : ""}" href="${item.id === 'vip' && common.teahouseEnabled ? '/teahouse' : boardHref(item.id)}" style="${communityBoardStyle(item.id)};--i:${i + 2}">`
-      + `<div class="community-bc-top"><span class="community-bc-icon">${icons[item.icon] || ""}</span><div class="community-bc-name"><h2>${esc(t(item.zh, item.en))}</h2><span>${esc(item.en.toUpperCase())}</span></div>${locked ? `<span class="community-bc-lock">${icons.lock || ""}VIP</span>` : ""}</div>`
+  const cards = communityBoards.map(item => {
+    const vip = item.id === 'vip';
+    const href = vip && common.teahouseEnabled ? teahouseHref : boardHref(item.id);
+    const count = ready ? visibleCount(ready.boards[item.id]?.topics, false) : "—";
+    const caption = vip ? t("VIP 会员", "VIP members") : t(`${count} 篇主题`, `${count} topics`);
+    return `<a class="community-board-card community-rv${vip && !members ? " is-locked" : ""}" href="${href}" style="${communityBoardStyle(item.id)}">`
+      + `<span class="community-bc-icon">${icons[item.icon] || ""}</span><h2>${esc(t(item.zh, item.en))}</h2>`
       + `<p>${esc(t(item.description, item.descriptionEn))}</p>`
-      + `<dl class="community-bc-stats"><div><dt>${t("类型", "Type")}</dt><dd>${t(item.kind, item.kindEn)}</dd></div><div><dt>${t("主题", "Topics")}</dt><dd>${ready ? visibleCount(stats?.topics, locked) : "—"}</dd></div><div><dt>${t("24 小时回复", "Replies · 24 h")}</dt><dd>${ready ? visibleCount(stats?.repliesToday, locked) : "—"}</dd></div></dl>`
-      + `<div class="community-bc-latest">${latest ? `<span>${t("最新", "Latest")}</span><b>${esc(latest.title)}</b><time datetime="${esc(latest.lastActivityAt)}">${relativeTime(latest.lastActivityAt, now, t)}</time>` : `<span>${locked ? t("开通 VIP 后可见", "Visible to VIP members") : ready ? t("还没有帖子", "No posts yet") : ""}</span>`}</div>`
-      + `</a>`;
+      + `<small class="community-bc-stats">${caption} <span aria-hidden="true">↗</span></small></a>`;
   }).join("");
-  const tags = communityTags.map((tag) => tagLink(tag, esc, ready?.tags?.[tag] || 0)).join("");
-  const stats = statsHTML([[t("版块", "Boards"), communityBoards.length], [t("主题", "Topics"), ready ? ready.total : "—"], [t("标签", "Tags"), communityTags.length]]);
-  return `<section class="page community-page" data-community="boards">`
-    + bannerHTML({ eyebrow: "BOARDS", title: t("版块", "Boards"), text: t("版块少一点，内容才不会散。更细的分类用标签。", "A few boards, so conversations stay together; tags do the rest."), esc, side: stats })
-    + (blocked ? communityStatusHTML(summary, common) : `<section class="community-card community-rv" style="--i:8">${cardHead(t("标签", "Tags"), "", `<span class="community-muted">${t("点标签看所有版块里的相关帖子", "Posts with a tag, across boards")}</span>`)}<div class="community-tagcloud">${tags}</div></section>`
-      + `<div class="community-board-grid">${cards}</div>`)
+  return `<section class="page community-page" data-community="boards"><h1>${t("全部版块", "All boards")}</h1>`
+    + (blocked ? communityStatusHTML(summary, common) : `<div class="community-board-grid">${cards}</div>`)
     + `</section>`;
 }
 
@@ -741,7 +811,16 @@ export function communityBoardHTML({ board, summary, list, sort, query = "", mem
   const locked = board === "vip" && !members;
   const stats = readyData(summary)?.boards[board];
   const known = summary.state === "ready";
-  const hero = `<header class="community-board-hero community-rv" style="--i:0"><div class="community-bh-glow" aria-hidden="true"></div>`
+  const canCompose = !locked && !communityReaderReadOnly(me) && (board !== 'vip' || !me || Boolean(me.vip || me.owner));
+  const compose = canCompose ? `<a class="community-post" href="${composeHref(board)}">${t("在此发布", "New post")}</a>` : "";
+  const news = common.showTopicCovers && communityNewsBoard(communityBoards)?.id === board;
+  const count = !locked && known ? t(`共 ${stats?.topics || 0} 篇主题`, `${stats?.topics || 0} topics`) : '';
+  const hero = common.showTopicCovers
+    ? `<header class="community-board-hero"><div class="community-feed-listhead"><h1>${news ? t('AI 速递', 'AI news') : esc(t(item.zh, item.en))}</h1>`
+      + (news ? (count ? `<p>${count}</p>` : '') : `<p>${esc(t(item.description, item.descriptionEn))} ${count}</p>`
+        + `<div class="community-feed-listlinks">${compose}<a class="community-link-sm community-board-rules" href="${rulesHref}">${t('板块规则与版主联系', 'Board rules and moderator contacts')}</a></div>`)
+      + `</div></header>`
+    : `<header class="community-board-hero community-rv" style="--i:0"><div class="community-bh-glow" aria-hidden="true"></div>`
     + `<nav class="community-crumb" aria-label="${t("位置", "Location")}"><a href="#/community/boards">${t("版块", "Boards")}</a>${icons["chevron-right"] || "›"}<span>${esc(t(item.zh, item.en))}</span></nav>`
     + `<div class="community-bh-row"><span class="community-bc-icon is-large">${icons[item.icon] || ""}</span>`
     + `<div class="community-bh-text"><div class="eyebrow">${esc(item.en.toUpperCase())} · ${t(item.kind, item.kindEn)}</div><h1>${esc(t(item.zh, item.en))}</h1><p>${esc(t(item.description, item.descriptionEn))}</p><a class="community-link-sm community-board-rules" href="${rulesHref}">${t('板块规则与版主联系', 'Board rules and moderator contacts')}</a></div>`
@@ -757,7 +836,7 @@ export function communityBoardHTML({ board, summary, list, sort, query = "", mem
     + (posters.length ? `<section class="community-card community-rv community-spot" style="--i:3">${cardHead(t("本版活跃", "Most active"), icons.users)}<ol class="community-rank">${posters.map((poster, i) => `<li><span class="community-hot-rank${i < 3 ? " is-top" : ""}">${i + 1}</span>${avatarHTML(poster.author, common, "sm")}${whoHTML(poster.author, common)}<span class="community-rank-count">${t(`${poster.topics} 帖`, `${poster.topics} posts`)}</span></li>`).join("")}</ol></section>` : "");
   return `<section class="page community-page" data-community="board" data-board="${esc(board)}" style="${communityBoardStyle(item.id)}">${hero}`
     + `<div class="community-layout">${aside ? `<aside class="community-aside">${aside}</aside>` : ""}<div class="community-main">`
-    + listingHTML({ list, sort, query, board, showCompose: board !== 'vip' || !me || Boolean(me.vip || me.owner), empty: t("这个版块还没有帖子，来发第一个吧。", "Be the first to post in this board."), meForSort: me, ...common })
+    + listingHTML({ list, sort, query, board, showCompose: !common.showTopicCovers && canCompose, empty: t("这个版块还没有帖子，来发第一个吧。", "Be the first to post in this board."), meForSort: me, ...common })
     + `</div></div></section>`;
 }
 
@@ -765,13 +844,21 @@ export function communityBoardHTML({ board, summary, list, sort, query = "", mem
 export function communityTagHTML({ tag, list, sort, query = "", me = null, ...common }: Common & { tag: string; list: CommunityLoad<CommunityListing>; sort: CommunitySort; query?: string; me?: CommunityMe | null }) {
   const { t, esc } = common;
   return `<section class="page community-page" data-community="tag" data-tag="${esc(tag)}">`
-    + bannerHTML({ eyebrow: "TAG", title: `#${tag}`, text: t("所有版块里带这个标签的帖子。", "Posts with this tag, across all boards."), esc, before: `<a class="community-crumb" href="#/community/boards">‹ ${t("全部标签", "All tags")}</a>` })
+    + (common.showTopicCovers ? `<header class="community-feed-listhead"><h1>#${esc(tag)}</h1><a href="#/community/boards">${t("全部版块", "All boards")}</a></header>`
+      : bannerHTML({ eyebrow: "TAG", title: `#${tag}`, text: t("所有版块里带这个标签的帖子。", "Posts with this tag, across all boards."), esc, before: `<a class="community-crumb" href="#/community/boards">‹ ${t("全部版块", "All boards")}</a>` }))
     + `<div class="community-main">${listingHTML({ list, sort, query, board: "", empty: t("还没有带这个标签的帖子。", "No posts with this tag yet."), meForSort: me, ...common })}</div></section>`;
 }
 
-export function communityBookmarksHTML({ list, ...common }: Common & { list: CommunityLoad<CommunityListing> }) {
+export function communityBookmarksHTML({ list, sort = "curated", ...common }: Common & { list: CommunityLoad<CommunityListing>; sort?: CommunitySort }) {
   const { t, esc } = common;
   const ready = readyData(list);
+  if (common.showTopicCovers) {
+    const count = ready?.total;
+    return `<section class="page community-page" data-community="bookmarks"><header class="community-feed-listhead"><h1>${t("我的收藏", "Bookmarks")}</h1>`
+      + `<p>${count === undefined ? "" : t(`共 ${count} 篇主题`, `${count} topics`)}</p></header>`
+      + listingHTML({ ...common, list, sort, query: "", board: "", empty: "", showCompose: false, bookmarks: true })
+      + '</section>';
+  }
   const body = ready
     ? ready.items.length ? communityTopicsHTML(ready.items, common) : emptyHTML(common, t("还没有收藏", "No bookmarks yet"), t("在帖子下面点“收藏”，就会出现在这里。", "Use “Bookmark” under a post to keep it here."))
     : communityStatusHTML(list, common);

@@ -137,7 +137,7 @@ test('check-in reminders distinguish real readers from read-only management prev
 test("community routes: the landing page, pages, boards, posts, members and the tabs of tabbed pages", () => {
   assert.equal(communityView("community", ""), "landing");
   assert.equal(inCommunityArea("landing"), false, "the landing page keeps the main site header");
-  for (const view of ["home", "boards", "checkin", "shop", "rank", "new", "stardust", "inbox", "rules", "manage", "bookmarks"]) {
+  for (const view of ["home", "boards", "shop", "rank", "checkin", "new", "stardust", "inbox", "rules", "manage", "bookmarks"]) {
     assert.equal(communityView("community", view), view);
     assert.equal(inCommunityArea(view), true);
   }
@@ -147,7 +147,7 @@ test("community routes: the landing page, pages, boards, posts, members and the 
   assert.equal(communityView("community", "nope"), "unknown");
   assert.equal(communityView("community", "constructor"), "unknown", "only the community's own page names");
   assert.equal(communityView("notes", ""), "unknown");
-  assert.deepEqual(communityTabs.map(([id]) => id), ["home", "boards", "checkin", "shop", "rank"]);
+  assert.deepEqual(communityTabs.map(([id]) => id), ["home", "boards", "shop", "rank", "checkin"]);
   assert.equal(new Set(communityBoards.map((b) => b.id)).size, 6);
   const route = (hash) => communityRoute(hash);
   assert.deepEqual(route("#/community/boards"), { view: "boards", board: "", id: "", tab: "" });
@@ -162,6 +162,7 @@ test("community routes: the landing page, pages, boards, posts, members and the 
   assert.equal(route("#/community/inbox").tab, "all");
   assert.equal(route("#/community/inbox/system").tab, "system");
   assert.equal(route("#/community/shop").tab, "all");
+  assert.equal(route("#/community/shop/products").tab, "all");
   assert.equal(route("#/community/shop/mine").tab, "mine");
   assert.equal(route("#/community/manage").tab, "queue");
   assert.equal(route("#/community/manage/orders").tab, "orders");
@@ -196,18 +197,35 @@ test("the community header keeps one navigation, marks the current tab and a che
   const html = communityHeaderHTML({ view: "shop", t, icons, actionsHTML: "<button data-action=\"menu\"></button>" });
   const nav = html.slice(html.indexOf('id="navigation"'), html.indexOf("</nav>"));
   assert.deepEqual([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
-    ["#/community/home", "#/community/boards", "#/community/checkin", "#/community/shop", "#/community/rank", "#/community/rules"]);
-  assert.match(html, /<a href="#\/community\/shop" aria-current="page">/);
+    ["#/community/home", "#/community/boards", "#/community/shop", "#/community/rank", "#/community/checkin", "#/community/rules"]);
+  assert.match(html, /<a href="#\/community\/shop" aria-current="page">商店<\/a>/);
   assert.doesNotMatch(html, /href="#\/home"|community-back/, "no back link in the corner");
   assert.match(html, /<a href="#\/community\/home" class="community-brand"/);
   assert.doesNotMatch(html, /community-post|#\/community\/new/, "posting starts from the list bar, not the header");
   assert.match(html, /data-action="menu"/);
   assert.match(communityHeaderHTML({ view: "board", t, icons, actionsHTML: "" }), /<a href="#\/community\/boards" aria-current="page">/, "a board page is under 版块");
-  assert.doesNotMatch(communityHeaderHTML({ view: "post", t, icons, actionsHTML: "" }), /aria-current/);
+  assert.equal(textAt(communityHeaderHTML({ view: "post", t, icons, actionsHTML: "" }), "#navigation [aria-current]"), undefined);
   assert.doesNotMatch(communityHeaderHTML({ view: "member", t, icons, actionsHTML: "" }), /aria-current/);
   assert.doesNotMatch(html, /community-nav-dot/);
   assert.match(communityHeaderHTML({ view: "home", t, icons, actionsHTML: "", unchecked: true }),
-    /href="#\/community\/checkin">签到<i class="community-nav-dot" aria-hidden="true"><\/i><span class="sr-only">（今天还没签到）<\/span><\/a>/);
+    /href="#\/community\/checkin">每日签到<i class="community-nav-dot" aria-hidden="true"><\/i><span class="sr-only">（今天还没签到）<\/span><\/a>/);
+});
+
+test("masthead section reflects the discussion area independently of sidebar selection", () => {
+  for (const view of ["home", "boards", "board", "tag", "post", "shop", "rank"]) {
+    const header = JSDOM.fragment(communityHeaderHTML({ view, t, icons, actionsHTML: "" }));
+    const selected = [...header.querySelectorAll(".community-mast-sections [aria-current]")];
+    assert.deepEqual(selected.map(a => a.textContent), [view === "shop" ? "商店" : view === "rank" ? "排行榜" : "社区"], view);
+  }
+});
+
+test("tag results describe the actual boards destination in both languages and layouts", () => {
+  for (const showTopicCovers of [false, true]) {
+    for (const [translate, label] of [[t, "全部版块"], [(_, en) => en, "All boards"]]) {
+      const html = communityTagHTML({ ...common, tag: "ComfyUI", list: listing([]), sort: "active", showTopicCovers, t: translate });
+      assert.equal(textAt(html, 'a[href="#/community/boards"]'), (showTopicCovers ? "" : "‹ ") + label);
+    }
+  }
 });
 
 test("the account menu keeps personal pages and moderation without duplicate site or shop links", () => {
@@ -254,7 +272,7 @@ test("community home shows honest empty and loading states", () => {
   assert.doesNotMatch(communityHomeHTML({ summary: summary(), list: listing([]), sort: "active", members: true, ...common }), /community-board-lock/);
   assert.match(html, /data-action="community-sort" data-sort="active" aria-pressed="true"/);
   const todo = communityHomeHTML({ summary: summary(), list: listing([]), sort: "active", members: false, me: ready(me({ checkedIn: false, streak: 6, nextReward: { total: 1, bonus: 0 } })), ...common });
-  assert.match(todo, /今天还没签到 · 签到后连签 7 天 <b>\+1<\/b>/);
+  assert.match(todo, /每日签到[\s\S]*签到后连签 7 天 <b>\+1<\/b>/);
   const bar = html.slice(html.indexOf('class="community-sort'), html.indexOf('class="community-results"'));
   assert.match(bar, /class="community-sort-actions"><form class="community-search" role="search" data-community-form="search">[\s\S]*name="q"[^>]*maxlength="40" value=""/, "search sits right of the sort tabs");
   assert.match(bar, /<a class="community-post" href="#\/community\/new">/, "and so does 发帖");
@@ -371,18 +389,14 @@ test("load failures explain themselves: sign in, not open, missing, forbidden, o
   assert.match(missing, /data-community="post"[\s\S]*data-content-state="missing"[\s\S]*帖子不存在/);
 });
 
-test("board tags appear below the heading and statistics, before the board cards", () => {
+test("the board directory ends with its cards even when tag counts are available", () => {
   for (const state of [summary({ tags: { ComfyUI: 3 } }), { state: "loading" }]) {
     const dom = new JSDOM(communityBoardsHTML({ summary: state, members: false, ...common }));
     try {
       const page = dom.window.document.querySelector('[data-community="boards"]');
-      const cloud = page.querySelector('.community-tagcloud');
-      const tags = cloud.closest('section');
-      assert.ok(tags.previousElementSibling.matches('.community-banner'), 'tags follow the page heading and its statistics');
-      assert.ok(tags.nextElementSibling.matches('.community-board-grid'), 'all board cards follow the tag section');
-      assert.equal(page.querySelectorAll('.community-tagcloud').length, 1);
-      assert.equal(cloud.querySelectorAll('a').length, communityTags.length);
-      assert.equal(cloud.querySelector('a[href="#/community/tag/ComfyUI"] .community-tag-count')?.textContent || '', state.state === 'ready' ? '3' : '');
+      assert.equal(page.querySelector('h1').textContent, '全部版块');
+      assert.ok(page.lastElementChild.matches('.community-board-grid'));
+      assert.equal(page.querySelector('.community-board-tags, .community-tagcloud, a[href^="#/community/tag/"]'), null);
       assert.equal(page.querySelectorAll('.community-board-card').length, communityBoards.length);
       assert.ok(page.querySelector('.community-board-card[href="#/community/boards/vip"].is-locked'));
     } finally { dom.window.close(); }
@@ -400,12 +414,12 @@ test("board cards and a board page follow the demo", () => {
   const boards = communityBoardsHTML({ summary: summary({ total: 3, boards: { qa: stats(3, 2, { id: "q1", title: "<最新>", lastActivityAt: "2026-09-30T11:00:00Z" }) }, tags: { ComfyUI: 3 } }), members: false, ...common });
   assert.equal(count(boards, /class="community-board-card /g), 6);
   const qa = boards.slice(boards.indexOf('href="#/community/boards/qa"'), boards.indexOf('href="#/community/boards/showcase"'));
-  assert.match(qa, /<span class="community-bc-icon"><i-help><\/i-help><\/span><div class="community-bc-name"><h2>学习问答<\/h2><span>Q&amp;A<\/span>/);
-  assert.match(qa, /<dt>类型<\/dt><dd>问答帖<\/dd><\/div><div><dt>主题<\/dt><dd>3<\/dd><\/div><div><dt>24 小时回复<\/dt><dd>2<\/dd>/);
-  assert.match(qa, /<span>最新<\/span><b>&lt;最新&gt;<\/b><time/);
+  assert.match(qa, /<span class="community-bc-icon"><i-help><\/i-help><\/span><h2>学习问答<\/h2>/);
+  assert.match(qa, /<small class="community-bc-stats">3 篇主题/);
+  assert.doesNotMatch(qa, /community-bc-latest|&lt;最新&gt;|24 小时回复/);
   assert.match(boards, /is-locked" href="#\/community\/boards\/vip"/);
-  assert.match(boards.slice(boards.indexOf('href="#/community/boards/vip"')), /community-bc-lock[\s\S]*<dd>—<\/dd>[\s\S]*开通 VIP 后可见/, "the members board is shown locked, without numbers");
-  assert.match(boards, /class="community-tagcloud">[\s\S]*href="#\/community\/tag\/ComfyUI">ComfyUI<span class="community-tag-count">3<\/span>/);
+  assert.match(boards.slice(boards.indexOf('href="#/community/boards/vip"')), /community-bc-stats">VIP 会员/, "the members board is shown locked, without numbers");
+  assert.doesNotMatch(boards, /community-board-tags|community-tagcloud|ComfyUI/);
   assert.match(communityBoardsHTML({ summary: { state: "error", status: 401, message: "" }, members: false, t, esc }), /data-content-state="auth"/);
   const board = communityBoardHTML({
     board: "tools", summary: summary({ boards: { tools: stats(1, 5) } }),
@@ -513,9 +527,23 @@ const thread = (overrides = {}) => {
   return ready({ ...data, ...overrides, topic: { ...data.topic, ...overrides.topic } });
 };
 
-test("a post follows the demo: crumb, author line, text, bounty, actions, replies, reply box, author card and related", () => {
+test("the discussion starts with its heading and composer or posting notice, then the replies", () => {
+  for (const overrides of [{}, { replies: [] }, { topic: { locked: true } }, { topic: { pending: true } }]) {
+    const html = communityPostHTML({ thread: thread(overrides), me: me(), ...common });
+    const doc = JSDOM.fragment(html);
+    const discussion = doc.querySelector('.community-discussion');
+    const blocked = Boolean(overrides.topic);
+    assert.equal(doc.querySelectorAll('form[data-community-form="reply"]').length, blocked ? 0 : 1);
+    assert.ok(discussion.firstElementChild.matches('.community-replies-head'));
+    assert.ok(discussion.children[1]?.matches(blocked ? '.community-notice' : 'form[data-community-form="reply"]'));
+    assert.ok(discussion.children[2]?.matches(overrides.replies ? '.community-replies-empty' : '.community-replies'));
+  }
+});
+
+test("a post follows the demo: crumb, author line, text, bounty, actions, reply box, replies, author card and related", () => {
   const html = communityPostHTML({ thread: thread(), me: me(), ...common });
-  assert.match(html, /<nav class="community-crumb"[^>]*><a href="#\/community\/home">社区<\/a>[\s\S]*?<a href="#\/community\/boards\/qa">学习问答<\/a><\/nav>/);
+  const top = html.slice(html.indexOf('class="community-crumb"'), html.indexOf('class="community-post-head"'));
+  assert.match(top, /href="#\/community\/boards\/qa">[\s\S]*学习问答<\/a>/);
   assert.match(html, /<h1 id="community-post-title">&lt;问题&gt;<\/h1>/);
   assert.match(html, /class="community-flag is-solved">[\s\S]*已解决/);
   assert.match(html, /class="community-post-by"><a class="community-av community-av-sm" href="#\/community\/u\/u2"[\s\S]*12 次浏览/);
@@ -526,8 +554,8 @@ test("a post follows the demo: crumb, author line, text, bounty, actions, replie
   assert.match(bar, /data-action="community-like" data-kind="topic" data-id="t1" aria-pressed="true"[^>]*>[\s\S]*?<span>3<\/span>/, "likes start the bar");
   assert.match(bar, /data-action="community-bookmark" data-id="t1" aria-pressed="false">[\s\S]*?<small>2<\/small>/);
   assert.match(bar, /data-action="community-thank" data-kind="topic" data-id="t1">[\s\S]*?10 星尘/);
-  assert.match(bar, /data-action="community-copy-link"/);
-  assert.match(bar, /data-action="community-report" data-kind="topic" data-id="t1"/);
+  assert.match(top, /data-action="community-copy-link"/);
+  assert.match(top, /data-action="community-report" data-kind="topic" data-id="t1"/);
   assert.doesNotMatch(bar, /community-delete-topic|community-post-menu/, "nothing more for a reader on someone else's post");
   // The accepted answer first, then posting order; floors always follow posting order.
   assert.deepEqual([...html.matchAll(/id="reply-(r\d)"/g)].map((m) => m[1]), ["r2", "r1", "r3"]);
@@ -604,6 +632,9 @@ test("post states: review, hidden content, locked and muted, prompts, resources 
   assert.match(shown, /data-action="community-copy-prompt"/);
   assert.match(post({ topic: { board: "showcase", solved: false, meta: { ...meta, promptMode: "hidden", preview: null } } }), /community-prompt is-hidden[\s\S]*作者没有公开提示词。/);
   const images = [{ id: "a", width: 800, height: 600 }, { id: "b", width: 800, height: 600 }];
+  const article = new JSDOM(post({ topic: { board: "showcase", images } }));
+  assert.ok(article.window.document.querySelector('.community-thread > .community-text + .community-gallery'));
+  article.window.close();
   assert.match(post({ topic: { board: "showcase", images } }), /community-gallery is-show[\s\S]*class="community-g-main" data-action="community-lightbox" data-src="\/api\/community\/images\/a\.webp"[\s\S]*src="\/api\/community\/images\/a\.webp"[\s\S]*community-g-count[\s\S]*community-g-strip[\s\S]*src="\/api\/community\/images\/b\.thumb\.webp"/);
   const moment = post({ topic: { board: "moments", title: "今天…", solved: false } });
   assert.match(moment, /<h1 id="community-post-title" class="sr-only">今天…<\/h1>/);
@@ -646,7 +677,7 @@ test('scoped moderators can move only between their assigned boards and keep the
   assert.deepEqual([...dom.window.document.querySelectorAll('[data-community-form="move"] option')].map(option => option.value), ['tools']);
   assert.match(dom.window.document.querySelector('.community-rf-bar').textContent, /初光：每天最多/);
   assert.equal(dom.window.document.querySelector('.community-reply-form [data-inline-editor]').dataset.imageMax, '1');
-  assert.equal(dom.window.document.querySelector('.community-actbar [data-action="community-report"]')?.disabled, false);
+  assert.equal(dom.window.document.querySelector('.community-crumb [data-action="community-report"]')?.disabled, false);
   dom.window.close();
   const oneBoard = communityPostHTML({ ...common, thread: data, me: { ...moderator, moderationBoards: ['qa'] }, moving: true });
   assert.doesNotMatch(oneBoard, /data-action="community-move"|data-community-form="move"/);
@@ -765,9 +796,13 @@ const shop = { balance: 100, level: 1, owner: false, inventory: { makeup: 1, pin
 test("the exchange: categories, what each item looks like, what you can do with it, and the redeem panel", () => {
   const html = communityShopHTML({ shop: ready(shop), tab: "all", me: me(), ...common });
   assert.match(html, /data-community="shop" data-tab="all"/);
-  assert.match(html, /<dt>我的星尘<\/dt><dd>100<\/dd>[\s\S]*href="#\/community\/shop\/mine"/);
-  assert.match(html, /<a href="#\/community\/shop" aria-current="page">全部<\/a><a href="#\/community\/shop\/look">装扮<span class="community-seg-n">2<\/span><\/a><a href="#\/community\/shop\/card">道具卡<span class="community-seg-n">1<\/span>/);
-  assert.deepEqual([...html.matchAll(/<div class="community-sec-h[^>]*><h2>([^<]+)<\/h2>/g)].map((m) => m[1]), ["装扮", "道具卡", "数字资源", "实物周边"]);
+  assert.match(html, /href="#\/community\/stardust"[^>]*>[^<]*100 星尘/);
+  assert.match(html, /<a href="#\/community\/shop" aria-current="page">全部<\/a><a href="#\/community\/shop\/look">装扮<\/a><a href="#\/community\/shop\/card">道具卡<\/a>/);
+  const catalog = new JSDOM(html);
+  assert.equal(catalog.window.document.querySelectorAll('.community-shop-grid').length, 1);
+  assert.deepEqual([...catalog.window.document.querySelectorAll('.community-shop-grid .community-sitem-art')].map(b => b.dataset.id), shop.items.map(item => item.id));
+  assert.match(catalog.window.document.querySelector('.community-shop-grid').textContent, /实物 · 余 3 件/);
+  catalog.window.close();
   const card = (id) => {
     const dom = new JSDOM(html);
     try {
@@ -803,7 +838,7 @@ test("the exchange: categories, what each item looks like, what you can do with 
   const mine = communityShopMineHTML({ mine: ready({ balance: 100, inventory: { makeup: 1, pin: 0, highlight: 2 }, decorations: shop.decorations, looks: [shopItems[0]],
     digital: [{ id: "pack", name: "<手册>", desc: "提示词手册" }],
     orders: [{ id: "o1", item: "bag", itemName: "帆布袋", price: 20, status: "pending", createdAt: "2026-09-30T04:00:00Z", resolvedAt: null }, { id: "o2", item: "card-makeup", itemName: "补签卡", price: 30, status: "done", createdAt: "2026-09-29T04:00:00Z", resolvedAt: null }] }), me: me(), ...common });
-  assert.match(mine, /data-community="shop" data-tab="mine"[\s\S]*<h1>已拥有<\/h1>/);
+  assert.match(mine, /data-community="shop" data-tab="mine"[\s\S]*<h1>商店<\/h1>/);
   assert.match(mine, /补签卡<\/b><span class="community-inv-n">× 1<\/span><\/div><a class="community-button is-small is-line-gold" href="#\/community\/checkin">去签到日历用/);
   assert.match(mine, /community-inv community-spot is-empty">[\s\S]*推荐卡[\s\S]*× 0[\s\S]*href="#\/community\/shop\/card">去兑换/);
   assert.match(mine, /data-action="community-equip" data-kind="frame" data-ref=""/);
@@ -811,6 +846,14 @@ test("the exchange: categories, what each item looks like, what you can do with 
   assert.doesNotMatch(mine, /community-price/, "owned looks do not repeat a price");
   assert.match(mine, /&lt;手册&gt;[\s\S]*data-action="community-delivery" data-id="pack"/);
   assert.match(mine, /帆布袋[\s\S]*−20<\/span><span class="community-o-st is-wait">待发货[\s\S]*补签卡[\s\S]*is-ok">已到账/);
+});
+
+test("my redemptions keeps custom shop categories linked and the current tab selected", () => {
+  const category = { id: "e1568302-053c-432d-87d8-b485b537f23e", name: "创作素材" };
+  const mine = ready({ balance: 0, inventory: me().inventory, categories: [category], looks: [], digital: [], orders: [] });
+  const html = communityShopMineHTML({ ...common, mine });
+  assert.equal(textAt(html, `.community-shop-cats a[href="${shopHref(category.id)}"]`), category.name);
+  assert.equal(textAt(html, '.community-shop-cats [aria-current="page"]'), "我的兑换");
 });
 
 test("the ranking: this month's contributions, streaks and early birds", () => {

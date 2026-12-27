@@ -56,6 +56,10 @@ export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {
   result.push('scripts/compose-community-styles.mjs', 'docs/COMMUNITY-LOCAL-INTEGRATION.md', 'docs/COMMUNITY-APPEARANCE.md', 'docs/CHECKIN-SKY-PROMPT.md');
   result.push('scripts/fixtures/community-preview-identity.ts', 'docs/COMMUNITY-PRELAUNCH.md', 'docs/COMMUNITY-BANNERS.md');
   result.push('scripts/fixtures/community-preview-profile.ts', 'docs/COMMUNITY-PROFILES.md');
+  // The local community preview reads these samples from scripts, never from public.
+  const previewImages = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8',
+    'art', 'badge', 'desk', 'fox', 'frame1', 'frame2', 'frame3', 'night', 'photo'];
+  result.push(...previewImages.map(name => `scripts/fixtures/ink-${name}.webp`));
   result.push('docs/COMMUNITY-CONVENTION.md', 'docs/COMMUNITY-EXPERIENCE-RULES.md');
   result.push('docs/COMMUNITY-BADGE-RULES.md');
   result.push('docs/COMMUNITY-REPAIR-20261007.md');

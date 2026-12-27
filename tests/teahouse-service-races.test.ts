@@ -212,7 +212,6 @@ test('bounded pending changes request cursor replay on overflow without blocking
   const paused = gate(), batches: number[] = [];
   f.onIdentify(async req => { if (req.headers.cookie === 'session=other') await paused.wait(); });
   f.onAuthors(async (_req, authors) => { batches.push(authors.length); });
-  const replayHint = event<void>(receiver, 'history:sync');
   const ids: string[] = [];
   try {
     for (let index = 0; index < 70; index++) {
@@ -222,6 +221,8 @@ test('bounded pending changes request cursor replay on overflow without blocking
       if (index === 0) await paused.entered;
     }
     f.service.store.withdrawMessage(f.actors.get('manager')!, ids[10]);
+    // Start the delivery deadline after setup, while the receiver is still paused.
+    const replayHint = event<void>(receiver, 'history:sync');
     paused.release();
     await replayHint;
     assert.ok(batches.every(size => size <= 64), 'background profile batches remain bounded');
@@ -230,7 +231,7 @@ test('bounded pending changes request cursor replay on overflow without blocking
     const removed = history.messages.find((message: TeahouseMessage) => message.id === ids[10]);
     assert.equal(removed.withdrawn, true);
     assert.equal(removed.text, undefined);
-  } finally { paused.release(); await replayHint.catch(() => {}); }
+  } finally { paused.release(); }
 });
 
 test('background profile failure leaves successful persistence recoverable by an online cursor replay hint', { timeout: 7000 }, async (t) => {

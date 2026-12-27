@@ -1,14 +1,21 @@
 import { communityBoardDrawings } from '../community-board-drawings.ts';
-import type { IconNode } from 'lucide';
+import { Images, MessageCircleQuestion, type IconNode } from 'lucide';
+import { defaultCommunityBoards } from '../community.ts';
 import { readCategories } from './board-links.ts';
 import { navigationIcon } from './feed-shell.ts';
 import { sidebarCommunityBoards } from './sidebar-boards.ts';
 
 const boardIcons = new Map<string, IconNode>(Object.entries(communityBoardDrawings));
+const railTints = new Map([
+  ['showcase', '#ad593f'], ['qa', '#548378'], ['tools', '#5879a4'],
+  ['moments', '#967342'], ['meta', '#88689b'],
+]);
+const railIcons = new Map<string, IconNode>([['showcase', Images], ['qa', MessageCircleQuestion]]);
 
 /** The same authorized board links as the homepage, with stable navigation nodes. */
 export function createFrameBoards(document: Document) {
-  const nav = document.createElement('nav');
+  const nav = document.createElement('div');
+  nav.setAttribute('role', 'group');
   nav.dataset.frameBoards = '';
   nav.className = 'community-frame-boards';
   const title = document.createElement('h2');
@@ -22,9 +29,14 @@ export function createFrameBoards(document: Document) {
     element: nav,
     sync(source: ParentNode, hash: string, english: boolean) {
       const boards = source.querySelector<HTMLElement>('.community-boards');
-      const items = boards ? sidebarCommunityBoards(readCategories(boards)) : [];
-      const label = english ? 'Boards' : '社区板块';
-      const hint = english ? 'View all boards' : '查看所有板块';
+      const categories = boards ? readCategories(boards) : [];
+      const news = categories.find(item => item.id === boards?.dataset.newsBoard && !item.lock);
+      const items = sidebarCommunityBoards(categories.filter(item => item !== news));
+      if (news) {
+        if (nav.dataset.newsHref !== news.href) nav.dataset.newsHref = news.href;
+      } else if (nav.hasAttribute('data-news-href')) delete nav.dataset.newsHref;
+      const label = english ? 'Boards' : '社区版块';
+      const hint = english ? 'View all boards' : '查看所有版块';
       if (allBoards.textContent !== label) allBoards.textContent = label;
       if (allBoards.title !== hint) allBoards.title = hint;
       if (nav.getAttribute('aria-label') !== label) nav.setAttribute('aria-label', label);
@@ -37,6 +49,7 @@ export function createFrameBoards(document: Document) {
         const retained = new Set<HTMLAnchorElement>();
         items.forEach((item, index) => {
           const link = existing.get(item.href) || document.createElement('a');
+          link.toggleAttribute('data-vip-board', item.id === 'vip');
           if (link.getAttribute('href') !== item.href) link.setAttribute('href', item.href);
           let text = [...link.childNodes].find(node => node.nodeType === 3) as Text | undefined;
           if (!text) { text = document.createTextNode(item.label); link.append(text); }
@@ -44,10 +57,14 @@ export function createFrameBoards(document: Document) {
           const color = item.color, lightColor = item.lightColor;
           if (link.style.getPropertyValue('--board') !== color) link.style.setProperty('--board', color);
           if (link.style.getPropertyValue('--board-light') !== lightColor) link.style.setProperty('--board-light', lightColor);
+          const original = defaultCommunityBoards.find(board => board.id === item.id);
+          const tint = original?.color === color && original.lightColor === lightColor ? railTints.get(item.id) : undefined;
+          if (tint) link.style.setProperty('--board-tint', tint);
+          else link.style.removeProperty('--board-tint');
           const iconName = item.icon;
           if (iconNames.get(link) !== iconName) {
             link.querySelector('.community-frame-board-icon')?.remove();
-            const drawing = boardIcons.get(iconName);
+            const drawing = (original?.icon === iconName && railIcons.get(item.id)) || boardIcons.get(iconName);
             if (drawing) {
               const icon = navigationIcon(document, drawing);
               icon.classList.add('community-frame-board-icon');

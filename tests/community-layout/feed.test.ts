@@ -20,7 +20,7 @@ const bannerMarkup = `<header class="community-banner"><div class="community-ban
 const hostMarkup = `<section class="community-page" data-community="home">${bannerMarkup}<div class="community-layout"><aside class="community-aside"><a href="#/post/hot">热门讨论</a></aside> <div class="community-main"><div class="community-topics">${topicMarkup}</div></div></div></section>`;
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
-test('one image fits the preview without clipping while two, three and four keep their established grid', async () => {
+test('the first design reserves a fixed thumbnail area and crops previews without distortion', async () => {
   const css = postcss.parse(await readFile(new URL('../../src/community-layout/feed.css', import.meta.url), 'utf8'));
   const { window } = new JSDOM('<section data-community-frame="stable"></section>', { url: 'http://localhost/' });
   try {
@@ -37,18 +37,14 @@ test('one image fits the preview without clipping while two, three and four keep
         return declarations;
       };
       const frame = declarationsFor(container), picture = declarationsFor(image);
-      assert.equal(picture.get('object-fit'), count === 1 ? 'contain' : 'cover', `preview with ${count} image(s)`);
-      assert.equal(picture.get('width'), count === 1 ? 'auto' : '100%');
-      assert.equal(picture.get('height'), count === 1 ? 'auto' : '100%');
-      if (count === 1) {
-        assert.equal(frame.get('background'), 'transparent');
-        assert.equal(frame.get('border'), '0');
-        assert.equal(frame.get('width'), 'fit-content', 'the image must not sit inside an oversized empty box');
-        assert.equal(frame.get('max-width'), '100%', 'the preview fits a narrow column');
-        assert.equal(picture.get('max-width'), 'min(100%, 360px)');
-        assert.equal(picture.get('max-height'), '240px', 'portrait images cannot fill the whole feed');
-      }
-      assert.equal(frame.get('aspect-ratio'), ['auto', '2 / 1', '3 / 1', '1'][count - 1]);
+      assert.equal(picture.get('object-fit'), 'cover');
+      assert.equal(picture.get('width'), '100%');
+      assert.equal(picture.get('height'), '100%');
+      assert.equal(frame.get('width'), 'var(--topic-cover)');
+      assert.equal(frame.get('aspect-ratio'), '3/2');
+      assert.equal(frame.get('overflow'), 'hidden');
+      assert.equal(frame.get('grid-template-columns'), count === 1 ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))');
+      if (count > 2) assert.equal(frame.get('grid-template-rows'), 'repeat(2, minmax(0, 1fr))');
     }
   } finally { window.close(); }
 });
@@ -58,6 +54,30 @@ function fixture(t: TestContext, start = false) {
   t.after(() => { stop(); window.close(); });
   return { window, document: window.document, host: window.document.querySelector<HTMLElement>("section")!, stop };
 }
+
+for (const [route, selector] of [
+  ['u/10001/bookmarks', 'community-tabs'], ['inbox/system', 'community-tabs'],
+  ['stardust/invites', 'community-tabs'], ['shop/mine', 'community-shop-cats'],
+]) test(`the active tab stays visible without moving the page on ${route}`, t => {
+  const { window } = new JSDOM(`<main id="main"><nav class="${selector}"><a aria-current="page">Last</a></nav></main>`,
+    { url: `http://localhost/#/community/${route}` });
+  const strip = window.document.querySelector('nav')!;
+  const tab = strip.querySelector('a')!;
+  let right = 288;
+  strip.getBoundingClientRect = () => ({ left: 0, right } as DOMRect);
+  tab.getBoundingClientRect = () => ({ left: 300 - strip.scrollLeft, right: 350 - strip.scrollLeft } as DOMRect);
+  const stop = startCommunityLayout(window.document, window);
+  t.after(() => { stop(); window.close(); });
+  assert.equal(strip.scrollLeft, 62);
+  right = 270;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(strip.scrollLeft, 80);
+  assert.equal(window.scrollY, 0);
+  stop();
+  right = 260;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(strip.scrollLeft, 80);
+});
 
 test("feed keeps the original avatar with author and time and restores exact DOM and handlers", (t) => {
   const { document, host } = fixture(t);
@@ -74,7 +94,7 @@ test("feed keeps the original avatar with author and time and restores exact DOM
   const bylines = createFeedLayout(host);
   bylines.sync();
   const byline = document.querySelector(".community-feed-byline")!;
-  assert.deepEqual(Array.from(byline.childNodes), [avatar, who, time]);
+  assert.deepEqual(Array.from(byline.childNodes), [avatar, who, document.querySelector(".community-topic-board"), time]);
   avatar.click();
   assert.equal(avatarClicks, 1);
   assert.equal(document.querySelector(".community-topic-main")!.firstChild, byline);
@@ -127,6 +147,7 @@ test("feed shows the true publication time while preserving source reply and lik
   assert.doesNotMatch(time.textContent!, /回复/);
   assert.equal(stats.textContent, '37 赞');
   assert.equal(stats.getAttribute('href'), '#/post/example');
+  assert.equal(topic.querySelector('.community-topic-meta > .community-topic-replies'), stats);
   feed.release();
   assert.equal(host.innerHTML, original);
 });

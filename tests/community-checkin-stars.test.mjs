@@ -155,7 +155,7 @@ test('check-in panels retain date actions and earned badges within the new prese
   assert.equal(d.querySelectorAll('.community-ck-achievement button, .community-ck-achievement a').length, 0);
   assert.equal(d.querySelector('[data-action="community-checkin"]'), null);
   assert.equal(d.querySelector('[data-community="checkin"] .community-card, [data-community="checkin"] .community-banner, [data-community="checkin"] .community-spot'), null, 'the check-in view is open, without card surfaces or card effects');
-  assert.equal(d.querySelector('.community-page-head h1').textContent, '签到');
+  assert.equal(d.querySelector('.community-economy-head h1').textContent, '每日签到');
   dom.window.close();
 });
 

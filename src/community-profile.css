@@ -11,7 +11,7 @@
 .community-profile-close svg { width: 20px; height: 20px; }
 .community-profile-close:hover { background: var(--cm-signal-soft); }
 .community-profile-close:focus-visible { border-color: var(--focus-edge); }
-.community-profile-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px 28px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.community-profile-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px 28px; }
 .community-profile-identity { display: grid; grid-template-columns: 86px minmax(0, 1fr); column-gap: 22px; row-gap: 16px; align-items: center; }
 .community-profile-avatar { display: grid; place-items: center; width: 86px; height: 86px; }
 .community-profile-avatar .community-av { width: 100%; height: 100%; margin: 0; }
@@ -21,7 +21,7 @@
 .community-profile-uid { color: var(--dim); font: 11px/1.5 var(--font-mono); letter-spacing: .04em; }
 .community-profile-identity-text > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .community-profile-avatar-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
-.community-profile-picker { position: relative; overflow: hidden; cursor: pointer; }
+.community-profile-picker { position: relative; flex-shrink: 0; overflow: hidden; cursor: pointer; }
 .community-profile-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .community-profile-picker:focus-within { border-color: var(--focus-edge); }
 .community-profile-picker:has(input:disabled) { opacity: .5; cursor: default; }
@@ -62,4 +62,6 @@
   .community-profile-identity { column-gap: 16px; grid-template-columns: 72px minmax(0, 1fr); }
   .community-profile-avatar, .community-profile-local-avatar { width: 72px; height: 72px; }
   .community-profile-section-foot { align-items: flex-start; }
+  [data-community-form="profile-background"] .community-profile-section-foot { flex-wrap: wrap; gap: 8px; }
+  .community-profile-section-foot .community-profile-hint { flex: 1 1 140px; }
 }

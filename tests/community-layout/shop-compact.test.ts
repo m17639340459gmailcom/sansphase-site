@@ -39,6 +39,36 @@ async function fixture(theme: 'light' | 'dark', content: string) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: the monthly pass fits the shop shelf like the makeup card without resizing details`, async () => {
+    const pass = { ...shop.items.find(item => item.id === 'portrait-card')!, name: 'GPT Plus月卡' };
+    const makeup = { ...shop.items.find(item => item.ref === 'makeup')!, image: pass.image };
+    const data = { ...shop, items: [makeup, pass] };
+    const shelf = communityShopHTML({ shop: { state: 'ready', data }, tab: 'all', ...common });
+    const detail = communityShopDetailHTML({ item: pass, shop: data, showPrice: true, common });
+    const { window, style } = await fixture(theme, `<div data-frame-view="shop">${shelf}</div>${detail}`);
+    try {
+      const images = window.document.querySelectorAll('.community-shop-grid .community-sitem-art img.community-product-image');
+      assert.equal(images.length, 2);
+      for (const image of images) {
+        assert.equal(style(image).objectFit, 'contain');
+        assert.equal(style(image).paddingTop, '7%');
+      }
+      const preview = style(window.document.querySelector('.community-shop-detail-art img.community-product-image')!);
+      assert.equal(preview.objectFit, 'contain');
+      assert.notEqual(preview.paddingTop, '7%');
+    } finally { window.close(); }
+  });
+
+  test(`${theme}: frame preview has no extra rectangular shadow in the item dialog`, async () => {
+    const item = shop.items.find(entry => entry.kind === 'frame')!;
+    const { window, style } = await fixture(theme, communityShopDetailHTML({ item, shop, showPrice: true, common }));
+    try {
+      const preview = window.document.querySelector('.community-shop-detail-art .community-holo.is-preview');
+      assert.ok(preview);
+      assert.equal(style(preview).boxShadow, 'none');
+    } finally { window.close(); }
+  });
+
   test(`${theme}: built-in and uploaded tool cards share a portrait silhouette and rightward direction`, async () => {
     const uploaded: CommunityShopItem = { ...shop.items.find(item => item.id === 'portrait-card')!, cat: 'card', kind: 'card', ref: 'makeup' };
     const data = { ...shop, items: [shop.items.find(item => item.id === 'card-pin')!, uploaded] };
@@ -95,6 +125,7 @@ for (const theme of ['light', 'dark'] as const) {
       assert.ok(cards.some(card => !card.querySelector('.community-stags')), 'include the tag-free highlight card from the reported screenshot');
       for (const card of cards) {
         const body = card.querySelector('.community-sitem-body')!;
+        assert.ok(body.firstElementChild?.querySelector('.community-shop-caption'), 'the category and remaining stock belong with the item name');
         assert.ok(card.querySelector('.community-sitem-meta'), 'reserve the metadata position even when no limits apply');
         assert.equal(body.children.length, 3, 'name/description, purchase conditions and actions have distinct stable rows');
         assert.match(style(body).gridTemplateRows, /^auto minmax\(24px, 1fr\) auto$/);

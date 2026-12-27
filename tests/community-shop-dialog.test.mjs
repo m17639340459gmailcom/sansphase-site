@@ -10,7 +10,7 @@ const merchandise = { balance: 100, level: 2, owner: false, inventory: { makeup:
 const turn = () => new Promise(resolve => setTimeout(resolve, 0));
 const response = data => ({ ok: true, status: 200, json: async () => structuredClone(data) });
 
-async function fixture(t, { hash = '#/community/shop', viewer = person, data = structuredClone(merchandise), owned = false } = {}) {
+async function fixture(t, { hash = '#/community/shop', viewer = person, data = structuredClone(merchandise), owned = false, store } = {}) {
   const dom = new JSDOM('<header><button>导航</button></header><main></main><aside inert></aside>', { url: `http://localhost/${hash}`, pretendToBeVisual: true });
   const w = dom.window;
   const names = ['window', 'document', 'location', 'HTMLElement', 'Element', 'Node', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'HTMLFormElement', 'HTMLAnchorElement', 'Event', 'CustomEvent', 'getComputedStyle'];
@@ -20,7 +20,7 @@ async function fixture(t, { hash = '#/community/shop', viewer = person, data = s
   w.scrollTo = () => {};
   const requests = [];
   const currentViewer = structuredClone(viewer);
-  const ui = createCommunityUI({ request: async (url, init = {}) => {
+  const ui = createCommunityUI({ store, request: async (url, init = {}) => {
     requests.push({ url, init });
     if (url.endsWith('/me')) return response(currentViewer);
     if (url.endsWith('/summary')) return response({ total: 0, boards: {}, hot: [] });
@@ -47,6 +47,92 @@ async function fixture(t, { hash = '#/community/shop', viewer = person, data = s
   return { w, main, ui, requests, data, viewer: currentViewer, remount, retry };
 }
 
+const productsHash = '#/community/shop/products';
+const sample = { id: 'image-studio', title: '图像工具 <测试>', plan: '100 次', price: 5900, description: '用于制作封面', cover: { src: '/art/demo.webp', alt: '示例' } };
+test('both shop entry points open one catalogue, with the existing items and history', async t => {
+  const { main, requests, remount } = await fixture(t, { hash: productsHash });
+  for (const path of ['#/community/shop', '#/community/shop/digital']) {
+    assert.equal(main.querySelector('h1').textContent, '商店');
+    assert.equal(main.querySelector('.community-store-tabs'), null);
+    assert.doesNotMatch(main.textContent, /星尘兑换所|暂无在售商品/);
+    assert.ok(main.querySelector('[data-action="community-shop-detail"]'));
+    assert.ok(main.querySelector('a[href="#/community/shop/mine"]'));
+    await remount(path);
+  }
+  assert.equal(main.querySelector('.community-shop-cats [aria-current]').hash, '#/community/shop/digital');
+  assert.equal(requests.some(({ init }) => init.method === 'POST'), false);
+});
+
+test('paid products share the existing grid and only appear in matching categories', async t => {
+  const { main, requests, remount } = await fixture(t, { store: { products: [{ ...sample, cat: 'digital' }] } });
+  const grid = main.querySelector('.community-shop-grid');
+  const paid = grid.querySelector('.community-product');
+  assert.match(paid.textContent, /图像工具 <测试>/);
+  assert.match(paid.textContent, /[¥￥]59\.00/);
+  assert.equal(paid.querySelector('[data-action="community-checkout"], [data-action="community-redeem"]'), null);
+  assert.ok(grid.querySelector('[data-action="community-shop-detail"]'));
+  await remount('#/community/shop/digital');
+  assert.equal(main.querySelector('.community-shop-grid').childElementCount, 2);
+  await remount('#/community/shop/card');
+  assert.equal(main.querySelector('.community-product'), null);
+  await remount('#/community/shop/mine');
+  assert.equal(main.querySelector('.community-product'), null);
+  assert.ok(!requests.some(({ init }) => init.method === 'POST'));
+});
+
+test('one listing can show two prices and use distinct checkout and redemption flows', async t => {
+  const calls = [];
+  const store = { products: [{ ...sample, id: product.id }], beginCheckout: async (...args) => { calls.push(args); } };
+  const { main, w, requests } = await fixture(t, { hash: '#/community/shop/digital', store });
+  const grid = main.querySelector('.community-shop-grid');
+  assert.equal(grid.childElementCount, 1);
+  assert.match(grid.textContent, /8\s*星尘/);
+  assert.match(grid.textContent, /[¥￥]59\.00/);
+  grid.querySelector('.community-sitem-title').click();
+  const dialog = w.document.querySelector('#community-shop-dialog');
+  const pay = dialog.querySelector('[data-action="community-checkout"]');
+  assert.ok(pay);
+  pay.click(); await turn();
+  assert.deepEqual(calls, [[product.id]]);
+  assert.ok(!requests.some(({ init }) => init.method === 'POST'));
+  dialog.querySelector('[data-action="community-redeem"]').click();
+  assert.equal(main.querySelector('[data-community-form="redeem"]').dataset.id, product.id);
+  assert.equal(calls.length, 1);
+});
+
+for (const code of ['short', 'soldout', 'owned', 'level', 'limit', 'closed']) test('linked checkout respects item availability: ' + code, async t => {
+  const data = structuredClone(merchandise);
+  Object.assign(data.items[0].state, { code, ok: false, owned: code === 'owned' });
+  const store = { products: [{ ...sample, id: product.id }], beginCheckout: async () => assert.fail('no implicit checkout') };
+  const { main, w } = await fixture(t, { store, data });
+  main.querySelector('.community-sitem-title').click();
+  assert.equal(!!w.document.querySelector('#community-shop-dialog [data-action="community-checkout"]'), code === 'short');
+});
+
+test('checkout only hands a listed ID to the adapter once, never price or stardust', async t => {
+  const calls = [];
+  let resolve;
+  const store = { products: [sample], beginCheckout: (...args) => new Promise(done => { calls.push(args); resolve = done; }) };
+  const { main, requests } = await fixture(t, { hash: productsHash, store });
+  const button = main.querySelector('[data-action="community-checkout"]');
+  assert.ok(button);
+  button.dataset.id = 'not-listed'; button.click();
+  button.dataset.id = sample.id; button.click(); button.click();
+  await turn();
+  assert.deepEqual(calls, [[sample.id]]);
+  assert.ok(button.disabled);
+  resolve(); await turn();
+  assert.ok(!button.disabled);
+  assert.ok(!requests.some(({ init }) => init.method === 'POST'));
+});
+
+test('staff preview cannot initiate product payments', async t => {
+  const viewer = { ...person, management: { role: 'owner', browsingAsReader: true, interactive: true } };
+  const store = { products: [sample], beginCheckout: async () => assert.fail('preview must never pay') };
+  const { main } = await fixture(t, { hash: productsHash, store, viewer });
+  assert.equal(main.querySelector('[data-action="community-checkout"]'), null);
+});
+
 test('the actual shop response renders digital and tool artwork identically and supports pointer interaction without changing purchase data', async t => {
   const data = structuredClone(merchandise);
   data.items = [
@@ -70,6 +156,25 @@ test('the actual shop response renders digital and tool artwork identically and 
   }
   assert.equal(requests.length, before, 'interactions do not fetch, redeem or mutate stock');
   assert.deepEqual(data.items.map(item => [item.cat, item.kind, item.price, item.state.left]), [['digital', 'digital', 1500, 18], ['card', 'card', 8, 98], ['goods', 'goods', 8, 98]]);
+});
+
+test('an uploaded frame keeps a single wearable preview when opening its exchange details', async t => {
+  const item = { ...product, id: 'cloud-frame', name: '云纹', cat: 'look', kind: 'frame', ref: `image:${artwork}` };
+  const { w, main, requests } = await fixture(t, { data: { ...merchandise, items: [item] } });
+  const before = requests.length;
+  const tile = main.querySelector('.community-sitem-art');
+  const checkPreview = stage => {
+    assert.equal(stage.querySelectorAll('img').length, 1);
+    const avatar = stage.querySelector('[data-community-card-art] .community-av.is-frame-image');
+    assert.equal(avatar?.querySelector('.community-frame-image')?.getAttribute('src'), `/api/community/images/${artwork}.webp`);
+    assert.equal(avatar.querySelector('span').textContent, '無');
+  };
+  checkPreview(tile);
+  tile.click();
+  checkPreview(w.document.querySelector('.community-shop-detail-art'));
+  assert.equal(w.document.querySelector('.community-shop-detail-foot [data-action="community-redeem"]').dataset.id, item.id);
+  w.document.querySelector('[data-shop-detail-close]').click();
+  assert.equal(requests.length, before, 'opening a frame preview must not redeem it');
 });
 
 test('actual decoration previews reuse bounded pointer feedback and keep touch, reduced motion and dialog cleanup intact', async t => {

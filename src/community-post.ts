@@ -2,7 +2,7 @@
 // 这里只拼 HTML；读写接口和表单在 community-ui.ts。
 
 import {
-  communityBoards, communityBoard, communityBoardStyle, communityHomeHref, boardHref, postHref, memberHref, rulesHref, imageSrc, boardName,
+  communityBoards, communityBoard, communityBoardStyle, communityHomeHref, boardHref, composeHref, postHref, memberHref, rulesHref, imageSrc, boardName,
   avatarHTML, whoHTML, nameLabelHTML, levelChipHTML, flagsHTML, badgeHTML, tagLink, dot, cardHead, moreLink, relativeTime, beijingTime,
   communityBodyHTML, communityStatusHTML, communityTopicsHTML, readyData, plainText,
 } from './community.mjs';
@@ -301,9 +301,7 @@ export function communityPostHTML({ thread, me = null, reporting = null, editing
   const actbar = `<div class="community-actbar">${likeButton("topic", topic.id, topic.likes, topic.liked)}`
     + `<button type="button" class="community-act${topic.bookmarked ? " is-on" : ""}" data-action="community-bookmark" data-id="${esc(topic.id)}" aria-pressed="${Boolean(topic.bookmarked)}">${icons.bookmark || ""}<span>${t("收藏", "Bookmark")}</span><small>${topic.bookmarks || 0}</small></button>`
     + (topic.mine ? "" : thankButton("topic", topic.id, topic.thanked))
-    + `<button type="button" class="community-act" data-action="community-copy-link">${icons.copy || ""}<span>${t("复制链接", "Copy link")}</span></button>`
     + `<span class="community-act-spacer"></span>`
-    + (topic.mine ? "" : reportButton("topic", topic.id))
     + (topic.canDelete ? deleteButton("topic", topic.id, Boolean(topic.mine), false, topic.deleteReasonRequired) : "")
     + menu + `</div>`;
   const notice = topic.pending
@@ -313,22 +311,25 @@ export function communityPostHTML({ thread, me = null, reporting = null, editing
       : "";
   return `<section class="page community-page" data-community="post" style="${communityBoardStyle(topic.board)}"><div class="community-post-grid">`
     + `<article class="community-thread community-rv" style="--i:0" aria-labelledby="community-post-title">`
-    + `<nav class="community-crumb" aria-label="${t("位置", "Location")}"><a href="${communityHomeHref}">${t("社区", "Community")}</a>${icons["chevron-right"] || "›"}<a href="${boardHref(topic.board)}">${esc(boardName(topic.board, t))}</a></nav>`
+    + `<nav class="community-crumb" aria-label="${t("位置", "Location")}"><a href="${boardHref(topic.board)}">${icons["arrow-left"] || "←"} ${esc(boardName(topic.board, t))}</a><span class="community-act-spacer"></span>`
+    + (topic.mine ? "" : reportButton("topic", topic.id))
+    + `<button type="button" class="community-act" data-action="community-copy-link">${icons.copy || ""}<span>${t("复制链接", "Copy link")}</span></button>`
+    + `</nav>`
+    + (open(reporting, "topic", topic.id) ? reportFormHTML({ kind: "topic", id: topic.id }, common) : "")
     + notice
     + `<header class="community-post-head">${flags ? `<div class="community-post-flags">${flags}</div>` : ""}<h1 id="community-post-title"${moment && !topic.rawTitle ? ' class="sr-only"' : ""}>${esc(topic.title)}</h1>`
     + `<div class="community-post-by">${avatarHTML(topic.author, common, "sm")}${whoHTML(topic.author, common)}${dot}${when(topic.createdAt)}${edited(topic.edited)}${dot}<span class="community-views">${icons.eye || ""}${t(`${topic.views || 0} 次浏览`, `${topic.views || 0} views`)}</span></div></header>`
-    + galleryHTML((topic.images || []).filter(image => !bodyImageContent(topic.body).images.includes(image.id)), topic.board, common)
     + (topic.body ? `<div class="community-text${moment ? " is-moment" : ""}">${communityBodyHTML(topic.body, esc, mentions, (topic.images || []).map(image => image.id))}</div>` : "")
+    + galleryHTML((topic.images || []).filter(image => !bodyImageContent(topic.body).images.includes(image.id)), topic.board, common)
     + resourceHTML(topic, common)
     + bountyHTML(topic, accepted, common)
     + (topic.tags?.length ? `<div class="community-post-tags">${topic.tags.map((tag) => tagLink(tag, esc)).join("")}</div>` : "")
     + actbar
-    + (open(reporting, "topic", topic.id) ? reportFormHTML({ kind: "topic", id: topic.id }, common) : "")
     + (open(deleting, "topic", topic.id) ? communityDeletePanelHTML({ kind: "topic", id: topic.id, mine: Boolean(topic.mine) }, common) : "")
     + (moving && (topic.canMove ?? topic.canModerate) && moveBoards(topic, me).length ? movePanelHTML(topic, common, me) : "")
     + (retagging && topic.canRetag ? retagPanelHTML(topic, common) : "")
-    + `<section class="community-discussion" aria-labelledby="community-replies-title"><div class="community-replies-head"><h2 id="community-replies-title" tabindex="-1">${t(`${replies.length} 条回复`, `${replies.length} replies`)}</h2>${sortSeg}</div>${repliesHTML}</section>`
-    + form + `</article>`
+    + `<section class="community-discussion" aria-labelledby="community-replies-title"><div class="community-replies-head"><h2 id="community-replies-title" tabindex="-1">${t(`${replies.length} 条回复`, `${replies.length} replies`)}</h2>${sortSeg}</div>`
+    + form + repliesHTML + `</section></article>`
     + `<aside class="community-post-side community-rv" style="--i:2">${authorCardHTML(author, Boolean(topic.mine), common)}${metaCardHTML(topic, common)}${relatedCard}</aside>`
     + `</div></section>`;
 }
@@ -404,20 +405,33 @@ export function communityComposeHTML({ board, members, me = null, uploads = [], 
   const newcomer = me ? level < 1 : false;
   const cancel = editing ? postHref(editing.id) : board ? boardHref(board) : communityHomeHref;
   const moment = chosen === "moments";
-  const boards = communityBoards.filter((item) => editing ? item.id === editing.board : members || item.id !== "vip").map((item) =>
-    `<label class="community-bp" style="${communityBoardStyle(item.id)}"><input type="radio" id="community-board-${item.id}" name="board" value="${item.id}" required${item.id === chosen ? " checked" : ""}>`
-    + `<span class="community-bp-top"><i aria-hidden="true"></i><b>${esc(t(item.zh, item.en))}</b></span><span class="community-bp-type">${t(...(typeNames[item.id] || ["讨论帖", "Discussion"]))}</span></label>`).join("");
+  const boards = communityBoards.filter(item => {
+    if (item.id === chosen) return true;
+    if (!simple && editing) return false;
+    return item.id !== 'vip' || (members && !(simple && common.teahouseEnabled));
+  }).map(item => {
+    const label = esc(t(item.zh, item.en));
+    if (simple) {
+      const text = (icons[item.icon] || '') + label;
+      if (item.id === chosen) return `<strong aria-current="page" style="${communityBoardStyle(item.id)}">${text}</strong>`;
+      return editing ? `<span aria-disabled="true">${text}</span>` : `<a href="${composeHref(item.id)}">${text}</a>`;
+    }
+    return `<label class="community-bp" style="${communityBoardStyle(item.id)}"><input type="radio" id="community-board-${item.id}" name="board" value="${item.id}" required${item.id === chosen ? " checked" : ""}>`
+      + `<span class="community-bp-top"><i aria-hidden="true"></i><b>${label}</b></span><span class="community-bp-type">${t(...(typeNames[item.id] || ["讨论帖", "Discussion"]))}</span></label>`;
+  }).join("");
   const fields: string[] = [];
   if (simple || !moment) {
     const [titleMin, titleMax] = simple ? [1, communityLimits.title[1]] : communityLimits.title;
-    fields.push(`<div class="community-field"><label class="community-field-l" for="community-title">${t("标题", "Title")} <em>${t("必填", "Required")}</em></label><input id="community-title" name="title" type="text" autocomplete="off" minlength="${titleMin}" maxlength="${titleMax}" required value="${esc(editing?.title || "")}" placeholder="${chosen === "qa" ? t("一句话说清楚你的问题", "Your question in one line") : chosen === "showcase" ? t("作品名，或者一句介绍", "The work's name or a line about it") : t("一句话说清楚要讨论什么", "What is this about?")}"><small data-count-for="title">0 / ${titleMax}</small></div>`);
+    const titleHint = simple ? t("标题，一句话讲清主题", "Title, in one sentence")
+      : chosen === "qa" ? t("一句话说清楚你的问题", "Your question in one line") : chosen === "showcase" ? t("作品名，或者一句介绍", "The work's name or a line about it") : t("一句话说清楚要讨论什么", "What is this about?");
+    fields.push(`<div class="community-field"><label class="${simple ? 'sr-only' : 'community-field-l'}" for="community-title">${t("标题", "Title")} <em>${t("必填", "Required")}</em></label><input id="community-title" name="title" type="text" autocomplete="off" minlength="${titleMin}" maxlength="${titleMax}" required value="${esc(editing?.title || "")}" placeholder="${titleHint}"><small data-count-for="title">0 / ${titleMax}</small></div>`);
   }
   const placeholder = chosen === "qa" ? t("写清楚你的环境、做了什么、看到了什么报错，以及已经试过的办法。", "Your setup, what you did, the error you saw and what you have tried.")
     : moment ? t("今天试了什么、看到了什么，随手记一笔。", "What you tried or saw today, in a few lines.")
     : t("写点什么。支持 **加粗**、`代码`、[链接](https://…)、> 引用、- 列表，空一行分段。", "Write something. **Bold**, `code`, [links](https://…), > quotes and - lists work; leave a blank line between paragraphs.");
   const requiredBody = simple || moment || chosen === 'qa' || chosen === 'meta' || chosen === 'vip' || !chosen;
   const body = simple ? withBodyImages(editing?.body || '', uploads.flatMap(upload => upload.id ? [upload.id] : [])) : editing?.body || '';
-  fields.push(editorHTML({ id: "community-body", rows: moment ? 5 : 10, value: body, placeholder: simple ? t('写下想分享的内容，可以在这里直接粘贴图片。', 'Write your post. Paste images directly here.') : placeholder, label: `${moment ? t("内容", "Text") : t("正文", "Body")} <em${requiredBody ? "" : ' class="is-optional"'}>${requiredBody ? t("必填", "Required") : t("可选", "Optional")}</em>`, limits: bodyLimits(chosen, simple), inlineImages: simple, imageOwner: Boolean(me?.owner), imageMax: imageLimit(chosen === 'tools' ? 'qa' : chosen, level) }, common));
+  fields.push(editorHTML({ id: "community-body", rows: moment ? 5 : 10, value: body, hideLabel: simple, placeholder: simple ? t('写点内容，分享你的想法与过程…', 'Share your thoughts and process…') : placeholder, label: `${moment ? t("内容", "Text") : t("正文", "Body")} <em${requiredBody ? "" : ' class="is-optional"'}>${requiredBody ? t("必填", "Required") : t("可选", "Optional")}</em>`, limits: bodyLimits(chosen, simple), inlineImages: simple, imageOwner: Boolean(me?.owner), imageMax: imageLimit(chosen === 'tools' ? 'qa' : chosen, level) }, common));
   if (chosen === "tools" && !simple) {
     const resource = editing?.resource;
     const select = (name: string, label: string, values: readonly string[], current = values[0]) =>
@@ -435,7 +449,7 @@ export function communityComposeHTML({ board, members, me = null, uploads = [], 
       ? `<label class="community-upload-add">${icons["image-plus"] || ""}<span>${t("添加图片", "Add images")}</span><input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp" multiple data-community-upload></label>` : "";
     fields.push(`<fieldset class="community-choices"><legend>${t("图片", "Images")} <em${chosen === "showcase" && !simple ? "" : ' class="is-optional"'}>${chosen === "showcase" && !simple ? t("至少 1 张", "At least one") : t("可选", "Optional")}</em> <span class="community-muted">${t(`最多 ${max} 张，大图会自动压缩`, `Up to ${max}; large ones are resized`)}</span></legend><div class="community-uploads">${images}${picker}</div>${simple ? `<p class="community-muted">${t('支持 JPG、PNG、WebP 图片，不支持视频。', 'JPG, PNG and WebP images only. Videos are not supported.')}</p>` : ''}</fieldset>`);
   }
-  if (simple) fields.push(`<details class="community-compose-extras" data-compose-extras><summary>${t('补充信息', 'More details')} <span>${t('选填', 'Optional')}</span></summary><div>${composeExtrasHTML(chosen, editing, common)}`);
+  if (simple) fields.push(`<details class="community-compose-extras" data-compose-extras${chosen === 'showcase' || chosen === 'tools' ? ' open' : ''}><summary>${t('补充信息', 'More details')} <span>${t('选填', 'Optional')}</span></summary><div>${composeExtrasHTML(chosen, editing, common)}`);
   if (chosen === "showcase" && !simple) {
     const meta = editing?.meta;
     fields.push(`<div class="community-field-grid">`
@@ -462,12 +476,13 @@ export function communityComposeHTML({ board, members, me = null, uploads = [], 
   tips.push(`${icons.check || ""}${level >= 2 ? t(`发布后 ${communityRules.editWindowDaysL2} 天内可以编辑`, `Editable for ${communityRules.editWindowDaysL2} days`) : t(`发布后 ${communityRules.editWindowHours} 小时内可以编辑`, `Editable for ${communityRules.editWindowHours} hours`)}`);
   const draft: CommunityDraft = { board: chosen, title: editing?.title || "", body: editing?.body || "", tags: editing?.tags || [], images: uploads.filter((upload) => upload.id).map((upload) => upload.id!), bounty: 0 };
   return `<section class="page community-page" data-community="${editing ? "edit" : "new"}"${simple ? ' data-compose-layout="simple"' : ''}>`
-    + `<header class="community-page-head community-rv" style="--i:0"><div><nav class="community-crumb" aria-label="${t("位置", "Location")}"><a href="${communityHomeHref}">${t("社区", "Community")}</a>${icons["chevron-right"] || "›"}<span>${editing ? t("编辑帖子", "Edit post") : t("发帖", "New post")}</span></nav><h1>${editing ? t("编辑帖子", "Edit post") : t("发帖", "New post")}</h1></div></header>`
+    + (simple ? `<header class="community-page-head community-rv"><h1>${editing ? t('编辑主题', 'Edit topic') : t('发布主题', 'New topic')}</h1></header>`
+      : `<header class="community-page-head community-rv" style="--i:0"><div><nav class="community-crumb" aria-label="${t("位置", "Location")}"><a href="${communityHomeHref}">${t("社区", "Community")}</a>${icons["chevron-right"] || "›"}<span>${editing ? t("编辑帖子", "Edit post") : t("发帖", "New post")}</span></nav><h1>${editing ? t("编辑帖子", "Edit post") : t("发帖", "New post")}</h1></div></header>`)
     + `<div class="community-compose-grid">`
     + `<form class="community-form community-compose community-rv" style="--i:1" data-community-form="topic"${editing ? ` data-edit="${esc(editing.id)}"` : ""} novalidate>`
-    + (simple ? `<input type="hidden" name="board" value="${esc(chosen)}"><div class="community-compose-destination"><span>${t('发布到', 'Posting in')}</span><strong style="${communityBoardStyle(chosen)}">${esc(boardName(chosen, t))}</strong><a href="${boardHref(chosen)}">${t('返回板块', 'Back to board')}</a></div>` : `<fieldset class="community-choices"><legend>${t("发到哪个版块", "Board")}</legend><div class="community-board-pick">${boards}</div>${chosen === "meta" && me && !me.owner ? `<p class="community-muted">${t("站务反馈：公告只有站长能发，你发的会作为反馈建议。", "Meta: announcements come from the owner; yours is feedback.")}</p>` : ""}</fieldset>`)
+    + (simple ? `<input type="hidden" name="board" value="${esc(chosen)}"><nav class="community-compose-destination" aria-label="${t('发布到', 'Posting in')}">${boards}</nav>` : `<fieldset class="community-choices"><legend>${t("发到哪个版块", "Board")}</legend><div class="community-board-pick">${boards}</div>${chosen === "meta" && me && !me.owner ? `<p class="community-muted">${t("站务反馈：公告只有站长能发，你发的会作为反馈建议。", "Meta: announcements come from the owner; yours is feedback.")}</p>` : ""}</fieldset>`)
     + fields.join("")
-    + `<div class="community-compose-foot"><p class="community-rules">${t("请不要留手机号、微信号等联系方式；广告和引流会被删除。", "Do not post phone numbers or other contact details; ads are removed.")} <a class="community-link-sm" href="${rulesHref}" target="_blank" rel="noopener">${t('社区公约', 'Guidelines')}</a><span class="community-shortcut">${t("Ctrl+Enter 发布", "Ctrl+Enter publishes")}</span></p>`
+    + `<div class="community-compose-foot"><p class="community-rules">${t("请不要留手机号、微信号等联系方式；广告和引流会被删除。", "Do not post phone numbers or other contact details; ads are removed.")} <a class="community-link-sm" href="${rulesHref}" target="_blank" rel="noopener">${t('社区公约', 'Guidelines')}</a> <span class="community-shortcut">${t("Ctrl+Enter 发布", "Ctrl+Enter publishes")}</span></p>`
     + `<p class="community-form-status" role="status" aria-live="polite"></p>`
     + `<div class="community-form-actions"><a class="community-button" href="${cancel}">${t("取消", "Cancel")}</a><button type="submit" class="community-button is-gold">${icons.send || ""}${editing ? t("保存修改", "Save") : t("发布", "Publish")}</button></div></div></form>`
     + (simple ? '' : `<aside class="community-compose-side community-rv" style="--i:2">`

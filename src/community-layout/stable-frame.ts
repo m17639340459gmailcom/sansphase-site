@@ -1,13 +1,46 @@
 import { communityRoute, defaultCommunityBoards, inCommunityArea } from '../community.ts';
-import { createFeedShell } from './feed-shell.ts';
-import { enhanceTrending } from './trending.ts';
+import { composeHref, teahouseHref } from '../community-routing.mjs';
+import { createFeedShell, navigationIcon } from './feed-shell.ts';
 import { createFrameBoards } from './frame-boards.ts';
+import { ArrowLeft, Flame, RefreshCw } from 'lucide';
+import { enhanceTrending } from './trending.ts';
 import { createSharedFeedShowcase } from './feed-showcase.ts';
 import { createFrameThreadSidebar } from './frame-thread-sidebar.ts';
 import { readCategories } from './board-links.ts';
 import { createCommunityLevelMotion, levelMotionMarkup } from './level-motion.ts';
 
 type FrameWindow = Pick<Window, 'location' | 'matchMedia'> & Partial<Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame' | 'history'>>;
+// Only post details fit the entire sidebar. Activity lists have their own scroll area.
+function fitPostSidebar(rail: HTMLElement) {
+  const view = rail.ownerDocument.defaultView;
+  const layout = rail.parentElement;
+  if (!view?.ResizeObserver || !layout) return null;
+  let pending: number | undefined;
+  const measure = () => {
+    pending = undefined;
+    const available = layout.clientHeight;
+    if (!available || !rail.offsetHeight) return;
+    // Always measure at full size so the rail can grow again after resizing.
+    rail.style.removeProperty('--rail-fit');
+    const natural = rail.offsetHeight;
+    if (natural > available) {
+      const scale = Math.max(0.01, Math.floor((available - 2) * 100 / natural) / 100);
+      rail.style.setProperty('--rail-fit', String(scale));
+    }
+  };
+  const observer = new view.ResizeObserver(() => {
+    // Applying zoom synchronously can notify this observer again during layout.
+    pending ??= view.requestAnimationFrame(measure);
+  });
+  observer.observe(layout);
+  observer.observe(rail);
+  return () => {
+    observer.disconnect();
+    if (pending !== undefined) view.cancelAnimationFrame(pending);
+    rail.style.removeProperty('--rail-fit');
+  };
+}
+
 /** Persistent community shell; the controller owns routes, identity and writes. */
 export function createStableCommunityFrame(document: Document, window: FrameWindow, request?: typeof fetch) {
   let root: HTMLElement | null = null;
@@ -17,14 +50,37 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
   let showcase: ReturnType<typeof createSharedFeedShowcase> | null = null;
   const boards = createFrameBoards(document);
   let right: HTMLElement | null = null;
+  let releaseRailFit: (() => void) | null = null;
   let checkinDock: HTMLElement | null = null;
   let navigation: ReturnType<typeof createFeedShell> | null = null;
   let releaseTrending: (() => void) | null = null;
   let threadSidebar: ReturnType<typeof createFrameThreadSidebar> | null = null;
+  let room: { host: HTMLElement; controller: AbortController } | null = null;
+  const syncRoom = (host: HTMLElement | null) => {
+    if (room?.host === host) return;
+    room?.controller.abort();
+    room = null;
+    if (!host) return;
+    const controller = new AbortController();
+    room = { host, controller };
+    const { signal } = controller;
+    void import('../teahouse/embedded.ts').then(({ mountCommunityTeahouse }) => {
+      if (!signal.aborted && host.isConnected) return mountCommunityTeahouse(host, signal);
+    }).catch(() => {
+      if (signal.aborted || !host.isConnected) return;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'community-button';
+      retry.textContent = document.documentElement.lang.startsWith('en') ? 'Retry loading chat' : '重新加载茶室';
+      retry.addEventListener('click', () => { syncRoom(null); syncRoom(host); }, { once: true });
+      host.replaceChildren(retry);
+    });
+  };
   let currentHash = '';
   let navigationHash: string | null = null;
   let pendingHandoff: { hash: string; reset: boolean; top: number } | null = null;
   let sideKey = '';
+  let composeKey = '';
   let hotKey = '';
   let restoreTop: number | null = null;
   let scrollFrame: number | null = null;
@@ -32,11 +88,10 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
   let historyRestoration: ScrollRestoration | null = null;
   let readingFloor: { slot: HTMLElement; minHeight: string; height: number } | null = null;
   // Match the stable-frame.css breakpoints so controls follow visible columns.
-  const compact = window.matchMedia?.('(max-width: 1240px)');
+  const compact = window.matchMedia?.('(max-width: 1050px)');
   const mobile = window.matchMedia?.('(max-width: 700px)');
   let mobileLayout = Boolean(mobile?.matches);
   let lastScrollTop = 0;
-  let scrollbarTimer: ReturnType<typeof setTimeout> | null = null;
   let decorationTimer: ReturnType<typeof setTimeout> | null = null;
   let levelMotion: ReturnType<typeof createCommunityLevelMotion> | null = null;
   const resumeDecoration = () => {
@@ -52,18 +107,6 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     else clearTimeout(decorationTimer);
     levelMotion?.pause();
     decorationTimer = setTimeout(resumeDecoration, 600);
-  };
-  const hideScrollbar = () => {
-    if (scrollbarTimer !== null) clearTimeout(scrollbarTimer);
-    scrollbarTimer = null;
-    center?.removeAttribute('data-frame-scrolling');
-    document.documentElement.removeAttribute('data-frame-scrolling');
-  };
-  const showScrollbar = () => {
-    if (scrollbarTimer !== null) clearTimeout(scrollbarTimer);
-    const target = mobileLayout ? document.documentElement : center;
-    if (target && !target.hasAttribute('data-frame-scrolling')) target.setAttribute('data-frame-scrolling', 'true');
-    scrollbarTimer = setTimeout(hideScrollbar, 5000);
   };
   // Desktop scrolls the center column; narrow layouts use the document viewport.
   const scrollHost = () => mobileLayout
@@ -97,11 +140,11 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     if (event.target === scrollHost() || (mobileLayout && event.target === document)) {
       const top = readTop();
       // writeTop records programmatic restoration before its scroll event fires.
-      if (top !== lastScrollTop) { showScrollbar(); pauseDecoration(); }
+      if (top !== lastScrollTop) pauseDecoration();
       lastScrollTop = top;
     } else if (event.target instanceof document.defaultView!.Element && root?.contains(event.target)) {
       // Independent reading sidebars share the same motion pause, while the
-      // main scroll position and scrollbar activity keep their own owner.
+      // main reading position still belongs to the center column.
       pauseDecoration();
     }
   };
@@ -179,15 +222,24 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
   const resetToTop = () => {
     if (!center) return;
     resumeDecoration();
-    hideScrollbar();
     releaseReadingHeight();
     restoreAfterLayout(0);
+  };
+  const onSearchShortcut = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.altKey || event.shiftKey || event.isComposing ||
+        !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+    if (document.activeElement?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]') ||
+        document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+    const input = document.querySelector<HTMLInputElement>('#site-header [data-mast-search] #community-search');
+    if (!input || input.disabled || input.closest('[inert]')) return;
+    event.preventDefault();
+    input.focus({ preventScroll: true });
   };
   const onCurrentRouteClick = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href^="#/"]');
     if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
-    if (!link.closest('.community-feed-rail .nav, .community-feed-rail > .community-nav-guidelines, .community-frame-boards, #site-header .community-nav')) return;
+    if (!link.closest('#navigation.community-nav, #site-header .community-brand-group')) return;
     const href = link.getAttribute('href');
     if (href !== currentHash) { navigationHash = href; return; }
     // A repeated route click has no hashchange. Do not remount or refetch it.
@@ -200,21 +252,21 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     if (root?.dataset.frameView === 'post') { checkinDock.hidden = true; return; }
     const side = right.querySelector('.community-banner-side');
     const pill = checkinDock.querySelector('.community-ck-pill') || side?.querySelector('.community-ck-pill');
-    const target = compact?.matches ? checkinDock : side;
+    const inCalendar = root?.dataset.frameView === 'checkin';
+    const target = inCalendar ? checkinDock : side;
     if (pill && target && pill.parentElement !== target) {
       const active = document.activeElement;
       const restoreFocus = active && pill.contains(active);
       target.append(pill);
-      checkinDock.hidden = !compact?.matches;
+      checkinDock.hidden = !inCalendar;
       if (restoreFocus) (active as HTMLElement).focus({ preventScroll: true });
     }
-    checkinDock.hidden = !compact?.matches || !pill;
+    checkinDock.hidden = !inCalendar || !pill;
   };
   const onBreakpoint = () => {
     if (!root) return;
     const changed = mobileLayout !== Boolean(mobile?.matches);
     const top = restoreTop ?? (changed ? lastScrollTop : readTop());
-    if (changed) hideScrollbar();
     mobileLayout = Boolean(mobile?.matches);
     placeCheckin();
     threadSidebar?.sync(root.dataset.frameView === 'post', Boolean(compact?.matches));
@@ -222,24 +274,29 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     if (changed) restoreAfterLayout(top);
   };
   const dispose = () => {
+    syncRoom(null);
     levelMotion?.release(); levelMotion = null;
     resumeDecoration();
-    hideScrollbar();
     cancelScrollRestore();
     releaseReadingHeight();
     compact?.removeEventListener('change', onBreakpoint);
     mobile?.removeEventListener('change', onBreakpoint);
     document.removeEventListener('scroll', rememberScroll, true);
     document.removeEventListener('click', onCurrentRouteClick);
+    document.removeEventListener('keydown', onSearchShortcut);
     for (const event of scrollInputs) document.removeEventListener(event, onScrollInput, true);
     if (historyRestoration !== null && window.history) window.history.scrollRestoration = historyRestoration;
     historyRestoration = null;
+    releaseRailFit?.(); releaseRailFit = null;
     threadSidebar?.release(); threadSidebar = null;
     showcase?.release(); showcase = null; showcaseSlot = routeSlot = null;
     navigation?.release(); navigation = null;
     releaseTrending?.(); releaseTrending = null;
     root?.remove(); root = center = right = checkinDock = null;
     currentHash = sideKey = hotKey = '';
+    composeKey = '';
+    document.querySelector('#site-header [data-mast-search]')?.replaceChildren();
+    document.querySelector('#site-header [data-mast-boards]')?.replaceChildren();
     navigationHash = null;
     pendingHandoff = null;
     lastScrollTop = 0;
@@ -259,16 +316,65 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     const data = fragment(homeHTML);
     const english = document.documentElement.lang.startsWith('en');
     const current = communityRoute(window.location.hash), view = current.view;
+    syncRoom(view === 'teahouse' ? routeSlot?.querySelector<HTMLElement>('[data-teahouse-room]') ?? null : null);
     const activityBoard = data.querySelector<HTMLElement>('[data-frame-board]')?.dataset.frameBoard || '';
     const boardNavigation = data.querySelector<HTMLElement>('.community-boards');
+    const categories = boardNavigation ? readCategories(boardNavigation) : [];
+    const searchSlot = document.querySelector('#site-header [data-mast-search]');
+    const isFeed = view === 'home' || view === 'board' || view === 'tag';
+    const editing = view === 'new' || view === 'edit';
+    const search = isFeed ? routeSlot?.querySelector('form.community-search')
+      : !editing ? data.querySelector('form.community-search') : null;
+    if (search && searchSlot) {
+      // Background refreshes must not replace a half-entered site search.
+      if (isFeed || !searchSlot.querySelector('form[data-home-search]')) {
+        if (!isFeed) search.setAttribute('data-home-search', '');
+        const shortcut = document.createElement('kbd');
+        shortcut.setAttribute('aria-hidden', 'true');
+        shortcut.textContent = 'Ctrl K';
+        search.querySelector('input')?.setAttribute('aria-keyshortcuts', 'Control+k Meta+k');
+        search.append(shortcut);
+        searchSlot.replaceChildren(search);
+      }
+    } else if (!isFeed || !routeSlot?.querySelector('.community-sort')) searchSlot?.replaceChildren();
+    // The simple editor requires a real board. Offer only unlocked discussion
+    // boards provided by the same verified frame, never a guessed default.
+    const picker = document.querySelector<HTMLElement>('#site-header [data-mast-boards]');
+    if (picker) {
+      const choices = !editing && boardNavigation && data.querySelector('a.community-post')
+        ? categories.filter(item => !item.lock && item.href !== teahouseHref) : [];
+      const nextKey = JSON.stringify(choices.map(item => [item.id, item.label]));
+      if (nextKey !== composeKey || choices.length !== picker.childElementCount) {
+        composeKey = nextKey;
+        if (!choices.length) picker.hidePopover?.();
+        picker.replaceChildren(...choices.map(item => {
+          const link = document.createElement('a');
+          link.href = composeHref(item.id);
+          link.textContent = item.label;
+          return link;
+        }));
+      }
+    }
     const board = defaultCommunityBoards.find(item => item.id === activityBoard);
-    const boardLabel = (boardNavigation ? readCategories(boardNavigation).find(item => item.id === activityBoard)?.label : null)
+    const boardLabel = categories.find(item => item.id === activityBoard)?.label
       || (board ? english ? board.en : board.zh : '');
+    const single = ['shop', 'rank', 'checkin', 'member', 'profile', 'stardust', 'inbox', 'new', 'edit', 'rules'].includes(view);
     root.dataset.frameView = view;
+    root.dataset.frameLayout = single ? 'single' : 'columns';
+    if (view === 'post') releaseRailFit ??= fitPostSidebar(right);
+    else if (releaseRailFit) { releaseRailFit(); releaseRailFit = null; }
+    const back = center!.querySelector<HTMLAnchorElement>('.community-frame-back')!;
+    back.hidden = !single || view === 'shop';
+    const backLabel = english ? 'Community home' : '社区首页';
+    if (!back.hidden && back.textContent !== backLabel) back.replaceChildren(navigationIcon(document, ArrowLeft), backLabel);
     root.dataset.frameBoard = activityBoard;
     boards.sync(data, window.location.hash, english);
-    if (showcaseSlot) showcaseSlot.hidden = view !== 'home' && view !== 'board';
-    showcase?.sync(data, english, view === 'board' ? current.board : '');
+    if (view === 'home' && !routeSlot?.querySelector('.community-search-summary')) {
+      showcase?.sync(data, english);
+    } else if (showcaseSlot) {
+      if (showcaseSlot.childElementCount) showcase?.release();
+      showcaseSlot.hidden = true;
+    }
     const side = data.querySelector<HTMLElement>('.community-banner-side');
     const overview = right.querySelector<HTMLElement>('[data-frame-overview]');
     if (overview) overview.hidden = view === 'post';
@@ -300,7 +406,23 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
       releaseTrending?.(); releaseTrending = null;
       hotSlot.replaceChildren(...hot.childNodes);
       const list = hotSlot.querySelector<HTMLOListElement>('.community-hot');
-      if (list && request) releaseTrending = enhanceTrending(list, request, activityBoard);
+      const heading = hotSlot.querySelector('.community-card-h');
+      if (list && heading) {
+        const swap = document.createElement('button');
+        swap.type = 'button';
+        swap.dataset.trendingNext = '';
+        swap.append(navigationIcon(document, RefreshCw), english ? 'More' : '换一换');
+        swap.addEventListener('click', () => {
+          const first = list.querySelector('li');
+          const next = list.querySelector<HTMLLIElement>('li:nth-child(6)');
+          if (!first || !next) return;
+          const offset = Math.min(next.offsetTop - first.offsetTop, list.scrollHeight - list.clientHeight);
+          list.scrollTop = list.scrollTop >= offset - 1 ? 0 : offset;
+        });
+        heading.querySelector('h2')?.replaceChildren(navigationIcon(document, Flame), english ? 'Trending' : '热门话题');
+        heading.append(swap);
+      }
+      if (list && request && !list.hasAttribute('data-trending-tags')) releaseTrending = enhanceTrending(list, request, activityBoard);
       const empty = hotSlot.querySelector('.community-muted');
       if (empty?.textContent?.includes('最热的五个') || empty?.textContent?.includes('five most active')) {
         empty.textContent = english ? 'No posts yet. Up to 10 trending discussions will appear here.' : '还没有帖子。有了讨论以后，这里最多显示 10 条热门讨论。';
@@ -318,7 +440,7 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
       root = document.createElement('section');
       root.className = 'page community-page';
       root.dataset.communityFrame = 'stable';
-      root.innerHTML = '<div class="community-layout"><div class="community-main community-frame-center" data-frame-center tabindex="-1" role="region"><div class="community-frame-checkin" data-frame-checkin hidden></div><div data-frame-showcase></div><div class="community-frame-route" data-frame-route></div></div><aside class="community-aside" data-frame-right><section class="community-card community-feed-overview" data-frame-overview><header class="community-card-h"><h2>社区动态</h2></header></section><section class="community-card" data-frame-hot></section></aside></div>';
+      root.innerHTML = '<div class="community-layout"><div class="community-main community-frame-center" data-frame-center tabindex="-1" role="region"><a class="community-frame-back" href="#/community/home" hidden></a><div class="community-frame-checkin" data-frame-checkin hidden></div><div data-frame-showcase></div><div class="community-frame-route" data-frame-route></div></div><aside class="community-aside" data-frame-right><section class="community-card community-feed-overview" data-frame-overview><header class="community-card-h"><h2>社区动态</h2></header></section><section class="community-card" data-frame-hot></section></aside></div>';
       center = root.querySelector('[data-frame-center]');
       routeSlot = root.querySelector('[data-frame-route]');
       showcaseSlot = root.querySelector('[data-frame-showcase]');
@@ -335,6 +457,7 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
       mobile?.addEventListener('change', onBreakpoint);
       document.addEventListener('scroll', rememberScroll, { passive: true, capture: true });
       document.addEventListener('click', onCurrentRouteClick);
+      document.addEventListener('keydown', onSearchShortcut);
       // The frame owns both scroll hosts, including back/forward on mobile.
       if (window.history && 'scrollRestoration' in window.history) {
         historyRestoration = window.history.scrollRestoration;
@@ -347,7 +470,7 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     const nextHash = window.location.hash;
     const previous = communityRoute(currentHash), next = communityRoute(nextHash);
     // Tabs/categories change their address but still belong to the same content
-    // page. Only a different page or an explicit sidebar entry starts at zero.
+    // page. Only a different page or an explicit sidebar or masthead entry starts at zero.
     const samePage = Boolean(currentHash) && previous.view === next.view
       && previous.board === next.board && previous.id === next.id;
     const changed = currentHash !== nextHash;
@@ -356,6 +479,10 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     const holding = incoming.querySelector('[data-community-pending-route="true"]');
     const existing = routeSlot!.querySelector<HTMLElement>('[data-community]');
     if (holding && existing) {
+      document.querySelector('#site-header [data-mast-search]')?.replaceChildren();
+      const picker = document.querySelector<HTMLElement>('#site-header [data-mast-boards]');
+      picker?.hidePopover?.();
+      picker?.replaceChildren();
       existing.setAttribute('data-community-pending-route', 'true');
       existing.setAttribute('aria-busy', 'true'); existing.setAttribute('inert', '');
       const active = document.activeElement;
@@ -388,7 +515,7 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
     const links = source.querySelectorAll<HTMLAnchorElement>('#navigation a');
     const label = source.querySelector('#navigation')?.getAttribute('aria-label');
     if (label) nav.setAttribute('aria-label', label);
-    for (const link of nav.querySelectorAll<HTMLAnchorElement>('a')) {
+    for (const link of nav.querySelectorAll<HTMLAnchorElement>(':scope > a:not([data-rail-shortcut])')) {
       const next = [...links].find(next => next.getAttribute('href') === link.getAttribute('href'));
       if (!next) continue;
       const selected = next.hasAttribute('aria-current');

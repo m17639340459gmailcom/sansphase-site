@@ -243,6 +243,7 @@ const server = createServer({ requestTimeout: 60_000 }, (req, res) => {
       return;
     }
     if (
+      url.pathname === "/assets/community/ink-wordmark.woff" ||
       /^\/assets\/community\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(?:svg|webp|png|jpe?g|json)$/.test(
         url.pathname,
       )

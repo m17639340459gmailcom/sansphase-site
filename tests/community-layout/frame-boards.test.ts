@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test, type TestContext } from 'node:test';
-import { Bot, Box, CircleHelp, Coffee, Feather, Image, Megaphone, type IconNode } from 'lucide';
+import { Bot, Box, MessageCircleQuestion, Coffee, Feather, Images, Megaphone, type IconNode } from 'lucide';
 import { communityBoardIconChoices } from '../../src/community-board-icons.ts';
 import { communityBoardDrawings } from '../../src/community-board-drawings.ts';
 import { communityBoards, communityRoute } from '../../src/community.ts';
@@ -13,7 +13,7 @@ const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
   JSDOM: new (html: string, options: { url: string }) => { window: TestWindow };
 };
 const drawings = new Map<string, IconNode>([
-  ['qa', CircleHelp], ['showcase', Image], ['tools', Box],
+  ['qa', MessageCircleQuestion], ['showcase', Images], ['tools', Box],
   ['moments', Feather], ['meta', Megaphone], ['vip', Coffee],
 ]);
 
@@ -92,8 +92,8 @@ test('the board heading opens the existing all-boards route and retains focus ac
   boards.sync(source, '#/community/home', false);
   const heading = boards.element.querySelector<HTMLAnchorElement>('h2 > a')!;
   assert.ok(heading, 'the section heading is a keyboard-accessible link');
-  assert.equal(heading.textContent, '社区板块');
-  assert.equal(heading.getAttribute('title'), '查看所有板块');
+  assert.equal(heading.textContent, '社区版块');
+  assert.equal(heading.getAttribute('title'), '查看所有版块');
   assert.equal(heading.getAttribute('href'), '#/community/boards');
   assert.equal(communityRoute(heading.getAttribute('href')!).view, 'boards');
   assert.equal(heading.hasAttribute('aria-current'), false);

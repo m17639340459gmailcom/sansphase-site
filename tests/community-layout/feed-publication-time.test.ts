@@ -20,6 +20,14 @@ function fixture(t: TestContext) {
   return { window, document, host, topic, time, helper };
 }
 
+test("compact home rows use just the relative time beside the board", t => {
+  const { host, time, helper } = fixture(t);
+  host.querySelector("article")!.setAttribute("data-feed-index", "0");
+  helper.sync();
+  assert.equal(time.textContent, "2 小时前");
+  assert.match(time.title, /北京时间/);
+});
+
 test("publication time comes from createdAt and restores the original time node, children, attributes and handlers", t => {
   const { host, time, helper } = fixture(t);
   const original = host.innerHTML;

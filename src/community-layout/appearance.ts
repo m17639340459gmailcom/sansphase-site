@@ -14,7 +14,7 @@ export function createCommunityAppearance(document: Document, _window: Appearanc
   let icons: Icons = {};
   const label = () => theme === 'light' ? translate('明亮', 'Light') : translate('深色', 'Dark');
   const actionLabel = () => theme === 'light' ? translate('切换为深色模式', 'Use dark mode') : translate('切换为明亮模式', 'Use light mode');
-  const icon = () => icons[theme === 'light' ? 'sun' : 'moon'] || '';
+  const icon = () => icons[theme === 'light' ? 'moon' : 'sun'] || '';
   const paint = () => {
     if (!active) return;
     document.body.dataset.communityTheme = theme;

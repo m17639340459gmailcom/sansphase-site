@@ -200,6 +200,7 @@ const menuMedia = window.matchMedia("(max-width: 1200px)");
 function closeMenu({ restoreFocus = false } = {}) {
   const button = document.querySelector('[data-action="menu"]');
   document.querySelector(".nav")?.classList.remove("open");
+  document.querySelector("dialog.community-nav-dialog[open]")?.close();
   button?.setAttribute("aria-expanded", "false");
   button?.setAttribute("aria-label", t("打开菜单", "Open menu"));
   if (restoreFocus) button?.focus();
@@ -244,8 +245,9 @@ function header(page) {
   if (communityArea) {
     // The community is its own area: its own navigation, notifications, and a way back to the main site.
     const me = communityUI.me();
-    const account = siteContent ? communityAccountHTML({t, esc, icons, nickname: siteContent.reader?.nickname, author: Boolean(siteContent.author), me, ownerAvatar: siteContent.profile?.avatar || null, communityOnly: communityOnly()}) : '';
-    const markup = communityHeaderHTML({view, t, icons, unchecked: Boolean(me && !me.owner && me.role !== 'owner' && !me.management?.browsingAsReader && !me.checkedIn), actionsHTML: `${communityAppearance.buttonHTML(t, icons)}${languageButton}${account}${menuButton}`});
+    const languageInMenu = Boolean(siteContent) && view !== 'manage';
+    const account = siteContent ? communityAccountHTML({t, esc, icons, nickname: siteContent.reader?.nickname, author: Boolean(siteContent.author), me, ownerAvatar: siteContent.profile?.avatar || null, communityOnly: communityOnly(), languageInMenu}) : '';
+    const markup = communityHeaderHTML({view, t, icons, unchecked: Boolean(me && !me.owner && me.role !== 'owner' && !me.management?.browsingAsReader && !me.checkedIn), actionsHTML: `${communityAppearance.buttonHTML(t, icons)}${languageInMenu ? '' : languageButton}${account}${menuButton}`});
     if (communityFrame.header(markup)) return;
     document.querySelector("#site-header").innerHTML = markup;
     document.querySelector("#site-header").classList.add('community-header');
@@ -991,7 +993,7 @@ document.addEventListener("click", (e) => {
       language = language === "zh" ? "en" : "zh";
       render({preserveScroll:true});
       blogWeather.refreshCityLabel();
-      document.querySelector('[data-action="language"]').focus({preventScroll:true});
+      document.querySelector(a.closest('.community-account-menu') ? '[data-action="community-account"]' : '[data-action="language"]')?.focus({preventScroll:true});
       break;
     case "blog-view":
       blogView = a.dataset.view === "grid" ? "grid" : "list";
@@ -1052,7 +1054,13 @@ document.addEventListener("click", (e) => {
         "aria-label",
         expanded ? t("打开菜单", "Open menu") : t("关闭菜单", "Close menu"),
       );
-      document.querySelector(".nav").classList.toggle("open", !expanded);
+      const menu = document.querySelector(".nav");
+      menu.classList.toggle("open", !expanded);
+      const dialog = menu.closest("dialog.community-nav-dialog");
+      if (dialog) {
+        if (expanded) dialog.close();
+        else { dialog.showModal(); dialog.scrollTop = 0; }
+      }
       if (!expanded) {
         (
           document.querySelector('.nav a[aria-current="page"]') ||

@@ -18,6 +18,7 @@ import type { CommunityThread, CommunityUpload, CommunityTarget, CommunityReplyS
 import { bodyImageContent } from './community-body-images.mjs';
 import { communityImageBytes, communityNameEffect } from './community-rules.mjs';
 import { communityNewsBoard } from './community-news.mjs';
+import { createCommunityStore, type CommunityStore } from './community-store.mjs';
 import { createCommunityEquipmentController } from './community-equipment-controller.mjs';
 import { communityCanManageItems } from './community-management.mjs';
 import { communityIconDefinition } from './community-icon-policy.mjs';
@@ -74,7 +75,7 @@ export type CommunityContext = {
   teahouseEnabled?: boolean;
   mountSelect?: (select: HTMLSelectElement, icons: Record<string, string>) => { update(): void; dispose(): void };
 };
-type Options = { request?: typeof fetch; navigate?: (hash: string) => void; createProfileCrop?: typeof import('./community-profile-crop.ts').createCommunityProfileCrop; loadComposeEditor?: () => Promise<typeof import('./community-compose-editor.mjs')> };
+type Options = { store?: CommunityStore; request?: typeof fetch; navigate?: (hash: string) => void; createProfileCrop?: typeof import('./community-profile-crop.ts').createCommunityProfileCrop; loadComposeEditor?: () => Promise<typeof import('./community-compose-editor.mjs')> };
 type ApiError = Error & { status: number };
 type Form = HTMLFormElement;
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -120,8 +121,10 @@ function applyMarkdown(field: HTMLTextAreaElement, kind: string, tr: Translate) 
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-export function createCommunityUI({ request = (...args) => fetch(...args), navigate: go = (hash) => { location.hash = hash; }, createProfileCrop, loadComposeEditor = () => import('./community-compose-editor.mjs') }: Options = {}) {
+export function createCommunityUI({ store, request = (...args) => fetch(...args), navigate: go = (hash) => { location.hash = hash; }, createProfileCrop, loadComposeEditor = () => import('./community-compose-editor.mjs') }: Options = {}) {
+  const products = createCommunityStore(store);
   let sort: CommunitySort = 'curated';
+  let bookmarkSort: CommunitySort = 'curated';
   let summary: CommunityLoad<CommunitySummary> | null = null;
   const frameHighlights = new Map<string, CommunityLoad<CommunityListing>>();
   const frameHighlightsPending = new Map<string, Promise<void>>();
@@ -196,7 +199,7 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
         shop: { balance: mine.balance, level: 0, owner: false, inventory: mine.inventory, decorations: mine.decorations, items: [] }, showPrice: false, common: mounted.ctx };
     }
     const data = readyData(shop), item = data?.items.find(value => value.id === id);
-    return data && item ? { item, shop: data, showPrice: true, common: mounted.ctx } : null;
+    return data && item ? { item, shop: data, showPrice: true, common: mounted.ctx, offer: products.offers(readyData(me), data.items, route().tab).get(id) } : null;
   }
   let rank: CommunityLoad<CommunityRank> | null = null;
   let flow: CommunityFlow = 'all';
@@ -330,7 +333,17 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
   const hasUnsavedDraft = (hash = location.hash) => {
     const current = communityRoute(hash);
     if (profileDialog.opened()) return Boolean(profileWrite || profileDialog.dirty());
-    if (current.view === 'new') return draftHasText(readDraft<SavedComposeDraft>(draftKey('compose', hash)));
+    if (current.view === 'new') {
+      if (draftHasText(readDraft<SavedComposeDraft>(draftKey('compose', hash)))) return true;
+      // Board-specific extras and pending images are not part of the saved text draft.
+      const form = mounted?.main.querySelector('[data-compose-layout="simple"] form[data-community-form="topic"]:not([data-edit])');
+      if (!form) return false;
+      if (editorFor(form.querySelector('textarea[name="body"]'))?.state().pending) return true;
+      const extras = form.querySelector('[data-compose-extras]');
+      if (!extras) return false;
+      return Boolean(extras.querySelector('input[name="promptMode"]:checked:not([value="public"])'))
+        || [...extras.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[type="text"], input[type="url"], textarea, select')].some(field => field.value.trim());
+    }
     if (current.view === 'post') return draftHasText(readDraft<{ body: string }>(draftKey('reply', current.id)));
     if (current.view === 'manage' && current.tab === 'stewards') return stewardEditor.busy || staffFormDirty();
     if (current.view === 'manage' && current.tab === 'boards') return boardEditor.state().busy || boardEditor.dirty();
@@ -856,6 +869,7 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
       && canLoadHighlights && highlightsFor(highlightScope).state !== 'ready' && !loadsHighlightList;
     return current.view === 'unknown' || current.view === 'landing' ? page : [...page,
       ...(sharedFrame && !summary && !page.includes(loadSummary) ? [loadSummary] : []),
+      ...((canLoadHighlights || current.view === 'tag') && mounted?.ctx.simpleCompose && bookmarks?.state !== 'ready' ? [loadBookmarks] : []),
       ...(needsHighlights ? [() => loadFrameHighlights(highlightScope)] : []),
       ...(sharedFrame && canLoadHighlights ? [() => loadBanners(highlightScope || 'home')] : []), loadMe];
   }
@@ -1117,7 +1131,8 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
     const canPostMembers = !communityReaderReadOnly(identity) && Boolean(identity ? identity.vip || identity.owner : ctx.members);
     ctx = { ...ctx, members: members(ctx) };
     const current = route();
-    const common = { t: ctx.t, esc: ctx.esc, icons: ctx.icons, ownerAvatar: ctx.ownerAvatar ?? null, showTopicCovers: ctx.simpleCompose, meForSort: identity, teahouseEnabled: ctx.teahouseEnabled };
+    const saved = ctx.simpleCompose && ['home', 'board', 'tag', 'bookmarks'].includes(current.view) ? readyData(bookmarks)?.items : undefined;
+    const common = { t: ctx.t, esc: ctx.esc, icons: ctx.icons, ownerAvatar: ctx.ownerAvatar ?? null, showTopicCovers: ctx.simpleCompose, meForSort: identity, teahouseEnabled: ctx.teahouseEnabled, savedTopics: saved ? new Set(saved.map(topic => topic.id)) : undefined };
     const identityFailure = displayedViewerFailure(ctx.t);
     if (identityFailure && current.view !== 'unknown' && current.view !== 'landing')
       return `<section class="page community-page" data-community="${current.view}">${communityStatusHTML(identityFailure, common)}</section>`;
@@ -1142,6 +1157,12 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
           news: { board, list: board ? lists.get(newsKey(board.id)) || loading : loading, catalogPending: !summary || summary.state === 'loading' } });
       }
       case 'boards': return communityBoardsHTML({ ...common, summary: summary || loading, members: ctx.members });
+      case 'teahouse': {
+        const content = ctx.teahouseEnabled
+          ? `<div data-teahouse-room>${communityStatusHTML(loading, common)}</div>`
+          : communityStatusHTML({ state: 'error', status: 404, message: '' }, common);
+        return `<section class="page community-page" data-community="teahouse">${content}</section>`;
+      }
       case 'board': return communityBoardHTML({ ...common, board: current.board, summary: summary || loading, list: lists.get(listKey(current.board)) || loading, sort, query: queryOf(current.board), members: ctx.members, me: viewer, showPostingTips: ctx.showPostingTips, showActiveMembers: ctx.showActiveMembers });
       case 'tag': return communityTagHTML({ ...common, tag: current.id, list: lists.get(listKey(`tag:${current.id}`)) || loading, sort, query: queryOf(`tag:${current.id}`), me: viewer });
       case 'new': {
@@ -1158,15 +1179,17 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
       }
       case 'post': return communityPostHTML({ ...common, thread: threads.get(current.id) || loading, me: viewer, reporting, editingReply, menuOpen: postMenu, deleting, moving, retagging, quoting, replySort });
       case 'checkin': return communityCheckinHTML({ ...common, checkin: checkin || loading, me: viewer });
-      case 'bookmarks': return communityBookmarksHTML({ ...common, list: bookmarks || loading });
+      case 'bookmarks': return communityBookmarksHTML({ ...common, list: bookmarks || loading, sort: bookmarkSort });
       case 'manage': return communityManageHTML({ ...common, manage: manages.get(current.tab === 'convention' ? 'queue' : current.tab) || loading, tab: current.tab, itemEditing, shippingOrder, rejecting, deleting, me: viewer, selectedReviews: [...reviewSelection], managementBoard, stewardCandidate: stewardEditor.candidate, stewardEditingUid: stewardEditor.editingUid, bannerEditor: bannerEditor.state(), boardEditor: boardEditor.state(), convention });
       case 'member': return communityMemberHTML({ ...common, member: memberPages.get(memberKey(current.id, current.tab)) || loading, me: viewer, muting, badgeSelection: badgeExplorer.state(), iconSelection, frames: profile || loading });
       case 'profile': return communityMemberHTML({ ...common, member: memberPages.get(memberKey(viewer?.uid || readyData(profile)?.person.uid || '', 'topics')) || loading, me: viewer });
       case 'stardust': return communityStardustHTML({ ...common, stardust: stardusts.get(stardustKey(current.tab)) || loading, tab: current.tab, levelSelection: levelExplorer.state() });
       case 'inbox': return communityInboxHTML({ ...common, inbox: inboxes.get(current.tab) || loading, tab: current.tab, me: viewer });
-      case 'shop': return current.tab === 'mine'
-        ? communityShopMineHTML({ ...common, mine: shopMine || loading, me: viewer, delivery })
-        : communityShopHTML({ ...common, shop: shop || loading, tab: current.tab, me: viewer, redeeming, delivery });
+      case 'shop':
+        return current.tab === 'mine'
+          ? communityShopMineHTML({ ...common, mine: shopMine || loading, me: viewer, delivery })
+          : communityShopHTML({ ...common, shop: shop || loading, tab: current.tab, me: viewer, redeeming, delivery,
+            offers: products.offers(viewer, readyData(shop)?.items ?? [], current.tab) });
       case 'rank': return communityRankHTML({ ...common, rank: rank || loading, me: viewer });
       case 'rules': return communityRulesHTML({ ...common, me: viewer, contacts: moderationContacts || loading, convention: convention || loading });
       default: return null;
@@ -1310,6 +1333,10 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
     const href = focused ? active.closest('a')?.getAttribute('href') : null;
     current.replaceWith(next);
     if (!focused) return;
+    if (next.hasAttribute('hidden')) {
+      next.closest('.community-main')?.querySelector<HTMLElement>('.community-sort-tabs [aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
     const target = href ? [...next.querySelectorAll<HTMLAnchorElement>('a[href]')].find(link => link.getAttribute('href') === href) : null;
     const fallback = next.querySelector<HTMLElement>('.community-news-more') || (next instanceof HTMLElement ? next : null);
     if (!target && fallback === next) fallback.setAttribute('tabindex', '-1');
@@ -1479,6 +1506,12 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
     const sameAccount = currentAccount !== null && paintedAccount === currentAccount;
     const preserveControls = sameAccount && !section.hasAttribute('data-community-pending-route');
     const samePage = paintedPage?.hash === location.hash && paintedPage.frame === frameIdentity;
+    // Background reads for this member must not reset the live session or its draft.
+    if (preserveControls && samePage && route().view === 'teahouse' && paintedPage?.markup === markup
+      && confirmedPage?.revision === permissionRevision && section.querySelector('[data-teahouse-room]')) {
+      notifyPainted();
+      return;
+    }
     const previousMember = confirmedPage && sameAccount && confirmedPage.account === currentAccount
       && confirmedPage.frame === frameIdentity && confirmedPage.revision === permissionRevision
       && route().view === 'member' && communityRoute(confirmedPage.hash).view === 'member'
@@ -1575,7 +1608,10 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
     }
     const previews = preserveControls ? [...section.querySelectorAll<HTMLElement>('[data-action="community-md-preview"][aria-pressed="true"]')].map(button => button.dataset.for || '') : [];
     const extras = next.querySelector<HTMLDetailsElement>('[data-compose-extras]');
-    if (extras) extras.open = preserveControls && Boolean(section.querySelector<HTMLDetailsElement>('[data-compose-extras]')?.open);
+    if (extras && preserveControls && samePage) {
+      const previousExtras = section.querySelector<HTMLDetailsElement>('[data-compose-extras]');
+      if (previousExtras) extras.open = previousExtras.open;
+    }
     const categoryManager = next.querySelector<HTMLDetailsElement>('[data-management-categories]');
     if (categoryManager) categoryManager.open = preserveControls && Boolean(section.querySelector<HTMLDetailsElement>('[data-management-categories]')?.open);
     const previousItemForm = preserveControls ? section.querySelector<Form>('form[data-community-form="item"]') : null;
@@ -2147,6 +2183,7 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
     });
   }
   async function submitRedeem(form: Form) {
+    if (route().view !== 'shop' || route().tab === 'mine') return;
     const id = form.dataset.id || '';
     const uid = readyData(me)?.uid, identity = frameIdentity;
     const goods = Boolean(fieldOf(form, 'address'));
@@ -2310,9 +2347,32 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
   async function toggle(button: HTMLButtonElement, kind: 'like' | 'bookmark') {
     const on = button.getAttribute('aria-pressed') !== 'true';
     const target = button.dataset.kind === 'reply' ? 'replies' : 'topics';
-    const threadId = currentThreadId();
+    const threadId = currentThreadId(), identity = frameIdentity, revision = permissionRevision;
+    const id = button.dataset.id || '';
+    const savedView = route().view === 'bookmarks';
+    const feedTopic = !threadId && kind === 'bookmark'
+      ? readyData(savedView ? bookmarks : lists.get(listKey(scopeOf())))?.items.find(topic => topic.id === id)
+      : undefined;
     await act(button, async () => {
-      const result = await send<{ likes?: number; bookmarks?: number }>(`${target}/${enc(button.dataset.id || '')}/${kind}`, { on });
+      const result = await send<{ likes?: number; bookmarks?: number }>(`${target}/${enc(id)}/${kind}`, { on });
+      if (identity !== frameIdentity || revision !== permissionRevision) return;
+      if (kind === 'bookmark') {
+        const saved = readyData(bookmarks);
+        if (saved && feedTopic) {
+          const items = saved.items.filter(topic => topic.id !== id);
+          if (on) items.unshift(feedTopic);
+          bookmarks = { state: 'ready', data: { ...saved, items, total: items.length } };
+        } else {
+          // A thread has no list DTO. Read the current collection on the next visit.
+          bookmarks = null;
+        }
+        if (feedTopic) {
+          if (savedView && route().view === 'bookmarks') { paint(); return; }
+          const current = mounted?.main.querySelector<HTMLButtonElement>(`.community-feed-save[data-id=${quoted(id)}]`);
+          if (current) { current.setAttribute('aria-pressed', String(on)); current.disabled = false; }
+          return;
+        }
+      }
       const thread = threads.get(threadId);
       if (thread?.state === 'ready') {
         const item = target === 'topics' ? thread.data.topic : thread.data.replies.find(reply => reply.id === button.dataset.id);
@@ -2454,8 +2514,10 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
   async function search(value: string) {
     clearTimeout(searchTimer);
     const scope = scopeOf(), query = value.trim();
-    if ([...query].length > communitySearchLimit || query === queryOf(scope)) return;
+    const goHome = !['home', 'board', 'tag'].includes(route().view);
+    if ([...query].length > communitySearchLimit || (goHome ? !query : query === queryOf(scope))) return;
     if (query) queries.set(scope, query); else queries.delete(scope);
+    if (goHome) return navigate('#/community/home');
     await changeList();
   }
 
@@ -2477,8 +2539,17 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
       lists.set(key, { state: 'ready', data: { ...next, items: [...current.data.items, ...added] } });
       if (!visible()) return;
       paintList(true);
-      const link = added[0] && mounted?.main.querySelector<HTMLElement>(`:is(.community-topic a, .community-curated-title)[href=${quoted(postHref(added[0].id))}]`);
-      link?.focus({ preventScroll: true });
+      // News-only rows can be omitted from the feed. Focus the first appended
+      // discussion that actually rendered, or keep paging available.
+      const results = mounted?.main.querySelector('.community-results');
+      for (const item of added) {
+        const link = results?.querySelector<HTMLElement>(`:is(.community-topic a, .community-curated-title)[href=${quoted(postHref(item.id))}]`);
+        if (link && !link.closest('[hidden]')) {
+          link.focus({ preventScroll: true });
+          return;
+        }
+      }
+      results?.querySelector<HTMLElement>('[data-action="community-more"]')?.focus({ preventScroll: true });
     } catch {
       if (!latest()) return;
       lists.set(key, current);
@@ -2558,6 +2629,13 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
       }
       case 'community-sort':
         if (!isCommunitySort(target.dataset.sort)) return;
+        if (route().view === 'bookmarks') {
+          if (target.dataset.sort === bookmarkSort || target.dataset.sort === 'following') return;
+          bookmarkSort = target.dataset.sort;
+          paint();
+          mounted.main.querySelector<HTMLElement>(`[data-action="community-sort"][data-sort="${bookmarkSort}"]`)?.focus({ preventScroll: true });
+          return;
+        }
         if (target.dataset.sort === sort) return;
         sort = target.dataset.sort;
         // Not every browser focuses a clicked button; keep the place explicitly.
@@ -2566,7 +2644,7 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
         return;
       case 'community-more': void loadMore(); return;
       case 'community-search-clear': {
-        const field = mounted.main.querySelector<HTMLInputElement>('#community-search');
+        const field = mounted.main.ownerDocument.querySelector<HTMLInputElement>('#community-search');
         if (field) { field.value = ''; field.focus({ preventScroll: true }); }
         void search('');
         return;
@@ -2709,6 +2787,18 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
           }
         }
         void loadStardust().then(current => { if (current && location.hash === hash && flow === value) paint(); });
+        return;
+      }
+      case 'community-checkout': {
+        const current = route(), catalogue = readyData(shop);
+        if (!viewerVerified || viewerFailure || viewerHash !== location.hash || current.view !== 'shop' || current.tab === 'mine' || !catalogue) return;
+        const identity = frameIdentity;
+        void products.checkout(id, readyData(me), catalogue.items, current.tab, busy => {
+          mounted?.main.ownerDocument.querySelectorAll<HTMLButtonElement>('[data-action="community-checkout"]').forEach(button => { button.disabled = busy; });
+        }).catch(() => {
+          if (identity === frameIdentity && route().view === 'shop' && route().tab === current.tab)
+            notify(tr('暂时无法发起支付，请稍后再试。', 'Checkout is unavailable. Try again later.'));
+        });
         return;
       }
       case 'community-shop-detail': shopDialog.open(mounted.main.ownerDocument, id, target); return;
@@ -2988,6 +3078,7 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
     if (boardEditor.input(field)) return;
     if (field instanceof HTMLInputElement && bannerEditor.input(field)) return;
     if (field.name === 'q') {
+      if (field.closest('[data-home-search]')) return; // Only submit can leave the current page.
       // Search as the visitor pauses typing; Enter searches at once.
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { if (field.isConnected) void search(field.value); }, 350);
@@ -3227,7 +3318,8 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
       const frameMembers = !viewerFailure && visibleMembers;
       return `<div data-frame-highlights-state="${list.state}" data-frame-board="${ctx.esc(activityBoard)}">` + communityHomeHTML({ t: ctx.t, esc: ctx.esc, icons: ctx.icons,
         summary: identityFailure || summary || loading, list, sort: 'active', members: frameMembers, me: viewerFailure ? null : me, activityBoard,
-        showCompose: !rejected, showTopicCovers: ctx.simpleCompose, teahouseEnabled: ctx.teahouseEnabled })
+        news: { board: rejected ? null : newsBoard(), list: loading },
+        showCompose: !rejected && !communityReaderReadOnly(readyData(me)), showTopicCovers: ctx.simpleCompose, teahouseEnabled: ctx.teahouseEnabled })
         + communityFrameBannersHTML(rejected || (scope === 'vip' && !visibleMembers ? { state: 'error', status: 403, message: '' } : banners.get(scope || 'home') || loading), ctx, scope || 'home') + '</div>';
     },
     // What the header needs (bell, account menu, check-in dot); null until it is read.
@@ -3247,6 +3339,9 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
       main.addEventListener('click', onClick);
       main.addEventListener('submit', onSubmit);
       main.addEventListener('input', onInput);
+      const mastSearch = main.ownerDocument.querySelector('#site-header [data-mast-search]');
+      mastSearch?.addEventListener('submit', onSubmit);
+      mastSearch?.addEventListener('input', onInput);
       main.addEventListener('change', onChange);
       main.addEventListener('input', onPassiveEditing);
       main.addEventListener('change', onPassiveEditing);
@@ -3304,6 +3399,8 @@ export function createCommunityUI({ request = (...args) => fetch(...args), navig
         for (const control of selects.values()) control.dispose();
         selects.clear();
         main.removeEventListener('click', onClick);
+        mastSearch?.removeEventListener('submit', onSubmit);
+        mastSearch?.removeEventListener('input', onInput);
         main.removeEventListener('submit', onSubmit);
         main.removeEventListener('input', onInput);
         main.removeEventListener('change', onChange);

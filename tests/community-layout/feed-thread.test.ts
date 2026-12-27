@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test, type TestContext } from "node:test";
 import { createFeedThread } from "../../src/community-layout/feed-thread.ts";
+import { composeCommunityStyles } from "../../scripts/compose-community-styles.mjs";
+import postcss from "postcss";
 
 interface TestWindow extends Window { MutationObserver: typeof MutationObserver }
 const require = createRequire(import.meta.url);
@@ -17,6 +19,57 @@ function fixture(t: TestContext) {
   t.after(() => { thread.release(); window.close(); });
   return { window, document: window.document, host, thread };
 }
+
+for (const width of [1440, 390]) {
+  test("compact thread spacing preserves reading size and action targets at " + width + "px", async t => {
+    const { window, document, host } = fixture(t);
+    host.querySelector(".community-discussion")!.insertAdjacentHTML("beforeend", '<ol class="community-replies"><li class="community-reply"><div class="community-text">回复正文</div></li></ol>');
+    host.querySelector(".community-actbar button")!.classList.add("community-act");
+    host.querySelector(".community-author-card")!.classList.add("community-card");
+    const css = postcss.parse(await composeCommunityStyles());
+    // JSDOM needs the applicable width rules inlined before computing styles.
+    css.walkAtRules("media", rule => {
+      const max = /^\(max-width:\s*(\d+)px\)$/.exec(rule.params);
+      if (max && width <= Number(max[1])) rule.replaceWith(...rule.nodes!);
+      else rule.remove();
+    });
+    const style = document.createElement("style");
+    style.textContent = css.toString();
+    document.head.append(style);
+    const read = (selector: string) => window.getComputedStyle(host.querySelector(selector)!);
+    assert.equal(read(".community-thread").gap, width === 390 ? "18px" : "21px");
+    assert.equal(read(".community-post-head").gap, "12px");
+    assert.equal(read(".community-discussion").paddingTop, "24px");
+    assert.equal(read(".community-discussion").gap, "12px");
+    assert.equal(read(".community-reply").paddingBlock, "19px");
+    assert.equal(read(".community-author-card").paddingTop, width === 390 ? "16px" : "19px");
+    const body = read(".community-thread > .community-text");
+    assert.deepEqual([body.fontSize, body.lineHeight], width === 390 ? ["16px", "1.9"] : ["17px", "1.95"]);
+    const reply = read(".community-reply .community-text");
+    assert.deepEqual([reply.fontSize, reply.lineHeight], ["16px", "1.85"]);
+    assert.equal(read(".community-actbar .community-act").height, "36px");
+  });
+}
+
+test("hidden previews take no space in new replies and reply edits", async t => {
+  const { document, host } = fixture(t);
+  const css = postcss.parse(await composeCommunityStyles());
+  for (const form of ['community-reply-form', 'community-reply-edit']) {
+    host.innerHTML = `<form class="${form}"><div class="community-editor"><div class="community-ed-preview community-text is-small" hidden></div></div></form>`;
+    const preview = document.querySelector<HTMLElement>('.community-ed-preview')!;
+    const display = () => {
+      let value = '';
+      css.walkDecls('display', decl => {
+        const rule = decl.parent;
+        if (rule?.type === 'rule' && rule.parent?.type === 'root' && rule.selector.includes('community-') && preview.matches(rule.selector)) value = decl.value;
+      });
+      return value;
+    };
+    assert.equal(display(), 'none');
+    preview.hidden = false;
+    assert.equal(display(), 'grid');
+  }
+});
 
 test("thread presents the original author and publication metadata before the title", t => {
   const { host, thread } = fixture(t);

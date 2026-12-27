@@ -3,7 +3,7 @@
 // and moderation cases, and removed when the preview stops. There is no real
 // sign-in here: every visitor is 预览读者 unless the `preview_as` cookie picks
 // another sample member (owner, steward or newbie), for trying each role.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,24 +35,76 @@ export const previewOwnerReaderId = 'ffffffff-ffff-4fff-8fff-fffffffffff8';
 const member = (id) => id === 'owner' ? { kind: 'owner', id: 'owner' } : { kind: 'reader', id };
 const palettes = [['#1c2a4a', '#d9c49c'], ['#3b1f3a', '#e7a9c6'], ['#12343a', '#8fd0c8'], ['#2a2440', '#c9b6f2']];
 
+// Only the visual preview uses the original ink prototype's sample people.
+const inkPeople = {
+  demo: ['见山', '收集一路上的好风景。', 'a7'],
+  linjian: ['知秋', '想把海风画在纸上。', 'a5'],
+  mobai: ['南风有信', '画画，读书，偶尔写几行提示词。', 'a1'],
+  yuanshan: ['陆远', '独立开发者，喜欢好用的小工具。', 'a4'],
+  steward: ['白砚', '读旧书的人。', 'a2'],
+  newbie: ['一只橘子', '正在学动画，常常画猫。', 'a3'],
+  assistant: ['小满', '爱山，也爱拍照。', 'a6'],
+  general: ['月球来信', '关注开源模型和数字艺术。', 'a8'],
+};
+const inkFile = key => fileURLToPath(new URL(key === 'hero' ? '../../public/assets/community/ink-landscape.webp' : `ink-${key}.webp`, import.meta.url));
+
 // A soft gradient poster, re-encoded like a real upload (full size and thumbnail).
-async function demoImage(directory, uploader, index, store, sourceFile = null) {
+async function demoImage(directory, uploader, index, store, sourceFile = null, purpose = 'content', frameReady = false) {
   const [from, to] = palettes[index % palettes.length];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="1200" height="1500" fill="url(#g)"/><circle cx="${300 + (index % 4) * 220}" cy="520" r="260" fill="#fff6e0" fill-opacity="0.18"/></svg>`;
   const source = sourceFile ? sharp(sourceFile) : sharp(Buffer.from(svg));
   const id = randomUUID();
   mkdirSync(resolve(directory, 'uploads'), { recursive: true });
-  const full = await source.clone().resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true });
-  writeFileSync(resolve(directory, 'uploads', `community-image-${id}.webp`), full.data);
+  const file = resolve(directory, 'uploads', `community-image-${id}.webp`);
+  // The original WebP fixtures already contain the final artwork.
+  const { width, height } = sourceFile ? await source.metadata() : await source.clone().webp({ quality: 82 }).toFile(file);
+  if (sourceFile) copyFileSync(sourceFile, file);
   writeFileSync(resolve(directory, 'uploads', `community-thumb-${id}.webp`), await source.clone().resize(480, 480, { fit: 'cover' }).webp({ quality: 76 }).toBuffer());
-  store.addImage({ id, uploader, width: full.info.width, height: full.info.height });
+  store.addImage({ id, uploader, width, height, purpose, frameReady });
   return id;
+}
+
+async function seedInkShop(store, directory) {
+  // The card variants use ordinary stock, limits and inventory. Keep the
+  // separate built-in products available for exercising the original flows.
+  const goods = [
+    ['frame1', '松间明月', 'look', 88, 35, '头像框。兑换后立即佩戴，也可以在个人主页随时取下。', 'frame'],
+    ['hero', '山海行旅 · 壁纸集', 'digital', 36, 200, '一幅山海长卷，适合做电脑桌面。'],
+    ['badge', '补签卡（示例）', 'card', 30, 86, '补回最近七天错过的一天。每月限兑两张。', 'makeup'],
+    ['desk', '拾页 · 灵感笔记本', 'goods', 160, 8, '裸脊线装，内页用米白色书写纸。本地模拟发货。'],
+    ['frame2', '星轨', 'look', 120, 28, '星轨系列头像框。兑换后自动佩戴。', 'frame'],
+    ['art', '蓝调时刻 · 插画', 'digital', 24, 50, '个人收藏用的蓝调插画。'],
+    ['frame3', '浮光', 'look', 100, 11, '浮光系列头像框。兑换后可以在个人主页里更换。', 'frame'],
+    ['photo', '远行 · 风景明信片', 'goods', 68, 6, '一张来自旅途的明信片。本地模拟发货。'],
+    ['fox', '推荐卡（示例）', 'card', 200, 12, '在作品展廊或工具资源推荐自己的帖子 24 小时。每月限兑两张。', 'pin'],
+    ['night', '高亮卡（示例）', 'card', 60, 28, '让自己发布的一篇帖子在列表中高亮标题，持续三天。', 'highlight'],
+  ];
+  const ids = await Promise.all(goods.map(async ([key, name, cat, price, stock, description, kind], index) => {
+    const image = await demoImage(directory, member('owner'), index, store, inkFile(key), 'shop', kind === 'frame');
+    const limited = kind === 'makeup' || kind === 'pin';
+    return store.economy.saveItem(null, { name, cat, kind, price, stock, description, image, active: true,
+      limitPer: limited ? 'month' : null, limitN: limited ? 2 : null, minLevel: kind === 'pin' ? 1 : 0, minDays: 0,
+      delivery: cat === 'digital' ? `本地演示原图：/api/community/images/${image}.webp` : '', note: '' });
+  }));
+  // The preview only changes presentation order. Re-read the actual catalogue
+  // on each request so stock, availability and permissions remain live.
+  const positions = new Map(ids.map((id, index) => [id, index]));
+  const catalogue = store.economy.catalogue;
+  store.economy.catalogue = (...args) => {
+    const result = catalogue(...args);
+    result.items.sort((a, b) => (positions.get(a.id) ?? ids.length) - (positions.get(b.id) ?? ids.length));
+    return result;
+  };
 }
 
 export async function createCommunityDemo({ simplePosting = true, visualDemo = false, newsDemo = false, invitationsDemo = false, teahouseDemo = false, managementDemo = false } = {}) {
   const people = { ...basePeople, ...(teahouseDemo ? {
     assistantvip: { name: '协助会员', uid: '10011', vip: true, days: 120, bio: '本地有效 VIP 协管，只以普通会员身份进入茶室。', level: 2 },
   } : {}) };
+  if (visualDemo) {
+    for (const [id, [name, bio]] of Object.entries(inkPeople)) people[id] = { ...people[id], name, bio };
+    people.demo.vip = true;
+  }
   const directory = mkdtempSync(resolve(tmpdir(), 'sansphase-community-preview-'));
   new DatabaseSync(resolve(directory, 'content.db')).close();
   await migrateCommunity(directory);
@@ -61,6 +113,17 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
   const profilePeople = { ...people, [previewOwnerReaderId]: { name: '無相·个人', uid: '10008', vip: true, days: 0, bio: '这是我的个人资料。', ownerReader: true } };
   const profiles = createCommunityPreviewProfile(directory, profilePeople, { ownerReaderId: previewOwnerReaderId });
   const store = createCommunityStore(directory, { previewCatalog: true, queueFile: profiles.queueFile });
+  if (visualDemo) {
+    mkdirSync(resolve(directory, 'uploads'), { recursive: true });
+    for (const [id, [, , key]] of Object.entries(inkPeople)) {
+      const avatar = randomUUID();
+      copyFileSync(inkFile(key), resolve(directory, 'uploads', `reader-avatar-${avatar}.webp`));
+      profiles.publicRow(id).avatar = avatar;
+    }
+    const boards = store.boards.catalog();
+    store.boards.reorder(['showcase', ...boards.items.map(board => board.id).filter(id => id !== 'showcase')], member('owner'), boards.version);
+    await seedInkShop(store, directory);
+  }
   const now = Date.now();
   const at = (minutesAgo) => new Date(now - minutesAgo * 60000).toISOString();
   if (newsDemo) {
@@ -72,13 +135,12 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
       body: '这是本地演示资讯，仅用于检查标题、卡片密度和发布时间，不会发布到线上。', now: at([5, 90, 420, 1500, 3000, 5000][index]) }));
   }
   const joinedDays = id => id === previewOwnerReaderId ? 0 : visualDemo && id === 'demo' ? 180 : visualDemo && id === 'linjian' ? 500 : people[id].days;
+  const posters = ['fox', 'art', 'photo', 'desk'];
   const images = async (author, count, offset) => {
     const ids = [];
     for (let i = 0; i < count; i++) {
-      const source = visualDemo ? (offset + i) % 2
-        ? new URL('../../src/vendor/user-space-assets/blog-space.png', import.meta.url)
-        : new URL('../../public/assets/community/atlas-space.webp', import.meta.url) : null;
-      ids.push(await demoImage(directory, member(author), offset + i, store, source ? fileURLToPath(source) : null));
+      const source = visualDemo ? inkFile(posters[(offset + i) % posters.length]) : null;
+      ids.push(await demoImage(directory, member(author), offset + i, store, source));
     }
     return ids;
   };
@@ -100,24 +162,24 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
   const open = store.createTopic({ board: 'qa', author: member('demo'), title: 'Flux 的 LoRA 训练，显存 12G 够吗？',
     body: '手上是一张 4070 Ti，12G 显存。想训一个自己画风的 LoRA，大概 30 张图。\n\n- 需要开哪些省显存的选项？\n- batch size 设多少合适？', tags: ['本地模型', '新手'], bounty: 20, now: at(40) }).id;
   const linjianOpenReply = reply(open, 'linjian', '12G 可以，打开梯度检查点，batch size 1，分辨率先用 768。', 25);
-  const work = store.createTopic({ board: 'showcase', author: member('mobai'), title: visualDemo ? '星云之间：深空影像与构图练习' : '用 AI 做了一套节气海报',
-    body: visualDemo ? '最近整理的一组宇宙影像练习。尝试用冷暖光线建立空间层次，让星云与深空保持自然的明暗关系。欢迎交流构图和色彩的处理。' : '二十四节气做了前六张，底图是生成的，排版和字体是手调的。欢迎提意见。', tags: ['Midjourney', '提示词'],
-    images: await images('mobai', 3, 0), meta: { tools: 'Midjourney · Figma', model: 'Midjourney v7', usage: '个人创作，不可商用', prompt: 'solar terms poster, ink wash texture, gold foil accents, minimal layout --ar 4:5 --style raw', promptMode: 'paid', price: 20 }, now: at(600) }).id;
-  const linjianWorkReply = reply(work, 'linjian', '立春那张的配色很好看。', 580);
+  const work = store.createTopic({ board: 'showcase', author: member('mobai'), title: visualDemo ? '我用 AI 画了《山海经》里的九尾狐' : '用 AI 做了一套节气海报',
+    body: visualDemo ? '试着把传统水墨和现代插画融合在一起，记录这次从草图到成稿的过程。\n\n起初，我让九条尾巴均匀散开。画了几版，狐狸总像一朵过分规整的花。后来把尾巴分成三组，一组压在身体下方，两组顺着山势向上生长，画面终于有了风。' : '二十四节气做了前六张，底图是生成的，排版和字体是手调的。欢迎提意见。', tags: ['Midjourney', '提示词'],
+    images: await images('mobai', visualDemo ? 1 : 3, 0), meta: { tools: 'Midjourney · Figma', model: 'Midjourney v7', usage: '个人创作，不可商用', prompt: visualDemo ? '青丘山，九尾白狐，青绿山水，朱砂点染。' : 'solar terms poster, ink wash texture, gold foil accents, minimal layout --ar 4:5 --style raw', promptMode: 'paid', price: 20 }, now: at(visualDemo ? 12 : 600) }).id;
+  const linjianWorkReply = reply(work, 'linjian', visualDemo ? '青绿色里的一点朱红恰到好处。' : '立春那张的配色很好看。', visualDemo ? 11 : 580);
   const tool = store.createTopic({ board: 'tools', author: member('yuanshan'), title: '推荐一个本地跑的语音转文字工具',
     body: '最近在用 whisper.cpp，M 系列芯片上速度很快，中文识别也够用。开源免费，适合整理录音和课程。', tags: ['本地模型', '效率'],
     resource: { url: 'https://github.com/ggerganov/whisper.cpp', kind: '软件', price: '免费', platform: 'macOS · Windows · Linux' }, now: at(1500) }).id;
   const moment = store.createTopic({ board: 'moments', author: member('linjian'), title: '', body: '今天终于把第一个 Agent 跑通了。从读文档到跑通用了三个晚上，最大的收获是：先把任务拆小。',
     tags: ['Claude'], images: await images('linjian', 1, 3), now: at(60) }).id;
-  const demoWork = store.createTopic({ board: 'showcase', author: member('demo'), title: '我的第一套星空工作流', body: '用本地模型做了一组星空练习，记录参数和失败的尝试。', tags: ['工作流'], images: await images('demo', 1, 8),
+  const demoWork = store.createTopic({ board: 'showcase', author: member('demo'), title: '我的第一套星空工作流', body: '用本地模型做了一组星空练习，记录参数和失败的尝试。', tags: ['工作流'], images: visualDemo ? [await demoImage(directory, member('demo'), 0, store, inkFile('night'))] : await images('demo', 1, 1),
     meta: { tools: 'ComfyUI', model: 'SDXL', usage: '个人创作，不可商用', prompt: '', promptMode: 'public', price: 0 }, now: at(80) }).id;
   store.economy.redeem(member('demo'), 'card-pin', { level: 2, owner: false, joinedAt: at(people.demo.days * 24 * 60), now });
   store.economy.paidPin(demoWork, member('demo'), now - 15 * 60000);
   store.createTopic({ board: 'meta', author: member('owner'), title: '社区开放测试：先读一下社区公约',
     body: '这是本地预览里的示例帖子。发帖、回复、点赞、收藏、签到、兑换都可以试，数据会在预览停止后清除。\n\n觉得处理错了，可以在站务反馈里申诉。', tags: ['新手'], pin: true, now: at(2400) }).id;
   store.createTopic({ board: 'vip', author: member('mobai'), title: '会员茶室：这个月想一起做一个小项目吗', body: '比如每人做一张同主题的海报，月底一起发到作品展廊。', now: at(300) });
-  store.createTopic({ board: 'showcase', author: member('linjian'), title: visualDemo ? '银蓝星云的色彩练习' : '水墨风格的猫', body: visualDemo ? '控制亮部的面积，用银蓝色保留星云的层次。素材来自项目已有影像，仅用于这次本地视觉演示。' : '', tags: ['Stable Diffusion'], images: await images('linjian', 2, 1),
-    meta: { tools: 'Stable Diffusion · Krita', model: 'SDXL', usage: '可商用', prompt: 'a cat, ink wash painting, negative space', promptMode: 'public', price: 0 }, now: at(900) });
+  const mountain = store.createTopic({ board: 'showcase', author: member('linjian'), title: visualDemo ? '走过雪山的阴影，光就在对面' : '水墨风格的猫', body: visualDemo ? '清晨六点出发，沿着山脊走了三个小时，等到了这一刻。' : '', tags: ['Stable Diffusion'], images: await images('linjian', visualDemo ? 1 : 2, visualDemo ? 2 : 1),
+    meta: { tools: 'Stable Diffusion · Krita', model: 'SDXL', usage: '可商用', prompt: visualDemo ? 'snow mountains at sunrise' : 'a cat, ink wash painting, negative space', promptMode: 'public', price: 0 }, now: at(900) }).id;
   // Keep the preview levels honest with a real public catalogue and ordinary
   // interactions, rather than direct level writes or numbered filler replies.
   const progressSpecs = [
@@ -139,7 +201,10 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
   const progressTopics = await Promise.all(progressSpecs.map(async ([board, title, body, author], i) => store.createTopic({ board, author: member(author), title, body, tags: ['预览'], images: visualDemo && board === 'showcase' ? await images(author, 1, i) : [], now: at(2300 + i) }).id));
   const publicTopics = [question, open, work, tool, moment, demoWork, ...progressTopics];
   const linjianReplyTopics = new Set([open, tool, demoWork, ...progressTopics.slice(5, 10), progressTopics[10]]);
-  for (const topicId of publicTopics) reply(topicId, linjianReplyTopics.has(topicId) ? 'linjian' : 'demo', '我也遇到过类似情况，先记录下来，之后按这个方向试试。', 2100);
+  for (const topicId of publicTopics) {
+    if (visualDemo && topicId === work) reply(work, 'demo', '像是从书页里走出来的一样。', 10);
+    else reply(topicId, linjianReplyTopics.has(topicId) ? 'linjian' : 'demo', '我也遇到过类似情况，先记录下来，之后按这个方向试试。', 2100);
+  }
   // Visits are recorded on separate Beijing days; views cover twenty public
   // topics for the members whose preview levels should be visible.
   for (const [id, days] of [['demo', 15], ['linjian', 40], ['mobai', 15], ['yuanshan', 3]]) {
@@ -171,17 +236,16 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
   store.thank({ kind: 'reply', id: answer }, member('linjian'), member('yuanshan'), at(115));
   store.economy.unlock(work, member('linjian'), 20, member('mobai'), now - 400 * 60000);
   store.setFeatured(work, true, { actor: member('owner'), now: at(500) });
-  if (visualDemo) store.setFeatured(demoWork, true, { actor: member('owner'), now: at(490) });
   store.members.follow(member('linjian'), member('demo'), true, at(70));
   store.members.follow(member('demo'), member('mobai'), true, at(800));
 
   // 预览读者 checked in for the last six days (today earns +1), wears the gold frame and has a make-up card.
-  for (let d = 6; d >= 1; d--) store.economy.checkin(member('demo'), { now: now - d * 86400e3 });
+  for (let d = visualDemo ? 5 : 6; d >= 1; d--) store.economy.checkin(member('demo'), { now: now - d * 86400e3 });
   for (const [id, minutes] of [['linjian', 3], ['mobai', 7], ['steward', 12]]) store.economy.checkin(member(id), { vip: people[id].vip, now: now - minutes * 60000 });
   if (visualDemo) {
     // Simulated attendance is passed through the real policy and the existing
     // check-in operation. No fixture writes pretend an unearned tier is earned.
-    for (const [id, days, end] of [['demo', 100, 1], ['linjian', 364, 1]]) {
+    for (const [id, days, end] of [['demo', 101, 7], ['linjian', 364, 1]]) {
       const author = member(id);
       store.members.badgeState(author, { now, joinedAt: at(joinedDays(id) * 24 * 60) });
       for (let d = days; d >= end; d--) {
@@ -193,6 +257,7 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
   }
   const context = (id) => ({ level: people[id].level ?? 1, owner: false, joinedAt: at(people[id].days * 24 * 60), now });
   store.economy.redeem(member('demo'), 'frame-gold', context('demo'));
+  if (visualDemo) store.economy.equip(member('demo'), 'frame', null);
   store.economy.redeem(member('demo'), 'card-makeup', context('demo'));
   store.economy.redeem(member('linjian'), 'color-aurora', context('linjian'));
   store.economy.redeem(member('linjian'), 'cover-aurora', context('linjian'));
@@ -243,6 +308,33 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
   // while homepage and board banners remain independently managed selections.
   const bannerAccess = { actor: member('owner'), browsingAsReader: false, canSeeBoard: () => true };
   for (const scope of ['home', ...communityBoards.map(board => board.id)]) {
+    if (scope === 'home' && visualDemo) {
+      const paper = store.createTopic({ board: 'meta', author: member('owner'), title: '以 AI 为笔，重绘《山海经》中的异兽',
+        body: '这周一起读《山海经》。一只兽、一棵树，或者一段没有人走过的山路，都可以成为创作的起点。欢迎在作品展廊分享你的成稿，也留一句让你停下来的原文。', now: at(1430) }).id;
+      const notes = store.createTopic({ board: 'tools', author: member('yuanshan'), title: '我的 Obsidian + Claude 知识库工作流',
+        body: '用一周时间整理了散落在各处的笔记，分享一套可以每天坚持的轻量流程。\n\n我把每天新收到的东西先放进收件箱，每一条只记三件事，出处、想保留的原句，以及自己为什么想留下它。', tags: ['Claude', '工作流', '效率'], images: await images('yuanshan', 1, 3),
+        resource: { url: 'https://obsidian.md/', kind: '软件', price: '免费', platform: 'macOS · Windows · Linux' }, now: at(38) }).id;
+      const sea = store.createTopic({ board: 'showcase', author: member('linjian'), title: '风从海上来，一组夏日感的插画练习',
+        body: '想画出被阳光晒透的浪花，试了试用木刻的线条去表现海水。\n\n这次从一小块浪花开始画。浅色的线条要跟着水走，深色的线条留给浪的背面。最后补上一面红帆，才有了可以用来对比的大小。',
+        tags: ['Midjourney', '可商用'], images: await images('linjian', 1, 1), now: at(80) }).id;
+      store.setFeatured(sea, true, { actor: member('owner'), now: at(70) });
+      store.setFeatured(notes, true, { actor: member('owner'), now: at(25) });
+      reply(work, 'steward', '尾巴的走向和远处的山脊连在了一起，这个细节好喜欢。', 9);
+      reply(work, 'mobai', '谢谢！最初整座山都是红的，后来一点点减了下来。', 8);
+      reply(notes, 'assistant', '收件箱的思路很适合我。', 36);
+      reply(notes, 'newbie', '试过用标签代替目录吗？', 35);
+      reply(notes, 'yuanshan', '试过，现在我只用标签标记进度。', 34);
+      reply(sea, 'mobai', '海浪的线条很有节奏。', 75);
+      reply(sea, 'steward', '这艘小船很有故事。', 74);
+      store.bookmark(notes, member('demo'), true, at(30));
+      store.bookmark(sea, member('demo'), true, at(65));
+      store.banners.replace(scope, store.banners.get(scope, bannerAccess.canSeeBoard).version, [
+        { topicId: paper, title: '山海有灵', cover: null },
+        { topicId: sea, title: '云端漫游', cover: null },
+        { topicId: mountain, title: '山海见雪', cover: null },
+      ], bannerAccess);
+      continue;
+    }
     const rows = store.listTopics({ ...(scope === 'home' ? {} : { board: scope }), sort: 'active', page: 1, pageSize: 20 }).items.filter(topic => scope !== 'home' || topic.board !== 'vip');
     const pinned = rows.filter(topic => topic.pinned).slice(0, 5);
     const chosen = [...pinned, ...rows.filter(topic => !topic.pinned && topic.featured && topic.thumbs.length).slice(0, Math.min(2, 5 - pinned.length))];
@@ -273,6 +365,10 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
     const topic = store.createTopic({ board: 'chat', author: member('linjian'), title: '本地邀请审核示例', body: '这是一条用于演示邀请审核奖励的模拟帖子。',
       referral: invitationRows.get('linjian'), now: at(20) });
     store.approveTopic(topic.id, at(10), invitationRows.get('linjian'));
+  }
+  if (visualDemo) {
+    const remaining = 368 - store.ledger.balance(member('demo'));
+    if (remaining > 0) store.ledger.credit(member('demo'), remaining, 'initial', null, at(60 * 24 * 20));
   }
   const serviceFor = (siteOrigin) => createCommunityService({
     store, siteOrigin, directory, ownerId: 'owner', simplePosting, profile: profiles.access, drainFileQueue: profiles.drainFileQueue,
@@ -309,6 +405,8 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
     words: ['赌博'],
   });
   return {
+    // The integrated preview owns this room for the same lifetime as its sample accounts.
+    teahouseDirectory: resolve(directory, 'teahouse'),
     invitationEligible: code => invitationsDemo && [...invitationCodes.values()].includes(code),
     // The preview may be opened as 127.0.0.1 or localhost; writes still
     // require the page's own origin, as in production.

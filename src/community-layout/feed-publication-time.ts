@@ -42,7 +42,7 @@ export function createFeedPublicationTime(host: HTMLElement): { sync: () => void
         let label: string, title: string;
         try {
           const relative = relativeTime(createdAt, Date.now(), t);
-          label = english ? `Published ${relative}` : `${relative}发布`;
+          label = topic.closest("[data-feed-index]") ? relative : english ? `Published ${relative}` : `${relative}发布`;
           title = `${beijingTime(createdAt, true)} ${english ? "(Beijing time)" : "（北京时间）"}`;
         } catch { continue; }
         seen.add(time);

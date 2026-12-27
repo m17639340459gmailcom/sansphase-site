@@ -11,6 +11,19 @@ const topic = (id: string, extra: Partial<CommunityTopic> = {}): CommunityTopic 
 const summary: CommunityLoad<CommunitySummary> = { state: 'ready', data: { total: 0, repliesToday: 0, checkinsToday: 0, boards: {}, tags: {}, hot: [] } };
 const listing = (items: CommunityTopic[], total = items.length): CommunityLoad<CommunityListing> => ({ state: 'ready', data: { items, total, page: 1, pageSize: 6 } });
 
+test('the image feed follows the first community prototype with concise summaries and post actions', () => {
+  const entry = topic('fox', { board: 'showcase', featured: true, views: 1253, excerpt: '展示摘要。\n\n不展开正文。', tags: ['ComfyUI'] });
+  const { window } = new JSDOM(communityHomeHTML({ ...common, showTopicCovers: true, members: true, summary, list: listing([entry]), sort: 'curated' }));
+  try {
+    const doc = window.document;
+    assert.equal(doc.querySelector('.community-sort-tabs button')?.textContent, '推荐');
+    assert.equal(doc.querySelector('.community-topic-excerpt')?.textContent, '展示摘要。');
+    assert.equal(doc.querySelector('.community-topic h3')?.textContent, '讨论 fox');
+    assert.match(doc.querySelector('.community-topic-replies')!.textContent!, /1,253/);
+    assert.ok(doc.querySelector('.community-topic [data-action="community-bookmark"]'));
+  } finally { window.close(); }
+});
+
 test('one curated entry precedes newest, latest replies and following, while legacy API sorts stay valid', () => {
   assert.deepEqual(communitySorts.map(([sort, zh]) => [sort, zh]), [['curated', '精选'], ['newest', '最新发布'], ['active', '最新回复'], ['following', '关注']]);
   for (const sort of ['curated', 'newest', 'active', 'following', 'hot', 'featured']) assert.equal(isCommunitySort(sort), true, sort);
@@ -51,6 +64,32 @@ test('curated is a six-row ordered board with safe titles and real metadata inst
     assert.equal(board.querySelectorAll('.community-curated-featured').length, 1);
     assert.equal(dom.window.document.querySelector('[data-action="community-more"]')!.textContent, '查看更多');
   } finally { dom.window.close(); }
+});
+
+test('the photo feed uses real topic previews for curated as well as newest without changing order or pagination', () => {
+  const items = [topic('one', { featured: true, thumbs: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'], excerpt: '图文摘要 <img src=x onerror=alert(1)>' }), topic('two')];
+  const dom = new JSDOM(communityHomeHTML({ ...common, summary, list: listing(items, 9), sort: 'curated', members: false, showTopicCovers: true }));
+  try {
+    const page = dom.window.document;
+    assert.deepEqual([...page.querySelectorAll('.community-curated-list .community-topic h3 a')].map(link => link.getAttribute('href')), ['#/post/one', '#/post/two']);
+    assert.equal(page.querySelectorAll('.community-results .community-topic-thumbs img').length, 1);
+    assert.equal(page.querySelector('.community-results .community-topic-thumbs')?.getAttribute('href'), '#/post/one');
+    assert.match(page.querySelector('.community-topic-excerpt')!.textContent!, /图文摘要/);
+    assert.equal(page.querySelector('img[src=x], [onerror]'), null);
+    assert.equal(page.querySelectorAll('.community-topic-replies').length, 2);
+    assert.ok(page.querySelector('[data-action="community-more"]'));
+  } finally { dom.window.close(); }
+});
+
+test('the creator rail only links distinct visible authors in this board, never hidden VIP entries', () => {
+  const hot = [topic('one'), topic('two'), topic('private', { board: 'vip', author: { name: 'private', uid: '10002', role: 'reader' } })];
+  const render = (activityBoard: string) => new JSDOM(communityHomeHTML({ ...common, summary: { state: 'ready', data: { total: 3, repliesToday: 0, checkinsToday: 0, boards: {}, tags: {}, hot } }, list: listing([]), sort: 'curated', members: false, showTopicCovers: true, activityBoard }));
+  const board = render('qa'), locked = render('vip');
+  try {
+    assert.equal(board.window.document.querySelectorAll('.community-creators li').length, 1);
+    assert.equal(board.window.document.querySelector('.community-creators .community-uname')?.textContent, '作者');
+    assert.equal(locked.window.document.querySelector('.community-creators'), null);
+  } finally { board.window.close(); locked.window.close(); }
 });
 
 test('curated board and tag pages retain ordinary post images and excerpts while the home ranking stays compact', () => {

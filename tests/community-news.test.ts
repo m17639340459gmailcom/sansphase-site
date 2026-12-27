@@ -73,6 +73,18 @@ test('ready news uses at most six compact rows with real board links and keeps a
   } finally { x.close(); }
 });
 
+test('illustrated home pins just the first visible published result from the verified board', () => {
+  const items = [topic('wrong', { board: 'tools' }), topic('pending', { pending: true }), topic('hidden', { hidden: true }),
+    topic('latest'), topic('older', { pinned: true, featured: true, likes: 12345 })];
+  const x = documentFor(communityNewsHTML({ ...common, showTopicCovers: true, board: news, list: listing(items) }));
+  try {
+    assert.deepEqual([...x.document.querySelectorAll<HTMLElement>('.community-news-row')].map(row => row.dataset.topicId), ['latest']);
+    assert.equal(x.document.querySelector('.community-news-rank, .community-news-sub'), null);
+    assert.equal(x.document.querySelector('.community-news-author')?.getAttribute('href'), '#/community/u/10001');
+    assert.equal(x.document.querySelector('.community-news-time')?.textContent, '2026/10/09 12:20');
+  } finally { x.close(); }
+});
+
 test('news refuses unrelated-board rows instead of filling missing AI news with other community posts', () => {
   const x = documentFor(communityNewsHTML({ ...common, board: news, list: listing([topic('foreign', { board: 'tools', title: '不可代入的工具帖子' }), topic('actual')]) }));
   try {

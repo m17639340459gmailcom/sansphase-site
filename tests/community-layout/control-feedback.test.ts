@@ -11,8 +11,8 @@ const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
 };
 const light = 'body.community-open:is(.community-frame-open, .community-management-open)[data-community-theme="light"]';
 const palettes = {
-  light: { fill: 'rgb(220, 199, 163)', ink: 'rgb(87, 66, 33)', edge: 'rgb(147, 113, 73)' },
-  dark: { fill: 'rgb(58, 73, 96)', ink: 'rgb(240, 223, 190)', edge: 'rgb(186, 161, 111)' },
+  light: { fill: 'rgb(247, 234, 227)', ink: 'rgb(183, 60, 40)', edge: 'rgb(183, 60, 40)' },
+  dark: { fill: 'rgb(66, 47, 43)', ink: 'rgb(241, 130, 104)', edge: 'rgb(241, 130, 104)' },
 };
 
 async function fixture(theme: keyof typeof palettes, content: string, includeFoundation = false, workspace: 'frame' | 'management' = 'frame') {
@@ -20,7 +20,7 @@ async function fixture(theme: keyof typeof palettes, content: string, includeFou
   const source = [includeFoundation ? await readFile(new URL('../../src/styles-foundation.css', import.meta.url), 'utf8') : '', await composeCommunityStyles()].join('\n');
   postcss.parse(source).walkRules(rule => {
     if (rule.parent?.type !== 'root') return;
-    if (![...(includeFoundation ? [':root'] : []), 'body.community-open', 'body.community-open:is(.community-frame-open, .community-management-open)', ...(theme === 'light' ? [light] : [])].includes(rule.selector)) return;
+    if (![...(includeFoundation ? [':root'] : []), 'body.community-open', 'body.community-open:is(.community-frame-open, .community-management-open)', ...(theme === 'light' ? [light] : []), ...(workspace === 'frame' ? ['body.community-open.community-frame-open', ...(theme === 'light' ? ['body.community-open.community-frame-open[data-community-theme="light"]'] : []), 'body.community-open.community-frame-open[data-community-theme]'] : [])].includes(rule.selector)) return;
     rule.walkDecls(d => { if (d.prop.startsWith('--')) tokens.set(d.prop, d.value); });
   });
   // JSDOM does not resolve inherited custom properties; use the corresponding
@@ -109,6 +109,19 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('compact composer trims field spacing without shrinking the title or publish button', async () => {
+  const composer = communityComposeHTML({ board: 'showcase', members: false, simple: true, t: zh => zh, esc: String });
+  const { window, style } = await fixture('light', composer);
+  const computed = (selector: string) => style(window.document.querySelector(selector)!);
+  try {
+    assert.equal(computed('.community-compose').gap, '14px');
+    assert.equal(computed('.community-compose-extras').paddingTop, '14px');
+    assert.equal(computed('.community-compose-extras > div').gap, '15px');
+    assert.equal(computed('input[name="title"]').minHeight, '54px');
+    assert.equal(computed('.community-form-actions button[type="submit"]').minHeight, '42px');
+  } finally { window.close(); }
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: prompt modes and tags show a persistent selection and clear after deselecting`, async () => {
     const composer = communityComposeHTML({ board: 'showcase', members: false, simple: true, t: zh => zh, esc: String });
@@ -157,8 +170,17 @@ for (const theme of ['light', 'dark'] as const) {
         <fieldset class="community-radio-list"><label data-case="report"><input type="radio" checked>举报原因</label></fieldset>
       </section>`);
     try {
-      assert.match(style(window.document.querySelector('.community-post-menu')!).backgroundImage, /linear-gradient/, 'the menu surface follows the page appearance instead of keeping a dark fill');
+      assert.equal(style(window.document.querySelector('.community-post-menu')!).backgroundColor, theme === 'light' ? 'rgb(255, 254, 250)' : 'rgb(31, 35, 38)', 'the menu follows the paper and charcoal themes');
       for (const chosen of window.document.querySelectorAll<HTMLElement>('[data-case]')) {
+        if (chosen.dataset.case === 'sort') {
+          assert.equal(style(chosen).backgroundColor, 'rgba(0, 0, 0, 0)');
+          assert.equal(style(chosen).fontWeight, '650', 'the selected tab uses the approved feed weight');
+          const active = style(chosen).color;
+          assert.equal(active, theme === 'light' ? 'rgb(36, 36, 34)' : 'rgb(236, 234, 228)');
+          chosen.classList.add('test-hover');
+          assert.equal(style(chosen).color, active);
+          continue;
+        }
         assert.equal(style(chosen).backgroundColor, palettes[theme].fill, `${chosen.dataset.case} keeps its active fill`);
         assert.equal(style(chosen).color, palettes[theme].ink);
         chosen.classList.add('test-hover');
@@ -178,11 +200,11 @@ for (const theme of ['light', 'dark'] as const) {
       <span class="community-feed-byline"><span class="community-who"><a class="community-uname">彩色昵称</a></span></span>
     </section>`);
     try {
-      assert.equal(tokens.get('--header-h'), '72px');
+      assert.equal(tokens.get('--header-h'), '68px');
       for (const [name, width] of [['button', '18px'], ['bell', '20px'], ['menu', '20px'], ['action', '22px'], ['board', '24px'], ['search', '18px']]) {
         assert.equal(style(window.document.querySelector(`[data-case="${name}"]`)!).width, width, `${name} matches the common scale`);
       }
-      assert.equal(style(window.document.querySelector('.community-uname')!).fontSize, '16px');
+      assert.equal(style(window.document.querySelector('.community-uname')!).fontSize, '13px');
       assert.equal(style(window.document.querySelector('.community-ck-pill .community-button')!).height, '36px');
     } finally { window.close(); }
   });

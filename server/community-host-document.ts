@@ -9,7 +9,7 @@ export function communityHostDocument(html: string, modules: readonly string[] =
     .map(href => `<link rel="modulepreload" href="${href}"${base === './' ? '' : ' crossorigin="anonymous"'}>`).join('');
   return html
     .replace(/<link\b[^>]*>/g, tag => /\brel="stylesheet"/.test(tag) && /\bhref="[^"?]*\/cosmos\.bundle\.css(?:\?[^\"]*)?"/.test(tag) ? '' : tag)
-    .replace(/(<meta\b[^>]*\bname="theme-color"[^>]*\bcontent=")[^"]*(")/, '$1#e8e2d6$2')
+    .replace(/(<meta\b[^>]*\bname="theme-color"[^>]*\bcontent=")[^"]*(")/, '$1#faf9f6$2')
     .replace('</head>', `${stylesheet}${preloads}</head>`)
     .replace(/<body\b/, '<body data-community-only="true" data-community-boot="pending" data-community-theme="light"');
 }

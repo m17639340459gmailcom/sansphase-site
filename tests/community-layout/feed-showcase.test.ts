@@ -16,17 +16,81 @@ const config = (scope: string, items = '', state = 'ready') => `<div data-frame-
 const pinned = (id: string) => `<div class="community-topics"><article class="community-topic is-pinned"><div class="community-topic-main"><h3><a href="#/post/${id}">自动置顶${id}</a></h3><a class="community-topic-board" href="#/community/boards/qa">学习问答</a></div></article></div>`;
 const common: Common = { t: zh => zh, esc: value => escape(String(value ?? '')) };
 
+test('a custom editorial heading keeps the authorized topic title as plain text and tracks the visible slide', () => {
+  const data: CommunityBannerConfig = { scope: 'home', version: 1, items: [
+    { topicId: 'a', board: 'meta', title: '山海有灵', topicTitle: '<b>重绘山海</b>', cover: null },
+    { topicId: 'b', board: 'qa', title: '', topicTitle: '问答推荐', cover: null },
+  ] };
+  const { window } = new JSDOM(`<main></main><div id="source">${communityFrameBannersHTML({ state: 'ready', data }, common)}</div>`, { url: 'https://community.sansphase.com/' });
+  const host = window.document.querySelector('main')!;
+  const showcase = createSharedFeedShowcase(host);
+  try {
+    const clock = carouselClock(window);
+    showcase.sync(window.document.getElementById('source')!, false);
+    assert.equal(host.querySelector('.community-feed-showcase-title.is-ink')?.textContent, '山海有灵');
+    assert.equal(host.querySelector('.community-feed-showcase-meta')?.textContent, '<b>重绘山海</b>');
+    assert.equal(host.querySelector('.community-feed-showcase-meta b'), null);
+    const track = host.querySelector<HTMLElement>('.community-feed-showcase-track')!;
+    assert.match(track.children[0].textContent!, /本周专题.*查看专题/);
+    assert.match(track.children[1].textContent!, /社区推荐.*查看帖子/);
+    const [prev, next] = host.querySelectorAll<HTMLButtonElement>('.community-feed-showcase-controls button');
+    assert.equal(prev.getAttribute('aria-label'), '上一张');
+    assert.equal(next.getAttribute('aria-label'), '下一张');
+    prev.click();
+    assert.equal(track.scrollLeft, 640, 'previous wraps to the last recommendation');
+    next.click();
+    assert.equal(track.scrollLeft, 0, 'next wraps back to the first recommendation');
+    const dots = host.querySelectorAll<HTMLButtonElement>('.community-feed-showcase-dots button');
+    assert.equal(dots.length, 2);
+    assert.equal(dots[0].getAttribute('aria-current'), 'true');
+    assert.equal(dots[1].getAttribute('aria-label'), '切换到第 2 张');
+    clock.tick();
+    assert.equal(track.scrollLeft, 640);
+    assert.equal(dots[1].getAttribute('aria-current'), 'true');
+    dots[0].click();
+    assert.equal(track.scrollLeft, 0);
+    assert.equal(host.querySelector('.community-feed-showcase-dots [aria-current]'), dots[0]);
+    track.scrollLeft = 610;
+    track.dispatchEvent(new window.document.defaultView!.Event('scroll'));
+    assert.equal(host.querySelector('.community-feed-showcase-dots [aria-current]'), dots[1]);
+    assert.equal(track.children[1].querySelector('.is-ink'), null, 'other short titles use a consistent text font, without missing glyphs');
+  } finally { showcase.release(); window.close(); }
+});
+
 test('home and board banner artwork has no tinted overlay in either theme', async () => {
   const css = postcss.parse(await readFile(new URL('../../src/community-layout/feed.css', import.meta.url), 'utf8'));
   css.walkRules(rule => {
-    if (!/\.community-feed-showcase-(?:art|image|card)/.test(rule.selector)) return;
+    if (!/\.community-feed-showcase-(?:art|image|card|copy)/.test(rule.selector)) return;
     rule.walkDecls(declaration => {
+      if (rule.selector.endsWith('.community-feed-showcase-image') && declaration.prop === 'object-fit')
+        assert.equal(declaration.value, 'contain', 'the whole banner must fit both desktop and narrow slides');
+      if (rule.selector.includes('.community-feed-showcase-copy') && declaration.prop.startsWith('background'))
+        assert.match(declaration.value, /^(?:none|transparent)$/, 'caption backgrounds must not obscure the artwork');
       if (declaration.prop === 'filter' || declaration.prop === 'backdrop-filter') assert.equal(declaration.value, 'none', 'banner artwork must not be dimmed or blurred');
       if (declaration.prop === 'opacity') assert.equal(declaration.value, '1', 'banner artwork must retain its original brightness');
       if (/::(?:before|after)/.test(rule.selector) && /^(?:background|background-image|background-color)$/.test(declaration.prop))
         assert.match(declaration.value, /^(?:none|transparent)$/, 'banner pseudo-elements must not paint a mask over the image');
     });
   });
+});
+
+test('linked artwork keeps its accessible post title without painting a second heading over the image', () => {
+  const { window } = new JSDOM('<main></main><div id="source"></div>', { url: 'https://community.sansphase.com/' });
+  const host = window.document.querySelector('main')!, source = window.document.getElementById('source')!;
+  const showcase = createSharedFeedShowcase(host);
+  try {
+    source.innerHTML = config('home', item('welcome', 'qa', '欢迎加入社区', imageId) + item('more', 'qa', '无图推荐'));
+    showcase.sync(source, false);
+    const [linked, plain] = host.querySelectorAll('a');
+    assert.equal(linked.getAttribute('href'), '#/post/welcome');
+    assert.equal(linked.querySelector('.community-feed-showcase-copy'), null);
+    assert.equal(linked.querySelector('.sr-only .community-feed-showcase-title')?.textContent, '欢迎加入社区');
+    assert.equal(plain.querySelector('.community-feed-showcase-copy .community-feed-showcase-title')?.textContent, '无图推荐');
+    linked.querySelector('img')!.dispatchEvent(new window.document.defaultView!.Event('error'));
+    assert.equal(linked.querySelector('img'), null);
+    assert.equal(linked.querySelector('.community-feed-showcase-copy .community-feed-showcase-title')?.textContent, '欢迎加入社区');
+    assert.equal(linked.getAttribute('href'), '#/post/welcome');
+  } finally { showcase.release(); window.close(); }
 });
 
 test('frame renderer uses the resolved authorized image and safely falls back from custom title to the linked topic', () => {
@@ -58,8 +122,8 @@ test('saved recommendations preserve order and cards, independently of post pin 
     source.innerHTML = config('home', item('b', 'showcase', '作者选择第二帖') + item('a', 'qa', '作者选择第一帖')) + pinned('unselected');
     showcase.sync(source, false);
     assert.deepEqual([...host.querySelectorAll('a')].map(card => card.getAttribute('href')), ['#/post/b', '#/post/a']);
-    assert.equal(host.querySelector('.community-feed-showcase-controls'), null);
-    assert.equal(host.querySelector('button'), null, 'banners have no arrows or playback buttons');
+    assert.equal(host.querySelectorAll('.community-feed-showcase-controls button').length, 2);
+    assert.equal(host.querySelector('a button'), null, 'arrows never open a topic');
     assert.doesNotMatch(host.textContent!, /暂停|播放|\d{2}\s*\/\s*\d{2}/);
     assert.doesNotMatch(host.textContent!, /自动置顶/);
     assert.match(host.textContent!, /推荐/);
@@ -210,7 +274,7 @@ test('configuration loading and readiness retain the shared reading shell and cu
     assert.equal(main.firstElementChild, root);
     assert.equal(frame.center(), center);
     assert.equal(center.scrollTop, 265);
-    assert.equal(main.querySelector('.community-feed-showcase-card')!.getAttribute('href'), '#/post/qa-a');
+    assert.equal(main.querySelector('.community-feed-showcase-card'), null);
   } finally { frame.dispose(); window.close(); }
 });
 
@@ -223,8 +287,8 @@ test('cleared banners collapse the whole slot and later configuration restores i
     const slot = main.querySelector<HTMLElement>('[data-frame-showcase]')!;
     assert.equal(slot.hidden, true);
     frame.sync(config('qa', item('qa-a', 'qa', '问答推荐')));
-    assert.equal(slot.hidden, false);
-    assert.equal(slot.querySelectorAll('.community-feed-showcase-card').length, 1);
+    assert.equal(slot.hidden, true);
+    assert.equal(slot.querySelectorAll('.community-feed-showcase-card').length, 0);
     window.history.replaceState(null, '', '#/community/shop');
     frame.render(main, '<section data-community="shop">兑换所</section>', config('home', item('home-a', 'qa', '首页推荐')));
     assert.equal(slot.hidden, true, 'the hidden promotional slot stays hidden on non-feed pages');

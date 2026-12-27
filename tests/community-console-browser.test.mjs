@@ -32,7 +32,20 @@ function driver(socket) {
     throw Error(label + ': ' + await evaluate("document.body.innerText+' DOM '+JSON.stringify([...document.querySelectorAll('[data-testid],table,tbody,tr,[role=table]')].map(el=>[el.tagName,el.getAttribute('data-testid'),el.getAttribute('class')]).slice(0,12))"));
   };
   const click = async expression => {
-    const point = await evaluate(`(()=>{const el=${expression};if(!el)throw Error('Missing click target');el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    // Route changes can replace the first rendered row or move it before the next paint.
+    const point = await evaluate(`(async()=>{
+      let previous;
+      for (let frame = 0; frame < 60; frame++) {
+        await new Promise(requestAnimationFrame);
+        const el = ${expression};
+        if (!el || el.disabled) { previous = null; continue; }
+        el.scrollIntoView({block:'center', behavior:'instant'});
+        const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        if (previous?.el === el && previous.x === x && previous.y === y && el.contains(document.elementFromPoint(x,y))) return {x,y};
+        previous = {el,x,y};
+      }
+      throw Error('Click target did not settle');
+    })()`);
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
   };
@@ -182,8 +195,9 @@ test('preserved community management entry uses the original UI and real moderat
     await d.click("document.querySelector('.community-appearance-toggle')");
     await d.wait("document.body.dataset.communityTheme==='dark'", 'dark profile theme');
     const dark = await d.evaluate(snapshot);
-    assert.equal(light.color, 'rgb(255, 255, 255)', 'the original dark profile cover uses white nickname ink in light mode');
-    assert.equal(dark.color, light.color, 'unchanged dark artwork keeps the same readable nickname when the theme changes');
+    assert.equal(light.color, 'rgb(36, 36, 34)', 'the nickname below the cover uses dark ink on the light page');
+    assert.equal(dark.color, 'rgb(236, 234, 228)', 'the same nickname uses light ink on the dark page');
+    assert.equal(await d.evaluate('window.savedProfileTitle.getBoundingClientRect().top >= document.querySelector(".community-m-cover").getBoundingClientRect().bottom'), true);
     assert.deepEqual(light.box, dark.box);
     assert.equal(light.cover, dark.cover);
     assert.ok(light.icon && light.icon === dark.icon, 'equipped staff icon is retained');

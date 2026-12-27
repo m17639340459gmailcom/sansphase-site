@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import sharp from 'sharp';
 import { communityMemberHTML } from '../src/community-pages.ts';
-import { composeCommunityStyles } from '../scripts/compose-community-styles.mjs';
+import { communityStyleFiles, composeCommunityStyles } from '../scripts/compose-community-styles.mjs';
 import { composeSiteStyles } from '../scripts/compose-site-styles.mjs';
 import { evaluateInWebGLBrowser } from './helpers/webgl-browser.mjs';
 
@@ -24,10 +24,13 @@ const backgrounds = [{}, { cover: 'aurora' }, { background: { url: whiteCover } 
 const clientSource = `export {createCommunityAppearance} from './src/community-layout/appearance.ts'; export {createCommunityProfileContrast} from './src/community-profile-contrast.ts';`;
 const clientBundle = async () => (await build({ stdin: { contents: clientSource, resolveDir: process.cwd() }, bundle: true, format: 'esm', write: false })).outputFiles[0].text;
 const clientBootstrap = `import {createCommunityAppearance,createCommunityProfileContrast} from '/appearance.js'; const appearance=createCommunityAppearance(document,window);appearance.sync(true);const contrast=createCommunityProfileContrast(document,window);contrast.sync(document);window.toggleTestTheme=()=>appearance.toggle();window.profileContrast=contrast;`;
-test('profile nicknames adapt to the actual cover in both themes without altering cover pixels', { skip: !enabled, timeout: 60000 }, async () => {
+test('profile nicknames stay below the cover and follow the page theme without altering cover pixels', { skip: !enabled, timeout: 60000 }, async () => {
   const css = (await composeSiteStyles()).toString() + '\n' + await composeCommunityStyles();
   const client = await clientBundle();
   const images = new Map(await Promise.all([[whiteCover, '#fff'], [blackCover, '#000']].map(async ([url, background]) => [url, await sharp({ create: { width: 8, height: 8, channels: 3, background } }).webp({ lossless: true }).toBuffer()])));
+  for (const asset of ['ink-landscape.webp', 'ink-night.webp']) {
+    images.set('/assets/community/' + asset, await readFile(new URL('../public/assets/community/' + asset, import.meta.url)));
+  }
   const profiles = backgrounds.flatMap(background => variants.map(variant => communityMemberHTML({ ...common, member: { state: 'ready', data: {
     person: { name: '清晰昵称', uid: '10001', role: 'reader', showUid: true, ...variant }, bio: '个人主页的介绍与签名', joinedAt: '2026-09-01T00:00:00Z', self: true, streak: 2,
     stats: {}, follows: {}, badges: [], topics: [], replies: [], bookmarks: [], counts: {}, tab: 'topics', ...background,
@@ -60,10 +63,10 @@ test('profile nicknames adapt to the actual cover in both themes without alterin
       await call('Emulation.setDeviceMetricsOverride', { width: 1365, height: 900, deviceScaleFactor: 1, mobile: false });
       await evaluate(`(async()=>{for(let i=0;i<100&&!window.toggleTestTheme;i++)await new Promise(r=>setTimeout(r,30));await document.fonts.ready;await Promise.all([...document.querySelectorAll('.community-m-cover img')].map(image=>image.decode()));const style=document.createElement('style');style.textContent='*,*::before,*::after{animation:none!important;transition:none!important}';document.head.append(style);window.profileContrast.sync(document);await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);})()`);
       for (const theme of ['light', 'dark']) {
-        const clips = await evaluate(`([0,7,14,21].map(index=>{const rect=document.querySelectorAll('.community-m-intro')[index].getBoundingClientRect();return{x:Math.ceil(rect.right-16),y:Math.ceil(rect.top+scrollY+8),width:8,height:Math.floor(rect.height-16)};}))`);
+        const clips = await evaluate(`([0,7,14,21].map(index=>{const rect=document.querySelectorAll('.community-m-cover')[index].getBoundingClientRect();return{x:Math.ceil(rect.right-16),y:Math.ceil(rect.top+scrollY+8),width:8,height:Math.floor(rect.height-16)};}))`);
         const actual = [];
         for (const clip of clips) actual.push(await screenshot(clip));
-        // Compare empty artwork beside the name with the same frame stripped of
+        // Compare the right edge of the artwork with the same frame stripped of
         // profile wrapper paint. The original cover and its own decorations stay.
         await evaluate(`(()=>{const style=document.createElement('style');style.id='profile-pixel-reference';style.textContent='.community-m-intro,.community-m-id,.community-m-name{background:none!important;filter:none!important;backdrop-filter:none!important;opacity:1!important;mix-blend-mode:normal!important}.community-m-intro::before,.community-m-intro::after,.community-m-id::before,.community-m-id::after,.community-m-name::before,.community-m-name::after{content:none!important}';document.head.append(style);})()`);
         for (let i = 0; i < clips.length; i++) {
@@ -93,6 +96,7 @@ test('profile nicknames adapt to the actual cover in both themes without alterin
           body: [...intro.querySelectorAll('.community-m-name p, .community-m-tags .is-mono')].map(element => ({ text: element.textContent, shadow: getComputedStyle(element).textShadow })),
           inkStart: style.getPropertyValue('--name-ink-start').trim(), inkEnd: style.getPropertyValue('--name-ink-end').trim(),
           geometry: [rect.left, rect.top + scrollY, rect.width, rect.height],
+          clearOfCover: rect.top >= cover.getBoundingClientRect().bottom,
           cover: cover.outerHTML, coverClass: cover.className, coverImage: cover.querySelector('img')?.getAttribute('src') || '', coverLoaded: Boolean(cover.querySelector('img')?.naturalWidth), text: node.textContent };
       });
       const light = capture(); window.toggleTestTheme(); await new Promise(requestAnimationFrame); const dark = capture();
@@ -109,11 +113,11 @@ test('profile nicknames adapt to the actual cover in both themes without alterin
         assert.equal(light.coverImage, i < variants.length * 3 ? whiteCover : blackCover, 'uploaded image fixtures survive the production URL validator');
         assert.equal(light.coverLoaded, true, 'the uploaded background is decoded before checking its pixels');
       } else assert.match(light.coverClass, i < variants.length ? /is-default-cover/ : /is-cover-aurora/, 'each cover fixture uses its actual intended rendering path');
-      const expected = i >= variants.length * 2 && i < variants.length * 3 ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
-      for (const sample of [light, dark]) {
-        assert.equal(sample.color, expected, `profile ${i} adapts to the cover, independent of site theme`);
-        assert.equal(sample.fill, expected, 'cover contrast overrides legacy transparent nickname effects');
-        assert.equal(sample.image, 'none', 'the cover nickname has a readable solid fill');
+      for (const [sample, expected] of [[light, 'rgb(36, 36, 34)'], [dark, 'rgb(236, 234, 228)']]) {
+        assert.equal(sample.clearOfCover, true, `profile ${i} keeps the nickname below the artwork`);
+        assert.equal(sample.color, expected, `profile ${i} uses the page ink regardless of the artwork`);
+        assert.equal(sample.fill, expected, 'profile ink overrides legacy transparent nickname effects');
+        assert.equal(sample.image, 'none', 'the nickname has a readable solid fill');
       }
       assert.deepEqual(light, result.again[i], 'switching back restores appearance and geometry');
       assert.deepEqual(light.geometry, dark.geometry, 'theme switch does not move the name');
@@ -143,8 +147,13 @@ test('profile nicknames adapt to the actual cover in both themes without alterin
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-test('cover ink samples the nickname location, reacts to crop and image changes, and handles transparent or failed artwork', { skip: !enabled, timeout: 60000 }, async () => {
-  const css = (await composeSiteStyles()).toString() + '\n' + await composeCommunityStyles();
+test('cover ink samples overlaid nicknames, reacts to crop and image changes, and handles transparent or failed artwork', { skip: !enabled, timeout: 60000 }, async () => {
+  // Exercise the contrast controller's overlay geometry independently. The full
+  // profile layout tested above now positions the name outside the artwork.
+  const overlayFiles = communityStyleFiles.filter(file => file !== 'community-layout/member-pages.css');
+  const css = (await composeSiteStyles()).toString() + '\n' + (await Promise.all(
+    overlayFiles.map(file => readFile(new URL('../src/' + file, import.meta.url), 'utf8')),
+  )).join('\n');
   const client = await clientBundle();
   const splitCover = '/api/community/profile/background/00000000-0000-4000-8000-000000000003.webp';
   const clearCover = '/api/community/profile/background/00000000-0000-4000-8000-000000000004.webp';

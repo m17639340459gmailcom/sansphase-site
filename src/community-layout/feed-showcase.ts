@@ -1,4 +1,6 @@
 import { createFeedCarousel } from "./feed-carousel.ts";
+import { ChevronLeft, ChevronRight } from 'lucide';
+import { navigationIcon } from './feed-shell.ts';
 import { defaultCommunityBoards, imageSrc } from "../community.ts";
 import { readCategories } from './board-links.ts';
 export { communityFrameBannersHTML } from '../community-frame-banners.mjs';
@@ -6,6 +8,8 @@ export { communityFrameBannersHTML } from '../community-frame-banners.mjs';
 type Highlight = {
   href: string | null;
   title: string;
+  subtitle?: string;
+  weekly?: boolean;
   board: string;
   image: string | null;
 };
@@ -18,6 +22,8 @@ type Showcase = {
 };
 
 const imageId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// The small ink-titles.ttf subset must cover the entire heading to avoid mixed faces.
+const inkHeading = /^[云区山星有海游漫灵相社端见野雪]{1,5}$/u;
 
 function postLink(anchor: HTMLAnchorElement): string | null {
   const href = anchor.getAttribute("href");
@@ -47,7 +53,9 @@ function recommendations(config: HTMLElement | undefined, scope: string, boardNa
     const href = postLink(source as HTMLAnchorElement);
     const boardName = boardNames.get(boardId);
     if (!href || !title || !boardName || (scope !== 'home' && scope !== boardId) || selected.has(href)) continue;
-    items.push({ href, title, board: boardName, image: imageId.test(image) ? imageSrc(image, false) : null });
+    const subtitle = source.querySelector('[data-frame-banner-subtitle]')?.textContent?.trim();
+    const weekly = scope === 'home' && boardId === 'meta' && Boolean(subtitle);
+    items.push({ href, title, subtitle, weekly, board: boardName, image: imageId.test(image) ? imageSrc(image, false) : null });
     selected.add(href);
     if (items.length === 5) break;
   }
@@ -59,17 +67,11 @@ function renderShowcase(document: Document, items: Highlight[], english: boolean
   section.className = "community-feed-showcase";
   section.setAttribute("aria-label", title);
   section.setAttribute("aria-roledescription", english ? "carousel" : "轮播");
-  const heading = document.createElement("div");
-  heading.className = "community-feed-showcase-heading";
-  const h2 = document.createElement("h2");
-  h2.textContent = title;
-  heading.append(h2);
   const track = document.createElement("div");
   track.className = "community-feed-showcase-track";
   track.tabIndex = 0;
   track.setAttribute("aria-label", title);
-  for (const item of items) {
-    const kind = english ? "Recommended" : "推荐";
+  for (const [index, item] of items.entries()) {
     const card = document.createElement(item.href ? "a" : "div");
     card.className = `community-feed-showcase-card${item.href ? '' : ' is-image'}`;
     if (item.href) card.setAttribute("href", item.href);
@@ -85,20 +87,63 @@ function renderShowcase(document: Document, items: Highlight[], english: boolean
       image.loading = "lazy";
       image.decoding = "async";
       art.append(image);
-    } else art.textContent = kind;
+    }
+    card.append(art);
+    track.append(card);
+    if (!item.href) continue;
     const copy = document.createElement("div");
-    copy.className = "community-feed-showcase-copy";
-    for (const [name, text] of [["kind", kind], ["title", item.title], ["meta", item.board]] as const) {
+    // Keep the link named without drawing a second title over the artwork.
+    const image = art.querySelector("img");
+    copy.className = image ? "sr-only" : "community-feed-showcase-copy";
+    image?.addEventListener("error", () => {
+      image.remove();
+      copy.className = "community-feed-showcase-copy";
+    }, { once: true });
+    const kind = item.weekly ? (english ? 'Weekly feature' : '本周专题') : title;
+    const action = item.weekly ? (english ? 'View feature' : '查看专题') : (english ? 'Read post' : '查看帖子');
+    for (const [name, text] of [["kind", kind], ["title", item.title], ["meta", item.subtitle || item.board], ["action", action]] as const) {
       const label = document.createElement("span");
       label.className = `community-feed-showcase-${name}`;
       label.textContent = text;
+      if (name === "kind" && items.length > 1) {
+        const volume = document.createElement('small');
+        volume.textContent = `VOL. ${String(index + 1).padStart(2, '0')}`;
+        label.append(volume);
+      }
+      if (name === "title" && inkHeading.test(text)) label.classList.add('is-ink');
       copy.append(label);
     }
-    card.append(art);
-    if (item.href) card.append(copy);
-    track.append(card);
+    card.append(copy);
   }
-  section.append(track, heading);
+  section.append(track);
+  if (items.length > 1) {
+    const dots = document.createElement('div');
+    dots.className = 'community-feed-showcase-dots';
+    items.forEach((item, position) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.setAttribute('aria-label', english ? `Go to slide ${position + 1}` : `切换到第 ${position + 1} 张`);
+      if (item.image) dot.className = 'has-image';
+      dots.append(dot);
+    });
+    section.append(dots);
+    const controls = document.createElement('div');
+    controls.className = 'community-feed-showcase-controls';
+    for (const [step, label, drawing] of [
+      ['previous', english ? 'Previous slide' : '上一张', ChevronLeft],
+      ['next', english ? 'Next slide' : '下一张', ChevronRight],
+    ] as const) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.showcaseStep = step;
+      button.setAttribute('aria-label', label);
+      const icon = navigationIcon(document, drawing);
+      icon.classList.remove('community-feed-nav-icon');
+      button.append(icon);
+      controls.append(button);
+    }
+    section.append(controls);
+  }
   const carousel = createFeedCarousel({ section, track });
   return { section, track, items, english, carousel };
 }

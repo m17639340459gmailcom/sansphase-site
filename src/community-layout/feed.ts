@@ -101,25 +101,33 @@ export function moveByline(topic: HTMLElement): ReversibleMove | null {
   if (!main || !meta || !who || !time) return null;
   const document = topic.ownerDocument;
   const avatar = topic.querySelector<HTMLElement>(":scope > .community-av");
+  const board = meta.querySelector<HTMLElement>(":scope > .community-topic-board");
   const byline = document.createElement("div");
   byline.className = "community-feed-byline";
-  const moved = [...(avatar ? [avatar] : []), who, time].map(node => {
+  const moved = [...(avatar ? [avatar] : []), who, ...(board ? [board] : []), time].map(node => {
     const parent = node.parentNode;
     const marker = document.createComment("local feed byline");
     node.before(marker);
     byline.append(node);
     return { node, marker, parent };
   });
+  const counts = topic.querySelector<HTMLElement>(":scope > .community-topic-replies");
+  const marker = document.createComment("feed counts");
+  if (counts) {
+    counts.before(marker);
+    meta.prepend(counts);
+  }
   main.prepend(byline);
   return {
     current: () => main.parentElement === topic && meta.parentElement === main
-      && byline.parentElement === main
+      && byline.parentElement === main && (!counts || counts.parentElement === meta)
       && moved.every(({ node, marker, parent }) => node.parentElement === byline && marker.parentNode === parent),
     restore: () => {
       for (const { node, marker } of moved) {
         // A replaced subtree can be detached; it still deserves its original DOM back.
         if (marker.parentNode) marker.replaceWith(node);
       }
+      if (counts && marker.parentNode) marker.replaceWith(counts);
       byline.remove();
     },
   };
@@ -149,10 +157,84 @@ function moveMainBeforeAside(host: HTMLElement): ReversibleMove | null {
   };
 }
 
+/** Local to one result set. Appended rows keep the filter, a new search or sort resets it. */
+function createFeedFilter(host: HTMLElement) {
+  let current: HTMLElement | null = null;
+  let mode = 'all';
+  const apply = (list: HTMLElement, filter: string) => {
+    const rows = [...list.querySelectorAll<HTMLElement>(':scope > [data-feed-index]')];
+    let visible = 0;
+    for (const row of rows) {
+      const hide = filter !== 'all' && filter !== 'likes' && !row.hasAttribute(`data-feed-${filter}`);
+      if (row.hidden !== hide) row.hidden = hide;
+      if (!hide) visible++;
+    }
+    if (filter === 'likes' || mode === 'likes') {
+      const index = (row: HTMLElement) => Number(row.dataset.feedIndex);
+      rows.sort((a, b) => (filter === 'likes' ? Number(b.dataset.feedLikes) - Number(a.dataset.feedLikes) : 0)
+        || index(a) - index(b));
+      rows.forEach((row, i) => { if (row !== list.children[i]) list.insertBefore(row, list.children[i]); });
+    }
+    const empty = host.querySelector<HTMLElement>('.community-filter-empty');
+    if (empty) empty.hidden = visible > 0 || !rows.length;
+  };
+  const choose = (filter: string) => {
+    if (current) apply(current, filter);
+    mode = filter;
+    const button = host.querySelector<HTMLButtonElement>('.community-filter-toggle');
+    if (!button) return;
+    const label = button.querySelector('span')!;
+    button.toggleAttribute('data-active', mode !== 'all');
+    for (const choice of host.querySelectorAll<HTMLElement>('[data-feed-choice]')) {
+      const active = choice.dataset.feedChoice === mode;
+      choice.setAttribute('aria-pressed', String(active));
+      if (active) label.textContent = mode === 'all' ? button.dataset.label! : choice.querySelector('span')!.textContent;
+    }
+  };
+  const click = (event: Event) => {
+    const target = (event.target as Element).closest('button');
+    if (!target) return;
+    const dialog = host.querySelector<HTMLDialogElement>('.community-filter-dialog');
+    if (!dialog) return;
+    if (target.matches('.community-filter-toggle')) dialog.showModal();
+    else if (dialog.contains(target)) {
+      if (target.dataset.feedChoice) choose(target.dataset.feedChoice);
+      dialog.close();
+    }
+  };
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    const dialog = host.querySelector<HTMLDialogElement>('.community-filter-dialog[open]');
+    if (!dialog) return;
+    event.preventDefault(); // The global Escape shortcut would otherwise navigate away.
+    dialog.close();
+  };
+  host.addEventListener('click', click);
+  host.addEventListener('keydown', closeOnEscape);
+  return {
+    sync() {
+      const button = host.querySelector<HTMLButtonElement>('.community-filter-toggle');
+      const list = button && host.querySelector<HTMLElement>('.community-results .community-topics');
+      if (button && button.disabled !== !list) button.disabled = !list;
+      if (current !== list) {
+        if (mode !== 'all') choose('all');
+        current = list;
+      } else if (list && mode !== 'all') apply(list, mode);
+    },
+    release() {
+      host.removeEventListener('click', click);
+      host.removeEventListener('keydown', closeOnEscape);
+      host.querySelector<HTMLDialogElement>('.community-filter-dialog[open]')?.close();
+      if (mode !== 'all') choose('all');
+    },
+  };
+}
+
 /** Reuses the community runtime's observer; a stable sync performs no DOM mutations. */
 export function createFeedLayout(host: HTMLElement): { sync: () => void; release: () => void } {
   const bylines = new Map<HTMLElement, ReversibleMove>();
   const header = createFeedHeader(host);
+  const filter = createFeedFilter(host);
 
   const publicationTime = createFeedPublicationTime(host);
   let columns: ReversibleMove | null = null;
@@ -163,7 +245,8 @@ export function createFeedLayout(host: HTMLElement): { sync: () => void; release
         columns = null;
       }
       columns ??= moveMainBeforeAside(host);
-      if (host.dataset.community !== 'board') header.sync();
+      if (host.dataset.community === 'home') header.sync();
+      filter.sync();
       for (const [topic, byline] of bylines) {
         if (host.contains(topic) && byline.current()) continue;
         byline.restore();
@@ -177,7 +260,7 @@ export function createFeedLayout(host: HTMLElement): { sync: () => void; release
       publicationTime.sync();
     },
     release: () => {
-
+      filter.release();
       publicationTime.release();
       for (const byline of bylines.values()) byline.restore();
       bylines.clear();

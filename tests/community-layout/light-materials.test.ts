@@ -81,21 +81,40 @@ test('profile supporting text and identity labels keep their existing cover pale
   }
 });
 
-test('carousel caption and route heading have one compact gap while the banner keeps its fixed height', async () => {
+test('the editorial carousel keeps one compact gap and shares its track height across slides', async () => {
   const css = await rules('stable-frame.css');
+  const feed = await rules('feed.css');
   const slot = css.get('.page.community-page[data-community-frame="stable"] [data-frame-showcase]')!;
   assert.equal(slot.get('min-height'), undefined, 'the track already reserves banner height; do not reserve a second caption height');
-  const adjacent = css.get('.page.community-page[data-community-frame="stable"] [data-frame-showcase]:not([hidden]) + .community-frame-route')!;
-  assert.ok(adjacent);
-  assert.ok(parseFloat(slot.get('margin-bottom')!) + parseFloat(adjacent.get('padding-top')!) <= 24, 'caption-to-heading whitespace is limited to 24px');
+  const adjacent = css.get('.page.community-page[data-community-frame="stable"] .community-frame-route')!;
+  assert.equal(adjacent.get('padding'), '0');
+  assert.equal(slot.get('margin-bottom'), '7px');
+  assert.equal(feed.get('.community-feed-showcase-track')?.get('height'), 'max(222px, 33.333cqi)');
+  const mobile = postcss.parse(await readFile(new URL('../../src/community-layout/feed.css', import.meta.url), 'utf8'));
+  let mobileHeight: string | undefined;
+  mobile.walkAtRules('media', media => {
+    if (media.params !== '(max-width: 700px)') return;
+    media.walkRules('.community-feed-showcase-track', track => {
+      track.walkDecls('height', declaration => { mobileHeight = declaration.value; });
+    });
+  });
+  assert.equal(mobileHeight, 'max(168px, 45.455cqi)');
+  assert.equal(feed.has('.community-feed-showcase-heading'), false, 'the caption stays inside the artwork');
+});
+
+test('short ink headings have a full text column and stay on one line when the display font loads', async () => {
+  const feed = await rules('feed.css');
+  assert.equal(feed.get('.community-feed-showcase-copy')?.get('width'), '100%');
+  assert.equal(feed.get('.community-feed-showcase-title.is-ink')?.get('white-space'), 'nowrap');
+  assert.equal(feed.get('.community-feed-showcase-title')?.has('white-space'), false, 'ordinary long titles can still wrap');
 });
 
 test('light publishing uses a warm surface and the star field has visible tonal depth with soft edges', async () => {
   const css = await rules();
-  const publish = css.get(`${prefix} :is(.community-post, .community-feed-rail-compose)`)!;
+  const publish = css.get('body.community-open.community-frame-open :is(.community-button.is-gold, .community-post, .community-feed-rail-compose, .community-ck-pill .community-button)')!;
   assert.ok(publish);
   assert.ok(parseFloat(publish.get('border-radius')!) <= 12, 'publishing follows the smaller paper control shape');
-  assert.match(publish.get('background')!, /gradient/);
+  assert.equal(publish.get('background'), 'var(--ink-fill)');
   const haze = css.get(`${prefix} .community-star-map::before`)!;
   const opacities = [...haze.get('background')!.matchAll(/\/\s*(\d+)%/g)].map(match => Number(match[1]));
   assert.ok(opacities.filter(value => value >= 50).length >= 2, 'the astronomical haze must not dissolve into an almost plain paper field');

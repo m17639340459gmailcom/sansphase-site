@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { communityShopHTML, communityShopMineHTML } from '../src/community-pages.mjs';
 import { createCommunityUI } from '../src/community-ui.ts';
+import { composeCommunityStyles } from '../scripts/compose-community-styles.mjs';
 
 const common = { t: zh => zh, esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'), icons: {} };
 const frame = ref => ({ id: `frame-${ref}`, cat: 'look', kind: 'frame', ref, name: ref === 'gold' ? '金环头像框' : '轨道头像框', desc: '已有装扮', price: 80, builtin: true, active: false });
@@ -10,6 +11,19 @@ const mine = () => ({ balance: 100, inventory: { makeup: 0, pin: 0, highlight: 0
 const person = { name: '测试读者', uid: '10001', role: 'reader', level: 1, owner: false, mod: false, balance: 100, checkedIn: true, streak: 1, nextReward: { total: 1 }, unread: { all: 0 }, inventory: {}, agreed: true };
 const response = data => ({ ok: true, json: async () => structuredClone(data) });
 const turn = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('我的兑换 shows order history first and keeps direct equipment controls visible in the wide store', async () => {
+  const data = { ...mine(), orders: [{ id: 'o1', itemName: '头像框', price: 80, status: 'done', createdAt: '2026-10-03T08:00:00Z' }] };
+  const page = communityShopMineHTML({ mine: { state: 'ready', data }, ...common });
+  const { window } = new JSDOM(`<style>${await composeCommunityStyles()}</style><main data-community-frame="stable" data-frame-view="shop">${page}</main>`);
+  try {
+    const doc = window.document;
+    const controls = doc.querySelectorAll('.community-shop-grid .community-sitem-foot [data-action="community-equip"]');
+    assert.equal(controls.length, 2);
+    for (const button of controls) assert.notEqual(window.getComputedStyle(button).display, 'none');
+    assert.ok(doc.querySelector('.community-orders').compareDocumentPosition(doc.querySelector('.community-inv-grid')) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  } finally { window.close(); }
+});
 
 test('owned backgrounds show actual artwork, apply directly and identify the current single background', () => {
   const image = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -43,8 +57,8 @@ test('the exchange entry and inventory clearly identify owned items', () => {
   const shop = { balance: value.balance, level: 1, owner: false, items: [], inventory: value.inventory, decorations: value.decorations };
   const dom = new JSDOM(communityShopHTML({ shop: { state: 'ready', data: shop }, tab: 'all', ...common }) + communityShopMineHTML({ mine: { state: 'ready', data: value }, ...common }));
   try {
-    assert.equal(dom.window.document.querySelector('a[href="#/community/shop/mine"]').textContent, '已拥有');
-    assert.equal(dom.window.document.querySelector('.community-page-head h1').textContent, '已拥有');
+    assert.equal(dom.window.document.querySelector('a[href="#/community/shop/mine"]').textContent, '我的兑换');
+    assert.equal(dom.window.document.querySelector('[data-tab="mine"] .community-shop-cats [aria-current]').textContent, '我的兑换');
     assert.match(dom.window.document.querySelector('[data-tab="mine"]').textContent, /头像框的佩戴状态与主站同步/);
   } finally { dom.window.close(); }
 });

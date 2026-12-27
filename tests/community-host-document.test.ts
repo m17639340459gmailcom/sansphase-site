@@ -20,7 +20,7 @@ test('community HTML starts its own stylesheet early, retaining shared layout wh
     assert.equal(doc.body.dataset.communityOnly, 'true');
     assert.equal(doc.body.dataset.communityBoot, 'pending');
     assert.equal(doc.body.dataset.communityTheme, 'light');
-    assert.equal(doc.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#e8e2d6');
+    assert.equal(doc.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#faf9f6');
     assert.ok(doc.querySelector('main#main'));
     assert.equal(doc.querySelector('script')?.getAttribute('src'), `${prefix}app.mjs`);
   }
@@ -64,7 +64,7 @@ test('the waiting community document paints paper before application modules loa
       const { document } = dom.window;
       assert.equal(dom.window.getComputedStyle(document.documentElement).colorScheme, community ? 'light' : 'dark');
       if (community) {
-        assert.equal(dom.window.getComputedStyle(document.documentElement).backgroundColor, 'rgb(232, 226, 214)', 'the hidden body cannot expose an old dark canvas');
+        assert.equal(dom.window.getComputedStyle(document.documentElement).backgroundColor, 'rgb(250, 249, 246)', 'the waiting canvas matches the ink reader');
         assert.equal(dom.window.getComputedStyle(document.body).opacity, '0');
       } else assert.equal(document.body.dataset.communityTheme, undefined);
     } finally { dom.window.close(); }
@@ -101,7 +101,7 @@ test('the paper canvas remains through community entrance and manual dark mode r
     document.body.classList.add('community-open', 'community-frame-open');
     delete document.body.dataset.communityBoot;
     document.body.style.opacity = '0';
-    assert.equal(dom.window.getComputedStyle(document.documentElement).backgroundColor, 'rgb(232, 226, 214)', 'entrance opacity cannot reveal a different canvas');
+    assert.equal(dom.window.getComputedStyle(document.documentElement).backgroundColor, 'rgb(250, 249, 246)', 'entrance opacity cannot reveal a different canvas');
     appearance.toggle();
     assert.equal(dom.window.getComputedStyle(document.documentElement).colorScheme, 'dark');
     assert.equal(dom.window.getComputedStyle(document.documentElement).backgroundColor, 'rgba(0, 0, 0, 0)', 'manual dark mode releases the light-only canvas');
