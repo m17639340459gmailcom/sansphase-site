@@ -547,7 +547,7 @@ body.community-frame-open [data-community-frame] .community-topic .community-top
   grid-auto-flow: column;
   grid-auto-columns: 100%;
   min-width: 0;
-  height: max(222px, 33.333cqi);
+  --text-slide-height: max(222px, 33.333cqi);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -559,19 +559,30 @@ body.community-frame-open [data-community-frame] .community-topic .community-top
 .community-feed-showcase-card {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-width: 0;
   min-height: 0;
-  padding: 0 5.6% 2%;
   overflow: hidden;
   scroll-snap-align: start;
-  background: #efe6d4;
+  background: var(--feed-card);
   isolation: isolate;
 }
-.community-feed-showcase-art { position: absolute; inset: 0; z-index: -1; }
-.community-feed-showcase-art:not(:has(img)) { background: url("./assets/community/ink-landscape.webp") center / cover; }
-.community-feed-showcase-image { width: 100%; height: 100%; object-fit: contain; display: block; }
-.community-feed-showcase-card:has(img) { background: var(--feed-card); }
+.community-feed-showcase-card:not(:has(img)) {
+  min-height: var(--text-slide-height);
+  padding: 0 5.6% 2%;
+  background: #efe6d4;
+}
+.community-feed-showcase-art:not(:has(img)) { position: absolute; inset: 0; z-index: -1; background: url("./assets/community/ink-landscape.webp") center / cover; }
+/* Let the original artwork set the row height. All slides share the same grid row. */
+.community-feed-showcase-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 3 / 1;
+  max-height: 56.25cqi;
+  object-fit: contain;
+}
 .community-feed-showcase-copy {
   display: grid;
   justify-items: start;
@@ -620,7 +631,7 @@ body.community-frame-open [data-community-frame] .community-topic .community-top
 .community-feed-showcase-controls button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 :is(.community-feed-showcase-card, .community-feed-showcase-track):focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
 @media (max-width: 700px) {
-  .community-feed-showcase-track { border-radius: 12px; height: max(168px, 45.455cqi); }
+  .community-feed-showcase-track { border-radius: 12px; --text-slide-height: max(168px, 45.455cqi); }
   .community-feed-showcase-copy { max-width: 66%; }
   .community-feed-showcase-kind { font-size: 11px; gap: 6px; letter-spacing: .06em; }
   .community-feed-showcase-kind small { font-size: 10px; }
@@ -634,7 +645,7 @@ body.community-frame-open [data-community-frame] .community-topic .community-top
   .community-feed-showcase-controls button { width: 26px; height: 26px; }
 }
 @container (max-width: 420px) {
-  .community-feed-showcase-card { padding-inline: 4.4%; }
+  .community-feed-showcase-card:not(:has(img)) { padding-inline: 4.4%; }
   .community-feed-showcase-meta { max-width: 46cqi; }
   .community-feed-showcase-copy { text-shadow: 0 0 2px #f4e7d2, 0 0 6px #f4e7d2; }
   .community-feed-showcase-title:not(.is-ink) + .community-feed-showcase-meta { -webkit-line-clamp: 1; }

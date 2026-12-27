@@ -81,7 +81,7 @@ test('profile supporting text and identity labels keep their existing cover pale
   }
 });
 
-test('the editorial carousel keeps one compact gap and shares its track height across slides', async () => {
+test('the carousel fits full-width images and reserves the original height only for text slides', async () => {
   const css = await rules('stable-frame.css');
   const feed = await rules('feed.css');
   const slot = css.get('.page.community-page[data-community-frame="stable"] [data-frame-showcase]')!;
@@ -89,13 +89,23 @@ test('the editorial carousel keeps one compact gap and shares its track height a
   const adjacent = css.get('.page.community-page[data-community-frame="stable"] .community-frame-route')!;
   assert.equal(adjacent.get('padding'), '0');
   assert.equal(slot.get('margin-bottom'), '7px');
-  assert.equal(feed.get('.community-feed-showcase-track')?.get('height'), 'max(222px, 33.333cqi)');
+  const track = feed.get('.community-feed-showcase-track')!;
+  assert.equal(track.get('height'), undefined, 'a fixed height leaves gaps on 1899 × 828 banners');
+  assert.equal(track.get('--text-slide-height'), 'max(222px, 33.333cqi)');
+  assert.equal(feed.get('.community-feed-showcase-card:not(:has(img))')?.get('min-height'), 'var(--text-slide-height)');
+  assert.equal(feed.get('.community-feed-showcase-card')?.get('padding'), undefined);
+  assert.notEqual(feed.get('.community-feed-showcase-art')?.get('position'), 'absolute');
+  const image = feed.get('.community-feed-showcase-image')!;
+  assert.equal(image.get('width'), '100%');
+  assert.equal(image.get('height'), 'auto');
+  assert.equal(image.get('object-fit'), 'contain');
   const mobile = postcss.parse(await readFile(new URL('../../src/community-layout/feed.css', import.meta.url), 'utf8'));
   let mobileHeight: string | undefined;
   mobile.walkAtRules('media', media => {
     if (media.params !== '(max-width: 700px)') return;
     media.walkRules('.community-feed-showcase-track', track => {
-      track.walkDecls('height', declaration => { mobileHeight = declaration.value; });
+      track.walkDecls('height', declaration => { assert.equal(declaration.value, 'auto'); });
+      track.walkDecls('--text-slide-height', declaration => { mobileHeight = declaration.value; });
     });
   });
   assert.equal(mobileHeight, 'max(168px, 45.455cqi)');
