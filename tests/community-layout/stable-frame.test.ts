@@ -276,6 +276,24 @@ for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'} repea
   } finally { frame.dispose(); window.close(); }
 });
 
+for (const mobile of [false, true]) test(`school shop block changes both the masthead and ${mobile ? 'mobile drawer' : 'desktop rail'} without reloading`, () => {
+  const options = { view: 'home' as const, t: (zh: string) => zh, icons: {}, actionsHTML: '' };
+  const mast = communityHeaderHTML(options);
+  const restricted = communityHeaderHTML({ ...options, me: { shopBlocked: true } });
+  const { window } = new JSDOM(`<header id="site-header">${mast}</header><main></main>`, { url: 'http://localhost/#/community/home' });
+  Object.defineProperty(window, 'matchMedia', { value: () => ({ matches: mobile, addEventListener() {}, removeEventListener() {} }) });
+  const frame = createStableCommunityFrame(window.document, window);
+  try {
+    frame.render(window.document.querySelector('main')!, page('home'), summary);
+    const count = () => window.document.querySelectorAll('a[href="#/community/shop"]').length;
+    assert.equal(count(), 2);
+    assert.equal(frame.header(restricted), true);
+    assert.equal(count(), 0);
+    assert.equal(frame.header(mast), true);
+    assert.equal(count(), 2);
+  } finally { frame.dispose(); window.close(); }
+});
+
 test('the masthead shop link resets redemption scroll even though both views belong to the store', () => {
   const mast = communityHeaderHTML({ view: 'shop', t: zh => zh, icons: {}, actionsHTML: '' });
   const { window } = new JSDOM(`<header id="site-header">${mast}</header><main></main>`, { url: 'http://localhost/#/community/shop/card' });

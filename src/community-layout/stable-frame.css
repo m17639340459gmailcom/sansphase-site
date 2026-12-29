@@ -188,7 +188,23 @@ body.community-frame-open #main:has(> [data-community-frame="stable"][data-frame
 #navigation[data-ink-nav] h2 a { min-height: 29px; justify-content: space-between; font-size: 13px; color: var(--muted); background: none; font-weight: 400; }
 #navigation[data-ink-nav] h2 a:hover { color: var(--ink-accent); }
 #navigation[data-ink-nav] h2 a::after { content: ''; width: 5px; height: 5px; margin-right: 5px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
-#navigation[data-ink-nav] .community-frame-boards > a { min-height: 40px; gap: 12px; padding-left: 13px; }
+#navigation[data-ink-nav] .community-frame-campuses { margin: 10px 0 0; border-top: 1px solid var(--line); padding-top: 10px; }
+#navigation[data-ink-nav] .community-frame-campuses summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 0 16px;
+  color: var(--muted);
+  font: 400 13px/1.6 var(--font);
+  cursor: pointer;
+}
+#navigation[data-ink-nav] .community-frame-campuses summary::-webkit-details-marker { display: none; }
+#navigation[data-ink-nav] .community-frame-campuses summary::after { content: ''; width: 6px; height: 6px; margin-right: 5px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
+#navigation[data-ink-nav] .community-frame-campuses[open] summary::after { transform: rotate(135deg); }
+#navigation[data-ink-nav] .community-frame-campuses summary:is(:hover, :focus-visible) { color: var(--ink-accent); }
+#navigation[data-ink-nav] .community-frame-campuses summary:focus-visible { outline: 2px solid var(--ink-accent); outline-offset: -2px; border-radius: 9px; }
+#navigation[data-ink-nav] :is(.community-frame-boards, .community-frame-campuses) > a { min-height: 40px; gap: 12px; padding-left: 13px; }
 #navigation[data-ink-nav] .community-frame-board-icon {
   box-sizing: border-box;
   width: 25px;
@@ -340,7 +356,8 @@ html[lang^="en"] [data-inline-editor] .community-inline-upload[data-cover="true"
 @media (max-width: 840px) {
   #navigation[data-ink-nav] { gap: 4px; }
   #navigation[data-ink-nav] > a { min-height: 45px; }
-  #navigation[data-ink-nav] .community-frame-boards > a { min-height: 42px; }
+  #navigation[data-ink-nav] :is(.community-frame-boards, .community-frame-campuses) > a,
+  #navigation[data-ink-nav] .community-frame-campuses summary { min-height: 42px; }
   .page.community-page[data-community-frame="stable"] { width: calc(100% - 40px); }
   .page.community-page[data-community-frame="stable"] > .community-layout { grid-template-columns: minmax(0, 1fr); }
   .page.community-page[data-community-frame="stable"] > .community-layout > .community-frame-center { grid-column: 1; }

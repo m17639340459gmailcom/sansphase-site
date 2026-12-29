@@ -20,6 +20,7 @@ import { communityApprovedAvatarURL } from './community-avatar-url.ts';
 import { communityLevelRules } from '../src/community-rules.ts';
 import type { CommunityStaffRole } from '../src/community-staff.ts';
 import { canManageCommunityShop } from './community-shop-access.ts';
+import { communitySchoolAccess } from './community-school-access.ts';
 import { communityIconDefinition, communityIconState } from '../src/community-icon-policy.ts';
 import type { CommunityIconEligibility } from '../src/community-icon-policy.ts';
 import type { TeahouseActor, TeahouseAuthor } from '../src/teahouse-types.ts';
@@ -102,7 +103,8 @@ export function createCommunityService(options: ServiceOptions) {
     if (identified.kind === 'owner' && identified.id !== ownerMember.id) throw fail('作者身份无效。', 401);
     // The management principal stays in its host session. Only this verified
     // resolver chooses a personal execution identity; a cookie is not authority.
-    let viewer: CommunityViewer = { kind: identified.kind, id: identified.id, name: identified.name, vip: identified.vip };
+    let viewer: CommunityViewer = { kind: identified.kind, id: identified.id, name: identified.name, vip: identified.vip,
+      ...(identified.kind === 'reader' ? { communityBlocks: identified.communityBlocks } : {}) };
     if (path !== 'browse-mode' && viewer.kind === 'owner' && /(?:^|;\s*)community_browse=reader(?:;|$)/.test(String(req.headers.cookie || ''))) {
       const personal = await options.ownerReaderIdentity?.(req);
       options.assertActive?.(req);
@@ -124,6 +126,7 @@ export function createCommunityService(options: ServiceOptions) {
     const readOnly = browsingAsReader && !viewer.ownerAccountId;
     const ownerReaderPreview = actualOwner && browsingAsReader ? createOwnerReaderPreview() : null;
     const owner = actualOwner && !browsingAsReader;
+    let school = communitySchoolAccess(viewer.communityBlocks);
     let staffAccountsValid = true;
     let membershipVip = viewer.vip;
     let currentSelfInfo: PersonInfo | undefined;
@@ -172,6 +175,7 @@ export function createCommunityService(options: ServiceOptions) {
         options.assertActive?.(req);
       }
       if(!current||!same(current,me))throw fail('请重新登录后进入社区。',401);
+      school = communitySchoolAccess(actualOwner ? undefined : current.communityBlocks);
       setMembership(current.vip===true);
       // The source lookup itself yields. Resolve the actor and active staff
       // chain afterward, in one batch, before any synchronous authorization.
@@ -179,12 +183,12 @@ export function createCommunityService(options: ServiceOptions) {
       options.assertActive?.(req);
     };
     // A request body may arrive after an appointment changes; check live authorization at use.
-    const moderationBoards = () => browsingAsReader || !staffAccountsValid ? [] : live.members.moderationBoards(me);
+    const moderationBoards = () => browsingAsReader || !staffAccountsValid ? [] : live.members.moderationBoards(me).filter(school.boardAllowed);
     const mod = () => owner || moderationBoards().length > 0;
-    const canStaff: Ctx['canStaff'] = (permission, board) => !browsingAsReader && staffAccountsValid && live.staff.can(me, permission, board);
+    const canStaff: Ctx['canStaff'] = (permission, board) => !browsingAsReader && staffAccountsValid && (!board || school.boardAllowed(board)) && live.staff.can(me, permission, board);
     const requireStaff: Ctx['requireStaff'] = (permission, board) => { if (!canStaff(permission, board)) throw fail('管理权限发生变化，或没有这项操作的权限。', 403); };
     const canModerateBoard = (board: string) => canStaff('content.inspect', board);
-    const canSeeBoard = (board: string) => live.boards.has(board) && (board !== membersBoard || viewer.vip || owner || moderationBoards().includes(board));
+    const canSeeBoard = (board: string) => school.boardAllowed(board) && live.boards.has(board) && (board !== membersBoard || viewer.vip || owner || moderationBoards().includes(board));
     // Public staff appearance needs the same active account chain as authority.
     // Fetch shared ancestors with the authors in one batch, never once per avatar.
     const presentationPeople = (authors: CommunityAuthor[]) => {
@@ -255,7 +259,7 @@ export function createCommunityService(options: ServiceOptions) {
         vip: preview ? true : info.vip, level: preview?.trustLevel ?? (same(author, me) && browsingAsReader ? trustLevel() : ordinaryTrust(author, staffRole)), steward: preview ? false : steward,
         staffRole,
         icon,
-        ...(steward ? { moderationBoards: live.members.moderationBoards(author) } : {}),
+        ...(steward ? { moderationBoards: live.members.moderationBoards(author).filter(school.boardAllowed) } : {}),
         frame: decorations.frame === 'vipmoon' && !(author.kind === 'reader' && info.active !== false && info.vip === true) ? null : decorations.frame,
         color: decorations.color, ...(nameEffect ? { nameEffect } : {}),
       };
@@ -291,6 +295,7 @@ export function createCommunityService(options: ServiceOptions) {
       canStaff, requireStaff, refreshStaff, refreshViewer,
       get membershipVip() { return membershipVip && (!currentSelfInfo || currentMembership({ ...currentSelfInfo, vip: membershipVip })); },
       canSeeBoard, get hiddenBoard() { return canSeeBoard(membersBoard) ? '' : membersBoard; },
+      get school() { return school; },
       send: (value, status) => { options.assertActive?.(req); sendTo(res, value, status); },
       json: () => body ||= (async () => { const value = await readJson(req); await refreshViewer(); requireConsent(); return value; })(),
       people: async authors => { const map = await presentationPeople(authors); await refreshViewer(); requireConsent(); return map; }, person, iconState, topicDTO,
@@ -352,8 +357,12 @@ export function createCommunityService(options: ServiceOptions) {
         return Boolean(topic && ctx.canSeeBoard(topic.board) && (!topic.pending && !topic.hidden || ctx.canModerateBoard(topic.board) || !ctx.readOnly && same(topic.author, ctx.me))
           && (!image.reply_id || reply && (!reply.hidden || ctx.canModerateBoard(topic.board) || !ctx.readOnly && same(reply.author, ctx.me))));
       }
-      return same(ctx.me, { kind: image.uploader_kind, id: image.uploader_id }) || image.purpose === 'shop'
-        && (ctx.live.economy.imageVisible(id, ctx.me) || canManageCommunityShop(ctx) && ctx.live.economy.customItems().some(item => item.image === id));
+      const ownUpload = same(ctx.me, { kind: image.uploader_kind, id: image.uploader_id });
+      if (image.purpose !== 'shop' || ownUpload && !ctx.school.shopLimited) return ownUpload;
+      if (ctx.live.economy.imageVisible(id, ctx.me, ctx.school.shopLimited ? ctx.school.itemAllowed : undefined)) return true;
+      if (!canManageCommunityShop(ctx)) return false;
+      const linked = ctx.live.economy.itemsUsingImage(id);
+      return linked.length ? linked.some(ctx.school.itemAllowed) : ownUpload;
     };
     if (!allowed() || !uploads) throw fail('图片不存在。', 404);
     const original=resolve(uploads, `community-${thumb ? 'thumb' : 'image'}-${id}.webp`);
@@ -408,6 +417,7 @@ export function createCommunityService(options: ServiceOptions) {
       if (ctx.readOnly) throw fail('当前是读者浏览视角，请先返回管理身份再操作。', 403);
       const unique = [...new Map(authors.map(author => [memberKey(author), { kind: author.kind, id: author.id }])).values()];
       const profiles = await ctx.people(unique);
+      if (!ctx.school.boardAllowed(membersBoard)) throw fail('当前账号不能访问会员茶室。', 403);
       const current = new Map(unique.map(author => {
         const person = ctx.person(author, profiles);
         const value: TeahouseAuthor = {
@@ -429,6 +439,7 @@ export function createCommunityService(options: ServiceOptions) {
       if (ctx.readOnly) throw fail('当前是读者浏览视角，请先返回管理身份再操作。', 403);
       let profiles = new Map<string, PersonInfo>();
       await ctx.refreshViewer({ participants: [ctx.me], inspect: current => { profiles = current; } });
+      if (!ctx.school.boardAllowed(membersBoard)) throw fail('当前账号不能访问会员茶室。', 403);
       const info = profiles.get(memberKey(ctx.me));
       if (!info || info.active === false) throw fail('请重新登录后进入社区。', 401);
       const person = ctx.person(ctx.me, profiles);
@@ -450,7 +461,12 @@ export function createCommunityService(options: ServiceOptions) {
         if (!viewer) throw fail('请先登录。', 401);
         if (req.method === 'GET' && path === 'moderation-contacts') {
           const url = new URL(req.url || '', siteOrigin);
-          sendTo(res, await publicModerationContacts(store, ownerMember, people, url.searchParams.get('board') || ''));
+          const board = url.searchParams.get('board') || '';
+          const school = communitySchoolAccess(viewer.communityBlocks);
+          if (!school.boardAllowed(board)) throw fail('没有这个版块。', 404);
+          const contacts = await publicModerationContacts(store, ownerMember, people, board);
+          sendTo(res, !school.blockedBoards.length ? contacts
+            : { items: contacts.items.map(item => ({ ...item, boards: item.boards.filter(school.boardAllowed) })).filter(item => item.boards.length) });
           return;
         }
         await upkeep();

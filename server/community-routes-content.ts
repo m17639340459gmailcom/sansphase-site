@@ -65,6 +65,11 @@ async function threadDTO(ctx: Ctx, id: string) {
   const mentioned = names.length && ctx.options.findByNames ? await ctx.options.findByNames(names.slice(0, 30)) : new Map<string, CommunityAuthor>();
   const mentionMap = await ctx.people([...mentioned.values()]);
   const currentTopic = visibleTopicAccess(ctx, id);
+  if (!ctx.school.boardAllowed(topic.board)) throw fail('帖子不存在，或已被删除。', 404);
+  // A recommendation can move to a restricted board during profile lookup.
+  const stillRelated = ctx.school.blockedBoards.length
+    ? new Set(live.publicTopicAccesses(related.map(item => item.id)).filter(item => item.board === currentTopic.board).map(item => item.id))
+    : null;
   if (canModerate !== ctx.canModerateBoard(currentTopic.board)) throw fail('管理权限发生变化，请重新打开帖子。', 403);
   const mentions = Object.fromEntries([...mentioned].map(([name, member]) => [name, mentionMap.get(memberKey(member))?.uid || null]).filter(([, uid]) => uid));
   // These checks remain in the final synchronous response phase, after every
@@ -140,7 +145,7 @@ async function threadDTO(ctx: Ctx, id: string) {
       badgeState: live.members.badgeState(topic.author, { joinedAt: map.get(memberKey(topic.author))?.joinedAt }),
       bio: map.get(memberKey(topic.author))?.bio || '', following: !isAuthor && live.members.following(me, topic.author),
     },
-    related: related.map(item => ctx.topicDTO(item, map)),
+    related: related.filter(item => !stillRelated || stillRelated.has(item.id)).map(item => ctx.topicDTO(item, map)),
     mentions,
     viewer: { level: ctx.level, muted: muted ? { until: muted.until, reason: muted.reason } : null },
   };
@@ -286,23 +291,27 @@ export async function contentRoutes(ctx: Ctx): Promise<boolean> {
       return true;
     }
     if (path === 'summary') {
-      let hiddenBoard = ctx.hiddenBoard;
-      let summary = live.summary({ limit: 20, hiddenBoard });
-      let hot = await ctx.topicsDTO(summary.hot.filter(topic => ctx.canSeeBoard(topic.board)).slice(0, 5));
       // Person lookup also refreshes live staff/account authorization. Counts,
       // tags and latest titles must use the same final private-board boundary.
-      for(let attempts=0;ctx.hiddenBoard!==hiddenBoard;attempts++) {
-        if(attempts>=2)throw fail('会员资格正在更新，请重新加载后重试。',409);
-        hiddenBoard=ctx.hiddenBoard;
-        summary=live.summary({limit:20,hiddenBoard});
-        hot=await ctx.topicsDTO(summary.hot.filter(topic=>ctx.canSeeBoard(topic.board)).slice(0,5));
+      const exclusions = () => [ctx.hiddenBoard, ...ctx.school.blockedBoards];
+      const readSummary = async () => {
+        const blockedBoards = exclusions();
+        const summary = live.summary({ limit: 20, blockedBoards });
+        const hot = await ctx.topicsDTO(summary.hot.filter(topic => ctx.canSeeBoard(topic.board)).slice(0, 5));
+        return { blockedBoards, summary, hot };
+      };
+      let result = await readSummary();
+      for (let attempts = 0; JSON.stringify(exclusions()) !== JSON.stringify(result.blockedBoards); attempts++) {
+        if (attempts >= 2) throw fail('访问权限正在更新，请重新加载后重试。', 409);
+        result = await readSummary();
       }
+      const { summary, hot } = result;
       const stats = Object.values(summary.boards);
       ctx.send({
         total: stats.reduce((sum, board) => sum + board.topics, 0),
         repliesToday: stats.reduce((sum, board) => sum + board.repliesToday, 0),
         checkinsToday: summary.checkinsToday, boards: summary.boards, tags: summary.tags, hot,
-        boardCatalog: live.boards.catalog(),
+        boardCatalog: ctx.school.boardCatalog(live),
       });
       return true;
     }
@@ -387,7 +396,11 @@ export async function contentRoutes(ctx: Ctx): Promise<boolean> {
 
   if (path === 'images') { ctx.send(await saveCommunityImage(ctx), 201); return true; }
   const body = await ctx.json();
-  if (path === 'topics') { ctx.send(await createTopic(ctx, body), 201); return true; }
+  if (path === 'topics') {
+    if (!ctx.school.boardAllowed(String(body.board || ''))) throw fail('当前账号不能在这个板块发帖。', 403);
+    ctx.send(await createTopic(ctx, body), 201);
+    return true;
+  }
   if (path === 'reports') { ctx.send(await report(ctx, body), 201); return true; }
 
   const topicAction = /^topics\/([^/]+)\/([a-z-]+)$/.exec(path);
@@ -430,7 +443,11 @@ export async function contentRoutes(ctx: Ctx): Promise<boolean> {
       case 'edit': await editTopic(ctx, topic, body); ctx.send({ ok: true }); return true;
       case 'retag':
         if (!(ctx.trustLevel >= 3 || ctx.canStaff('topic.retag',topic.board))) throw fail('守夜以上等级才能修改别人的标签。', 403);
-        await ctx.auditMutation('retag', () => {if(ctx.trustLevel<3)ctx.requireStaff('topic.retag',live.topic(topic.id)?.board);return live.retag(topic.id, tagList(body.tags), me);}, { topic: topic.id });
+        await ctx.auditMutation('retag', () => {
+          const current = visibleTopicAccess(ctx, topic.id);
+          if (ctx.trustLevel < 3) ctx.requireStaff('topic.retag', current.board);
+          return live.retag(topic.id, tagList(body.tags), me);
+        }, { topic: topic.id });
         ctx.send({ ok: true });
         return true;
       case 'delete': {

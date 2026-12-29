@@ -513,6 +513,13 @@ export function createStableCommunityFrame(document: Document, window: FrameWind
       if (old && next && levelMotionMarkup(old) !== next.outerHTML) old.replaceWith(next);
     }
     const links = source.querySelectorAll<HTMLAnchorElement>('#navigation a');
+    // The live navigation is moved between the rail and compact dialog.
+    // Reconcile its shop entry without replacing focus or the board section.
+    const shopSelector = 'a[href="#/community/shop"]';
+    const previousShop = nav.querySelector(':scope > ' + shopSelector);
+    const nextShop = source.querySelector('#navigation > ' + shopSelector);
+    if (previousShop && !nextShop) previousShop.remove();
+    if (!previousShop && nextShop) nav.insertBefore(nextShop, nav.querySelector(':scope > a[href="#/community/rank"]'));
     const label = source.querySelector('#navigation')?.getAttribute('aria-label');
     if (label) nav.setAttribute('aria-label', label);
     for (const link of nav.querySelectorAll<HTMLAnchorElement>(':scope > a:not([data-rail-shortcut])')) {

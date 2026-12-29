@@ -23,6 +23,11 @@ export function createFrameBoards(document: Document) {
   allBoards.href = '#/community/boards';
   title.append(allBoards);
   nav.append(title);
+  const campusGroup = document.createElement('details');
+  campusGroup.className = 'community-frame-campuses';
+  campusGroup.open = true;
+  const campusTitle = document.createElement('summary');
+  campusGroup.append(campusTitle);
   let key = '';
   const iconNames = new WeakMap<HTMLAnchorElement, string>();
   return {
@@ -31,7 +36,9 @@ export function createFrameBoards(document: Document) {
       const boards = source.querySelector<HTMLElement>('.community-boards');
       const categories = boards ? readCategories(boards) : [];
       const news = categories.find(item => item.id === boards?.dataset.newsBoard && !item.lock);
-      const items = sidebarCommunityBoards(categories.filter(item => item !== news));
+      // Partner boards are ordinary discussions, grouped only in navigation.
+      const campuses = categories.filter(item => item !== news && item.id.startsWith('campus-'));
+      const items = sidebarCommunityBoards(categories.filter(item => item !== news && !item.id.startsWith('campus-')));
       if (news) {
         if (nav.dataset.newsHref !== news.href) nav.dataset.newsHref = news.href;
       } else if (nav.hasAttribute('data-news-href')) delete nav.dataset.newsHref;
@@ -40,14 +47,14 @@ export function createFrameBoards(document: Document) {
       if (allBoards.textContent !== label) allBoards.textContent = label;
       if (allBoards.title !== hint) allBoards.title = hint;
       if (nav.getAttribute('aria-label') !== label) nav.setAttribute('aria-label', label);
-      const nextKey = JSON.stringify([items, english]);
+      const nextKey = JSON.stringify([items, campuses, english]);
       if (key !== nextKey) {
         key = nextKey;
         const focused = document.activeElement;
         const wasFocused = Boolean(focused && nav.contains(focused));
-        const existing = new Map([...nav.querySelectorAll<HTMLAnchorElement>(':scope > a')].map(link => [link.getAttribute('href'), link]));
+        const existing = new Map([...nav.querySelectorAll<HTMLAnchorElement>(':scope > a, :scope > details > a')].map(link => [link.getAttribute('href'), link]));
         const retained = new Set<HTMLAnchorElement>();
-        items.forEach((item, index) => {
+        const syncLinks = (parent: HTMLElement, links: typeof items) => links.forEach((item, index) => {
           const link = existing.get(item.href) || document.createElement('a');
           link.toggleAttribute('data-vip-board', item.id === 'vip');
           if (link.getAttribute('href') !== item.href) link.setAttribute('href', item.href);
@@ -78,8 +85,15 @@ export function createFrameBoards(document: Document) {
             if (lock.getAttribute('aria-label') !== item.lock) lock.setAttribute('aria-label', item.lock);
           } else lock?.remove();
           retained.add(link);
-          if (nav.children[index + 1] !== link) nav.insertBefore(link, nav.children[index + 1] || null);
+          if (parent.children[index + 1] !== link) parent.insertBefore(link, parent.children[index + 1] || null);
         });
+        syncLinks(nav, items);
+        if (campuses.length) {
+          const name = english ? 'Campuses' : '大学校区';
+          if (campusTitle.textContent !== name) campusTitle.textContent = name;
+          if (campusGroup.parentNode !== nav) nav.append(campusGroup);
+          syncLinks(campusGroup, campuses);
+        } else campusGroup.remove();
         for (const link of existing.values()) if (!retained.has(link)) link.remove();
         // Moving a focused anchor can blur it in some browsers. Restore only
         // that existing node, without scrolling or replacing its listeners.

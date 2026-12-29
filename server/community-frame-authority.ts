@@ -10,6 +10,7 @@ import { verifyIdentityRequest } from './community-identity-protocol.ts';
 import type { IdentityFrameEligibility } from './community-identity-protocol.ts';
 import { validCommunityProfileReviewerInput } from './community-profile-reviewer.ts';
 import type { CommunityProfileReviewerAuthority } from './community-profile-reviewer.ts';
+import type { communitySchoolCatalog } from './community-school-access.ts';
 
 export const communityFrameBridgePath = '/api/community-identity/decorations';
 export const communityFrameBytes = uploadLimits.maxImageBytes;
@@ -105,9 +106,9 @@ export function createCommunityFrameAuthority({ store, directory, readerDeleted 
   };
 }
 
-type BridgeOptions = { authority: ReturnType<typeof createCommunityFrameAuthority>; secret: string; consumeNonce: (nonce: string, expiresAt: number) => boolean; profileReviewer?: CommunityProfileReviewerAuthority };
+type BridgeOptions = { authority: ReturnType<typeof createCommunityFrameAuthority>; secret: string; consumeNonce: (nonce: string, expiresAt: number) => boolean; profileReviewer?: CommunityProfileReviewerAuthority; schoolCatalog?: () => ReturnType<typeof communitySchoolCatalog> };
 /** Main-server-only projections and equip. This is not a browser/community bypass. */
-export function createCommunityFrameBridge({ authority, secret, consumeNonce, profileReviewer }: BridgeOptions) {
+export function createCommunityFrameBridge({ authority, secret, consumeNonce, profileReviewer, schoolCatalog }: BridgeOptions) {
   const send = (res: ServerResponse, value: unknown, status = 200) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
     res.end(JSON.stringify(value));
@@ -127,6 +128,13 @@ export function createCommunityFrameBridge({ authority, secret, consumeNonce, pr
         try { body = JSON.parse(raw.toString('utf8')); } catch { throw fail('请求内容无效。'); }
         if (!body || typeof body !== 'object' || Array.isArray(body) || !('operation' in body) || !('input' in body)) throw fail('请求内容无效。');
         const operation = body.operation, input = body.input;
+        if (operation === 'school-catalog') {
+          if (Object.keys(body).length !== 2 || !input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length)
+            throw fail('目录请求参数无效。');
+          if (!schoolCatalog) throw fail('社区目录尚未配置。', 503);
+          send(res, schoolCatalog());
+          return true;
+        }
         if (operation === 'profile-reviewer') {
           if (!validCommunityProfileReviewerInput(input)) throw fail('审核确认参数无效。');
           if (!profileReviewer) throw fail('审核权限确认尚未配置。', 503);

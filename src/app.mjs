@@ -247,7 +247,7 @@ function header(page) {
     const me = communityUI.me();
     const languageInMenu = Boolean(siteContent) && view !== 'manage';
     const account = siteContent ? communityAccountHTML({t, esc, icons, nickname: siteContent.reader?.nickname, author: Boolean(siteContent.author), me, ownerAvatar: siteContent.profile?.avatar || null, communityOnly: communityOnly(), languageInMenu}) : '';
-    const markup = communityHeaderHTML({view, t, icons, unchecked: Boolean(me && !me.owner && me.role !== 'owner' && !me.management?.browsingAsReader && !me.checkedIn), actionsHTML: `${communityAppearance.buttonHTML(t, icons)}${languageInMenu ? '' : languageButton}${account}${menuButton}`});
+    const markup = communityHeaderHTML({view, t, icons, me, unchecked: Boolean(me && !me.owner && me.role !== 'owner' && !me.management?.browsingAsReader && !me.checkedIn), actionsHTML: `${communityAppearance.buttonHTML(t, icons)}${languageInMenu ? '' : languageButton}${account}${menuButton}`});
     if (communityFrame.header(markup)) return;
     document.querySelector("#site-header").innerHTML = markup;
     document.querySelector("#site-header").classList.add('community-header');

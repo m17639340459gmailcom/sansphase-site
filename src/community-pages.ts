@@ -75,9 +75,10 @@ export type CommunityStardust = {
 export type CommunityRedeemState = { owned: boolean; left: number | null; ok: boolean; code: string; why: string };
 export type CommunityShopItem = ShopItem & { active: boolean; state: CommunityRedeemState };
 export type CommunityDecorations = { frame: string | null; color: string | null; cover: string | null };
-export type CommunityShop = { balance: number; level: number; owner: boolean; categories?: ShopCategory[]; items: CommunityShopItem[]; inventory: CommunityInventory; decorations: CommunityDecorations };
+export type CommunityShop = { balance: number; level: number; owner: boolean; cats?: ShopCategory[]; categories?: ShopCategory[]; items: CommunityShopItem[]; inventory: CommunityInventory; decorations: CommunityDecorations };
 export type CommunityOrder = { id: string; item: string; itemName: string; price: number; status: string; createdAt: string; resolvedAt: string | null; tracking?: { company: string; number: string } | null };
 export type CommunityShopMine = {
+  cats?: ShopCategory[];
   balance: number; categories?: ShopCategory[]; inventory: CommunityInventory; decorations: CommunityDecorations; looks: ShopItem[];
   digital: Array<{ id: string; name: string; desc: string }>; orders: CommunityOrder[];
 };
@@ -298,7 +299,7 @@ export function communityStardustHTML({ stardust, tab, levelSelection, ...common
   const text = t(`今天获得 <b>${data.gainedToday}</b> 星尘，行为星尘 <b>${data.behaviourToday} / ${data.dailyCap}</b>。${showCheckin ? "今天还没签到。" : ""}`, `+<b>${data.gainedToday}</b> today; <b>${data.behaviourToday} / ${data.dailyCap}</b> from activity.${showCheckin ? " Not checked in yet." : ""}`);
   return `<section class="page community-page" data-community="stardust" data-tab="${esc(tab)}">`
     + bannerHTML({ eyebrow: "STARDUST", title: t("我的星尘", "My stardust"), text, esc, html: true, side: statsHTML([[t("余额", "Balance"), data.balance]]) + (showCheckin ? `<a class="community-button is-gold is-small" href="#/community/checkin">${icons.calendar || ""}${t("去签到", "Check in")}</a>` : "") })
-    + tabsHTML(tabs, index, t("星尘", "Stardust"), `<a class="community-tab-go" href="${shopHref()}">${icons.box || ""}${t("商店", "Shop")}</a>`)
+    + tabsHTML(tabs, index, t("星尘", "Stardust"), common.meForSort?.shopBlocked ? "" : `<a class="community-tab-go" href="${shopHref()}">${icons.box || ""}${t("商店", "Shop")}</a>`)
     + `<div class="community-rv" style="--i:2">${body}</div></section>`;
 }
 
@@ -427,10 +428,10 @@ function exchangeCategory(id: string, t: Translate) {
   return cat ? t(cat.name, cat.en) : "";
 }
 
-function exchangeTabs({ t, esc }: Common, current: string, custom: CommunityShop['categories'] = []) {
+function exchangeTabs({ t, esc }: Common, current: string, custom: CommunityShop['categories'] = [], cats: readonly ShopCategory[] = communityShopCats) {
   const links = [
     ['all', t('全部', 'All')],
-    ...communityShopCats.map(cat => [cat.id, exchangeCategory(cat.id, t)]),
+    ...cats.map(cat => [cat.id, exchangeCategory(cat.id, t)]),
     ...custom.map(cat => [cat.id, cat.name]),
     ['mine', t('我的兑换', 'My redemptions')],
   ];
@@ -443,7 +444,7 @@ export function communityShopHTML({ shop, tab, offers, redeeming = null, deliver
   const { t, esc } = common;
   const data = readyData(shop);
   if (!data) return pageOf("shop", common, shop, storeHeaderHTML(common));
-  const cats = communityShopCats;
+  const cats = data.cats ?? communityShopCats;
   const custom = data.categories || [];
   const current = [...cats, ...custom].some((cat) => cat.id === tab) ? tab : "all";
   const items = data.items.filter((item) => current === "all" || item.cat === current || item.category === current);
@@ -456,7 +457,7 @@ export function communityShopHTML({ shop, tab, offers, redeeming = null, deliver
     : emptyHTML(common, t("这里还没有东西", "Nothing here yet"), t("站长上架以后就会出现在这里。", "Items appear here once the owner adds them."));
   const panelItem = redeeming ? data.items.find((item) => item.id === redeeming) : null;
   return `<section class="page community-page community-shop-page" data-community="shop" data-tab="${esc(current)}">`
-    + storeHeaderHTML(common, data.balance) + exchangeTabs(common, current, custom)
+    + storeHeaderHTML(common, data.balance) + exchangeTabs(common, current, custom, cats)
     + (panelItem ? redeemPanelHTML(panelItem, data.balance, data.inventory, common) : "")
     + (delivery ? deliveryPanelHTML(delivery, common) : "")
     + grid + `<p class="community-muted community-shop-policy">${t("作者取消待发货订单时退还星尘。", "Stardust is refunded when the owner cancels an unshipped order.")} <a class="community-link-sm" href="${rulesHref}">${t('社区公约 · 兑换与装扮规则', 'Convention · Exchange and equipment rules')}</a></p></section>`;
@@ -466,7 +467,9 @@ type MineOptions = Common & { mine: CommunityLoad<CommunityShopMine>; me?: Commu
 export function communityShopMineHTML({ mine, me = null, delivery = null, ...common }: MineOptions) {
   const { t, esc, icons = {} } = common;
   const data = readyData(mine);
-  const head = storeHeaderHTML(common, data?.balance) + exchangeTabs(common, "mine", data?.categories);
+  const ownedOnly = me?.shopBlocked === true;
+  const showType = (type: string) => !ownedOnly && (!data?.cats || data.cats.some(cat => cat.id === type));
+  const head = storeHeaderHTML(common, data?.balance, ownedOnly) + (ownedOnly ? '' : exchangeTabs(common, "mine", data?.categories, data?.cats));
   if (!data) return pageOf("shop", common, mine, head).replace('data-community="shop"', 'data-community="shop" data-tab="mine"');
   const cards = (["makeup", "pin", "highlight"] as const).map((ref) => {
     const count = data.inventory[ref];
@@ -474,17 +477,17 @@ export function communityShopMineHTML({ mine, me = null, delivery = null, ...com
     const use = { makeup: [ "#/community/checkin", t("去签到日历用", "Use in the calendar")], pin: [me?.uid ? memberHref(me.uid) : communityHomeHref, t("在自己的帖子里用", "Use on your post")], highlight: [me?.uid ? memberHref(me.uid) : communityHomeHref, t("在自己的帖子里用", "Use on your post")] }[ref];
     const item: ShopItem = { id: `card-${ref}`, cat: "card", kind: "card", ref, name, desc: "", price: 0, builtin: true };
     return `<div class="community-inv community-spot${count ? "" : " is-empty"}">${itemArtHTML(item, null, common)}<div class="community-inv-body"><b>${name}</b><span class="community-inv-n">× ${count}</span></div>`
-      + (count ? `<a class="community-button is-small is-line-gold" href="${use[0]}">${use[1]}</a>` : `<a class="community-button is-small" href="${shopHref("card")}">${t("去兑换", "Get one")}</a>`) + `</div>`;
+      + (count ? `<a class="community-button is-small is-line-gold" href="${use[0]}">${use[1]}</a>` : showType('card') ? `<a class="community-button is-small" href="${shopHref("card")}">${t("去兑换", "Get one")}</a>` : '') + `</div>`;
   }).join("");
   const looks = data.looks.length
     ? `<div class="community-shop-grid">${data.looks.map((item, i) => shopCardHTML({ ...item, active: true, state: { owned: true, left: null, ok: false, code: "owned", why: "" } }, { balance: data.balance, level: 0, owner: false, items: [], inventory: data.inventory, decorations: data.decorations }, common, i, false)).join("")}</div>`
-    : emptyHTML(common, t("还没有装扮", "No looks yet"), t("去商店看看头像框和昵称颜色吧。", "See the frames and name colours in the shop."), `<a class="community-button is-gold" href="${shopHref("look")}">${t("去看看", "Take a look")}</a>`);
+    : emptyHTML(common, t("还没有装扮", "No looks yet"), showType('look') ? t("去商店看看头像框和昵称颜色吧。", "See the frames and name colours in the shop.") : '', showType('look') ? `<a class="community-button is-gold" href="${shopHref("look")}">${t("去看看", "Take a look")}</a>` : '');
   const files = data.digital.length
     ? `<ul class="community-orders">${data.digital.map((item) => `<li><span class="community-o-dot is-ok"></span><div class="community-o-main"><b>${esc(item.name)}</b><span class="community-muted">${esc(item.desc)}</span></div><button type="button" class="community-button is-small" data-action="community-delivery" data-id="${esc(item.id)}">${icons.eye || ""}${t("查看", "View")}</button></li>`).join("")}</ul>` : "";
   const status: Record<string, [string, string, string]> = { done: [t("已到账", "Done"), "ok", ""], pending: [t("待发货", "To ship"), "wait", ""], shipped: [t("已发货", "Shipped"), "ship", ""], cancelled: [t("已取消，已退回", "Cancelled, refunded"), "off", ""] };
   const orders = data.orders.length
     ? `<ol class="community-orders">${data.orders.map((order) => { const [label, cls] = status[order.status] || [order.status, "off"]; return `<li><span class="community-o-dot is-${cls}"></span><div class="community-o-main"><b>${esc(order.itemName)}</b><span class="community-muted">${esc(beijingTime(order.createdAt, true))}</span>${order.tracking?.number ? `<span class="community-order-tracking">${esc(order.tracking.company)} · ${esc(order.tracking.number)}</span>` : ""}</div><span class="community-o-price is-mono">−${order.price}</span><span class="community-o-st is-${cls}">${label}</span></li>`; }).join("")}</ol>`
-    : emptyHTML(common, t("还没有兑换过", "Nothing redeemed yet"), "", `<a class="community-button is-gold" href="${shopHref()}">${t("去商店", "Go to the shop")}</a>`);
+    : emptyHTML(common, t("还没有兑换过", "Nothing redeemed yet"), "", ownedOnly ? '' : `<a class="community-button is-gold" href="${shopHref()}">${t("去商店", "Go to the shop")}</a>`);
   return `<section class="page community-page community-shop-page" data-community="shop" data-tab="mine">${head}`
     + (delivery ? deliveryPanelHTML(delivery, common) : "")
     + `<section class="community-rv" style="--i:1"><div class="sr-only"><h2>${t("兑换记录", "History")}</h2></div>${orders}</section>`
@@ -723,7 +726,8 @@ export function communityRulesHTML({ me = null, contacts = null, convention = nu
   const { t, esc } = common;
   const body = convention ? readyData(convention)?.body : communityConventionText;
   const content = body === undefined ? communityStatusHTML(convention!, common) : communityConventionBodyHTML(body, common);
-  const related = `<div class="community-rule-related"><p>${communityBoards.map(board => `<a class="community-link-sm" href="${boardHref(board.id)}">${esc(t(board.zh, board.en))}</a>`).join(' · ')}</p><p><a class="community-link-sm" href="${stardustHref('rules')}">${t('星尘规则', 'Stardust rules')}</a> · <a class="community-link-sm" href="${shopHref()}">${t('商店', 'Shop')}</a> · <a class="community-link-sm" href="${authorContactURL}" target="_blank" rel="noopener noreferrer">${t('QQ 联系作者', 'Contact the owner on QQ')}</a></p>${moderationContactsHTML(contacts, common)}</div>`;
+  const shopLink = me?.shopBlocked ? '' : `<a class="community-link-sm" href="${shopHref()}">${t('商店', 'Shop')}</a> · `;
+  const related = `<div class="community-rule-related"><p>${communityBoards.map(board => `<a class="community-link-sm" href="${boardHref(board.id)}">${esc(t(board.zh, board.en))}</a>`).join(' · ')}</p><p><a class="community-link-sm" href="${stardustHref('rules')}">${t('星尘规则', 'Stardust rules')}</a> · ${shopLink}<a class="community-link-sm" href="${authorContactURL}" target="_blank" rel="noopener noreferrer">${t('QQ 联系作者', 'Contact the owner on QQ')}</a></p>${moderationContactsHTML(contacts, common)}</div>`;
   return `<section class="page community-page community-narrow community-rules-page" data-community="rules">`
     + pageHead('', t('社区公约', 'Community convention'), '')
     + content + (body === undefined ? '' : badgeRulesHTML(common) + related)

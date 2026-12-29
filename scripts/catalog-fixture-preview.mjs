@@ -24,7 +24,7 @@ if (root) {
 const diagnosticsEnabled = process.env.LOCAL_DIAGNOSTICS === '1';
 const diagnosticsService = diagnosticsEnabled ? createLocalDiagnostics({ origin, release: 'local-diagnostics-preview' }) : undefined;
 const music=createMusicDemo();
-const community=await createCommunityDemo({ visualDemo: true, newsDemo: process.env.COMMUNITY_NEWS_DEMO === '1', invitationsDemo: process.env.COMMUNITY_INVITATIONS_DEMO === '1' });
+const community=await createCommunityDemo({ visualDemo: true, newsDemo: process.env.COMMUNITY_NEWS_DEMO === '1', invitationsDemo: process.env.COMMUNITY_INVITATIONS_DEMO === '1', campusDemo: communityOnly && process.argv.includes('--campus') });
 const data={...makeReadingDemo(),author:null,announcements:[{title:'本地预演',summary:'文章、作品、推荐与试听音均为模拟内容，仅用于确认展示效果。',image:'./assets/materials/eso-triangulum.jpg'}],profile:{
   name:'無相',signature:'本地预演',bio:'此页面用于预览，模拟内容不会发布到正式网站。',socialLinks:[],music:music.settings,
 }};

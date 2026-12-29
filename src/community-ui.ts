@@ -7,7 +7,7 @@ import { invitationShareURL } from './community-invitations.mjs';
 // 兑换所、关注、通知，以及站长和协管的置顶、精华、锁帖、移动、审核、禁言、举报处理、发货和上架。
 // 页面 HTML 由 community.ts、community-post.ts 和 community-pages.ts 生成；这里先确认当前路由的身份，再显示缓存与新的页面结果。
 import {
-  communityRoute, communityHomeHTML, communityBoardsHTML, communityBoardHTML, communityBoard, installCommunityBoardCatalog, communityTagHTML, communityBookmarksHTML,
+  communityRoute, communityHomeHTML, communityBoardsHTML, communityBoardHTML, communityBoard, installCommunityBoardCatalog, selectCommunityBoardScope, communityTagHTML, communityBookmarksHTML,
   communityBodyHTML, communityBoards, communityRules, communitySearchLimit, isCommunitySort, boardHref, postHref, readyData, imageLimit, communityManagementRole, communityReaderReadOnly, communityStatusHTML,
 } from './community.mjs';
 import type {
@@ -97,7 +97,8 @@ const changesDiscussionListing = (path: string) => path === 'topics' || path ===
   || /^(?:topics|replies)\/[^/]+\/(?:replies|edit|retag|delete|like|accept|paid-pin|highlight|pin|lock|move|approve|restore|feature)$/.test(path)
   || /^manage\/(?:topics|replies|reports|feature-recommendations)\//.test(path);
 const staffFingerprint = (staff: CommunityStaffState | null | undefined) => staff === undefined ? 'legacy' : !staff ? 'none' : JSON.stringify({ role: staff.role, boards: [...staff.boards].sort(), permissions: [...staff.permissions].sort(), delegable: [...staff.delegable].sort(), parent: staff.parent });
-const permissionFingerprint = (person: CommunityMe) => [person.staffRole ?? '', staffFingerprint(person.staff), person.management?.role ?? '', staffFingerprint(person.management?.staff)].join('|');
+const permissionFingerprint = (person: CommunityMe) => [person.staffRole ?? '', staffFingerprint(person.staff), person.management?.role ?? '',
+  staffFingerprint(person.management?.staff), person.blockedBoards?.join(','), person.shopBlocked, person.shopScope].join('|');
 
 // Markdown buttons wrap the selection (or insert a placeholder) and keep the caret sensible.
 function applyMarkdown(field: HTMLTextAreaElement, kind: string, tr: Translate) {
@@ -522,6 +523,8 @@ export function createCommunityUI({ store, request = (...args) => fetch(...args)
   const route = () => communityRoute(location.hash);
   function syncBoardCatalog(catalog: CommunityBoardCatalog | undefined) {
     if (!catalog) return;
+    const viewer = readyData(me);
+    if (viewer && (viewer.blockedBoards ?? []).join(',') !== (catalog.blockedBoards ?? []).join(',')) return;
     const previousNews = communityNewsBoard(communityBoards)?.id;
     const installed = installCommunityBoardCatalog(catalog);
     if (installed && readyData(me)) mounted?.ctx.headerChanged?.();
@@ -669,8 +672,10 @@ export function createCommunityUI({ store, request = (...args) => fetch(...args)
       summary = null; lists.clear(); listRequests.clear(); threads.clear(); manages.clear(); manageRequests.clear();
       memberPages.clear(); frameHighlights.clear(); frameHighlightsPending.clear(); banners.clear(); bannerRequests.clear();
       shop = null; shopMine = null; bookmarks = null; rank = null; stardusts.clear(); stardustRequest++;
+      inboxes.clear(); moderationContacts = null; redeeming = null; delivery = null;
       reviewSelection.clear(); managementBoard = ''; stewardEditor.invalidateCandidate();
     }
+    selectCommunityBoardScope(next.blockedBoards);
     me = { state: 'ready', data: next }; viewerFailure = null; viewerVerified = true; viewerHash = hash;
     // Updating an LRU entry changes its traversal order. Snapshot first so
     // confirming identity across cached member tabs cannot revisit them forever.
@@ -1149,6 +1154,9 @@ export function createCommunityUI({ store, request = (...args) => fetch(...args)
     }
     const viewer = readyData(me);
     const savedCompose = draftComposeValues(current);
+    const requiredBoard = current.view === 'teahouse' ? 'vip' : current.board;
+    if ((requiredBoard && viewer?.blockedBoards?.includes(requiredBoard)) || (current.view === 'shop' && current.tab !== 'mine' && viewer?.shopBlocked))
+      return `<section class="page community-page" data-community="${current.view}">${communityStatusHTML({ state: 'error', status: 404, message: '' }, common)}</section>`;
     if (!ctx.simpleCompose && current.view === 'new' && composeBoard === null && !current.board && savedCompose?.board) composeBoard = savedCompose.board;
     switch (current.view) {
       case 'home': {
@@ -3228,6 +3236,7 @@ export function createCommunityUI({ store, request = (...args) => fetch(...args)
   };
 
   function clearData(clearWrites = true) {
+    selectCommunityBoardScope();
     cancelImagePreparations();
     editorPreparation.clear();
     shopDialog.close();
@@ -3308,8 +3317,9 @@ export function createCommunityUI({ store, request = (...args) => fetch(...args)
     frameHTML: (ctx: CommunityContext) => {
       const current = route();
       const scope = current.view === 'board' ? current.board : '';
-      const activityBoard = current.view === 'board' || current.view === 'new' ? current.board
+      const requestedBoard = current.view === 'board' || current.view === 'new' ? current.board
         : current.view === 'post' || current.view === 'edit' ? readyData(threads.get(current.id))?.topic.board || '' : '';
+      const activityBoard = readyData(me)?.blockedBoards?.includes(requestedBoard) ? '' : requestedBoard;
       const visibleMembers = members(ctx);
       const identityFailure = displayedViewerFailure(ctx.t);
       const rejected = identityFailure || (viewerHash !== location.hash ? loading : null);

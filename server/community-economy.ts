@@ -72,6 +72,8 @@ export function createEconomy(db: DatabaseSync, tx: Transaction, ledger: Ledger,
   const usableShopImage = db.prepare("SELECT 1 FROM community_images WHERE id = ? AND deleted_at IS NULL AND purpose = 'shop' AND topic_id IS NULL AND reply_id IS NULL");
   const updateItemActive = db.prepare('UPDATE community_shop_items SET active = ?, updated_at = ? WHERE id = ?');
   const visibleImage = db.prepare('SELECT 1 FROM community_shop_items WHERE image = ? AND active = 1 LIMIT 1');
+  const imageProducts = db.prepare('SELECT id, cat, category, active FROM community_shop_items WHERE image = ?');
+  const itemsUsingImage = (id: string) => imageProducts.all(id) as Array<Pick<CustomItemRow, 'id' | 'cat' | 'category' | 'active'>>;
   const redeemedImage = db.prepare(`SELECT 1 FROM community_orders o JOIN community_shop_items i ON i.id = o.item
     WHERE i.image = ? AND o.member_kind = ? AND o.member_id = ? AND o.status != 'cancelled' LIMIT 1`);
   const ownedImage = db.prepare(`SELECT 1 FROM community_owned o JOIN community_shop_items i ON i.id = o.item
@@ -412,7 +414,12 @@ export function createEconomy(db: DatabaseSync, tx: Transaction, ledger: Ledger,
       return { cover: item ? ref : null, coverName: item?.name ?? null,
         coverImage: item?.image && ref === `image:${item.image}` && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(item.image) ? `/api/community/images/${item.image}.webp` : null };
     },
-    imageVisible: (id: string, member: CommunityAuthor) => Boolean(visibleImage.get(id) || redeemedImage.get(id, member.kind, member.id) || ownedImage.get(id, member.kind, member.id) || equippedImage.get(`image:${id}`, `image:${id}`)),
+    itemsUsingImage,
+    imageVisible(id: string, member: CommunityAuthor, allowed?: (item: Pick<ShopItem, 'id' | 'cat' | 'category'>) => boolean) {
+      // A listing block never invalidates owned art or another user's currently equipped frame.
+      const listed = allowed ? itemsUsingImage(id).some(row => row.active && allowed(row)) : visibleImage.get(id);
+      return Boolean(listed || redeemedImage.get(id, member.kind, member.id) || ownedImage.get(id, member.kind, member.id) || equippedImage.get(`image:${id}`, `image:${id}`));
+    },
     setItemActive(id: string, active: boolean, now = Date.now()) {
       return tx(() => {
         if (typeof active !== 'boolean') throw fail('上架状态需要是布尔值。');

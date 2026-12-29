@@ -12,9 +12,10 @@ import type { OwnerReaderPreview } from './community-owner-reader-preview.ts';
 import type { CommunityProfileAccess } from './community-profile-access.ts';
 import type { IdentityReferralAttribution, IdentityReferralSelf } from './community-identity-protocol.ts';
 import type { CommunityStaffPermission, CommunityStaffState } from '../src/community-staff.ts';
+import type { communitySchoolAccess } from './community-school-access.ts';
 
 // The signed-in member making a request.
-export type CommunityViewer = { kind: 'reader' | 'owner'; id: string; name: string; vip: boolean; ownerAccountId?: string };
+export type CommunityViewer = { kind: 'reader' | 'owner'; id: string; name: string; vip: boolean; ownerAccountId?: string; communityBlocks?: string[] };
 // What the site knows about a member outside the community: nickname, public UID,
 // approved avatar, VIP, registration time and approved signature.
 export type PersonInfo = { name: string; uid: string | null; avatar: string | null; vip: boolean; joinedAt: string | null; bio: string; ownerReader?: boolean; active?: boolean; vipUntil?: string | null };
@@ -76,6 +77,7 @@ export type Ctx = {
   actualOwner: boolean; actualMod: boolean; browsingAsReader: boolean; readOnly: boolean;
   ownerReaderPreview: OwnerReaderPreview | null;
   canSeeBoard: (board: string) => boolean; hiddenBoard: string;
+  readonly school: ReturnType<typeof communitySchoolAccess>;
   send: (body: unknown, status?: number) => void;
   json: () => Promise<Body>;
   people: (authors: CommunityAuthor[]) => Promise<Map<string, PersonInfo>>;

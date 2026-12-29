@@ -28,6 +28,11 @@ async function joinedAt(ctx: Ctx, member: CommunityAuthor) {
 export async function memberRoutes(ctx: Ctx): Promise<boolean> {
   const { live, me, path, method, url, viewer } = ctx;
   const { members, economy, ledger } = live;
+  const visibleGroups = () => economy.categories().filter(group => ctx.school.categoryAllowed(group.id));
+  const visibleTypes = () => communityShopCats.filter(type => ctx.school.categoryAllowed(type.id));
+  const requireShop = () => {
+    if (ctx.school.shopBlocked) throw fail('当前账号不能访问商店。', 403);
+  };
   if (method === 'GET') {
     if (path === 'convention') { ctx.send(live.convention.current()); return true; }
     if (path === 'me') {
@@ -47,7 +52,7 @@ export async function memberRoutes(ctx: Ctx): Promise<boolean> {
       }).length : 0;
       const orders = ctx.owner ? economy.goodsOrders().filter(order => order.status === 'pending').length : 0;
       ctx.send({
-        ...ctx.person(me, map), vip: me.kind === 'reader' && !ctx.browsingAsReader ? ctx.membershipVip : viewer.vip,
+        ...ctx.person(me, map), ...ctx.school.navigation, vip: me.kind === 'reader' && !ctx.browsingAsReader ? ctx.membershipVip : viewer.vip,
         owner: ctx.owner, mod: ctx.mod, trustLevel: ctx.trustLevel, moderationBoards: ctx.moderationBoards, balance: ledger.balance(me),
         staff: ctx.staff,
         management: ctx.actualMod ? { role: ctx.actualOwner ? 'owner' : live.staff.state(me)?.role ?? null, staff: live.staff.state(ctx.actualOwner ? ctx.ownerMember : me), browsingAsReader: ctx.browsingAsReader,
@@ -56,7 +61,7 @@ export async function memberRoutes(ctx: Ctx): Promise<boolean> {
         convention: live.convention.state(me),
         checkedIn: checked, streak, nextReward: economy.nextCheckinReward(me, Date.now(), ctx.membershipVip),
         gainedToday: ledger.gainedToday(me), behaviourToday: ledger.behaviourToday(me), dailyCap: r.dailyCap,
-        unread: members.unread(me), agreed: members.agreed(me), inventory: economy.inventory(me),
+        unread: members.unread(me, ctx.school.blockedBoards), agreed: members.agreed(me), inventory: economy.inventory(me),
         muted: muted ? { until: muted.until, reason: muted.reason } : null,
         manageTodo: ctx.mod ? queue.topics.length + queue.replies.length + reports + orders : 0,
         badgeState: ctx.appearancePreview(me, map)?.badgeState ?? members.badgeState(me, { joinedAt: map.get(memberKey(me))?.joinedAt }),
@@ -121,16 +126,20 @@ export async function memberRoutes(ctx: Ctx): Promise<boolean> {
       return true;
     }
     if (path === 'shop') {
+      requireShop();
       const joined = await joinedAt(ctx, me);
+      requireShop();
       const level = ctx.level, catalogue = economy.catalogue(me, { level, owner: ctx.owner, joinedAt: joined });
-      ctx.send({ ...catalogue, level, owner: ctx.owner, cats: communityShopCats, categories: economy.categories(), inventory: economy.inventory(me), decorations: members.decorations(me) });
+      ctx.send({ ...catalogue, items: catalogue.items.filter(ctx.school.itemAllowed), level, owner: ctx.owner,
+        cats: visibleTypes(), categories: visibleGroups(), inventory: economy.inventory(me), decorations: members.decorations(me) });
       return true;
     }
     if (path === 'shop/mine') {
       const owned = economy.owned(me);
       const items = economy.items();
       ctx.send({
-        balance: ledger.balance(me), categories: economy.categories(), inventory: economy.inventory(me), decorations: members.decorations(me),
+        balance: ledger.balance(me), categories: visibleGroups(), ...(ctx.school.shopLimited ? { cats: visibleTypes() } : {}),
+        inventory: economy.inventory(me), decorations: members.decorations(me),
         looks: items.filter(item => item.cat === 'look' && owned.has(item.id)).map(item => ({ ...item, delivery: undefined })),
         digital: items.filter(item => item.kind === 'digital' && owned.has(item.id)).map(item => ({ id: item.id, name: item.name, desc: item.desc })),
         orders: economy.orders(me).map(({ member: _member, ...order }) => order),
@@ -195,21 +204,25 @@ export async function memberRoutes(ctx: Ctx): Promise<boolean> {
         reasons: ctx.mod ? communityReportReasons : undefined,
         tab, topics: tab === 'topics' ? topics.map(topic => ({ ...ctx.topicDTO(topic,map), author: person })) : [], replies: tab === 'replies' ? replies : [],
         bookmarks: tab === 'bookmarks' ? bookmarks.map(topic=>ctx.topicDTO(topic,map)) : [], counts,
-        quick: self ? { balance: ledger.balance(me), checkedIn: economy.checked(me), unread: members.unread(me).all, orders: economy.orders(me).length } : null,
+        quick: self ? { balance: ledger.balance(me), checkedIn: economy.checked(me), unread: members.unread(me, ctx.school.blockedBoards).all, orders: economy.orders(me).length } : null,
       });
       return true;
     }
     if (path === 'inbox') {
       const tab = url.searchParams.get('tab') || 'all';
-      const items = members.inbox(me, tab);
+      let items = members.inbox(me, tab, 60, ctx.school.blockedBoards);
       const map = await ctx.people(items.flatMap(item => item.actor ? [item.actor] : []));
+      if (ctx.school.blockedBoards.length) {
+        const visible = new Set(members.inbox(me, tab, 60, ctx.school.blockedBoards).map(item => item.id));
+        items = items.filter(item => visible.has(item.id));
+      }
       const topics = new Map<string, string>();
       for (const item of items) if (item.topicId && !topics.has(item.topicId)) {
         const topic = live.topic(item.topicId);
         if (topic && ctx.canSeeBoard(topic.board)) topics.set(item.topicId, topic.title);
       }
       ctx.send({
-        tab, unread: members.unread(me),
+        tab, unread: members.unread(me, ctx.school.blockedBoards),
         items: items.map(item => ({ ...item, actor: item.actor ? ctx.person(item.actor, map) : null, topicTitle: item.topicId ? topics.get(item.topicId) || null : null })),
       });
       return true;
@@ -268,18 +281,24 @@ export async function memberRoutes(ctx: Ctx): Promise<boolean> {
       ctx.send(economy.makeup(me, String(body.day || ''), { vip: ctx.membershipVip }));
       return true;
     }
-    case 'inbox/read-all': ctx.send({ read: members.readAll(me) }); return true;
+    case 'inbox/read-all': ctx.send({ read: members.readAll(me, undefined, ctx.school.blockedBoards) }); return true;
     case 'inbox/read': {
-      const notice = members.notice(me, String(body.id || ''));
+      const notice = members.notice(me, String(body.id || ''), ctx.school.blockedBoards);
       if (!notice) throw fail('通知不存在。', 404);
       members.read(me, notice.id);
       ctx.send({ ok: true });
       return true;
     }
     case 'shop/redeem': {
+      requireShop();
       const joined = await joinedAt(ctx, me);
+      requireShop();
+      const itemId = String(body.item || '');
+      // Check the live policy before idempotent replay as well as new debits.
+      const checked = ctx.school.shopLimited ? economy.item(itemId) : null;
+      if (ctx.school.shopLimited && (!checked || !ctx.school.itemAllowed(checked))) throw fail('没有这个物品。', 404);
       const result = live.requests.run(me, path, ctx.req.headers['x-idempotency-key'], body, () => {
-        const item = economy.item(String(body.item || ''));
+        const item = checked ?? economy.item(itemId);
         if (!item) throw fail('没有这个物品。', 404);
         let shipping = null;
         if (item.kind === 'goods') {

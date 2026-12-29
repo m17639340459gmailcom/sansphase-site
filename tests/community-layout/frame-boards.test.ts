@@ -180,6 +180,45 @@ test('label and membership updates retain the focused board link and its icon', 
   assert.equal(link.querySelector('.community-feed-category-lock'), null);
 });
 
+test('partner campuses have their own collapsible group after the ordinary links, only while listed', t => {
+  const { source, boards, document } = fixture(t);
+  const catalog = source.querySelector('.community-boards')!;
+  const addCampus = (id: string, name: string) => {
+    catalog.insertAdjacentHTML('afterbegin', `<a class="community-board-link" href="#/community/boards/${id}" data-board-id="${id}" data-board-icon="book-open" data-board-color="#d9c49c" data-board-light-color="#775e31"><span>${name}</span></a>`);
+    return catalog.firstElementChild as HTMLElement;
+  };
+  boards.sync(source, '#/community/home', false);
+  assert.equal(boards.element.querySelector('details'), null);
+  const original = [...boards.element.querySelectorAll(':scope > a')];
+  const ncwu = addCampus('campus-ncwu', '华水校园');
+  boards.sync(source, '#/community/boards/campus-ncwu', false);
+  const group = boards.element.querySelector('details');
+  assert.ok(group?.open);
+  assert.equal(group, boards.element.lastElementChild);
+  assert.equal(group.querySelector('summary')?.textContent, '大学校区');
+  assert.deepEqual([...boards.element.querySelectorAll(':scope > a')], original);
+  const current = group.querySelector<HTMLAnchorElement>('a[aria-current="page"]')!;
+  assert.equal(current.textContent, '华水校园');
+  assert.equal(current.hash, '#/community/boards/campus-ncwu');
+  assert.ok(current.querySelector('svg'));
+  current.focus();
+  const other = addCampus('campus-example', '另一所大学');
+  boards.sync(source, '#/community/new/campus-ncwu', false);
+  assert.deepEqual([...group.querySelectorAll('a')].map(a => a.textContent), ['另一所大学', '华水校园']);
+  assert.equal(document.activeElement, current);
+  assert.equal(group.querySelector('a[aria-current="page"]'), current);
+  group.open = false;
+  other.hidden = true;
+  boards.sync(source, '#/community/home', true);
+  assert.equal(group.open, false);
+  assert.equal(group.querySelector('summary')?.textContent, 'Campuses');
+  assert.equal(group.querySelectorAll('a').length, 1);
+  assert.equal(boards.element.querySelectorAll('[aria-current="page"]').length, 0);
+  ncwu.remove();
+  boards.sync(source, '#/community/home', false);
+  assert.equal(boards.element.querySelector('details'), null);
+});
+
 test('new author-created boards use validated markup metadata without a shared runtime registry', t => {
   const { document, source, boards } = fixture(t);
   const container = source.querySelector('.community-boards')!;

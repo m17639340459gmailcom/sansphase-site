@@ -97,7 +97,7 @@ async function seedInkShop(store, directory) {
   };
 }
 
-export async function createCommunityDemo({ simplePosting = true, visualDemo = false, newsDemo = false, invitationsDemo = false, teahouseDemo = false, managementDemo = false } = {}) {
+export async function createCommunityDemo({ simplePosting = true, visualDemo = false, newsDemo = false, invitationsDemo = false, teahouseDemo = false, managementDemo = false, campusDemo = false } = {}) {
   const people = { ...basePeople, ...(teahouseDemo ? {
     assistantvip: { name: '协助会员', uid: '10011', vip: true, days: 120, bio: '本地有效 VIP 协管，只以普通会员身份进入茶室。', level: 2 },
   } : {}) };
@@ -145,6 +145,15 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
     return ids;
   };
   const reply = (topicId, author, body, minutesAgo, quoteId = null) => store.addReply({ topicId, author: member(author), body, quoteId, now: at(minutesAgo) }).id;
+  if (campusDemo) {
+    const board = 'campus-ncwu';
+    store.boards.create({ id: board, name: '华水校园', description: '聊聊华北水利水电大学的学习、实践与校园生活。', icon: 'book-open' }, member('owner'));
+    const question = store.createTopic({ board, author: member('yuanshan'), title: '水文课的降雨数据，怎么画成一张好读的图？',
+      body: '想把一周的降雨量和河道水位放在一起看。两条曲线叠在一起有点乱，大家做课程报告时是怎么处理的？', images: await images('yuanshan', 1, 3), now: at(95) });
+    reply(question.id, 'linjian', '可以上面画降雨柱状图，下面画水位折线图。把时间刻度对齐，就能看出涨水比降雨晚了多久。', 47);
+    store.createTopic({ board, author: member('mobai'), title: '想画一张华水校园手绘地图，大家会标出哪些地方？',
+      body: '我先画了从校门到图书馆的路，还想把适合安静看书的小角落也标上。欢迎补充你最喜欢的校园一角。', images: await images('mobai', 1, 1), now: at(210) });
+  }
   // By default, sample accounts have no convention consent: preview exercises
   // the first-visit reading flow. Explicit managementDemo later seeds consent
   // for synthetic managers only, so the console's review workflow is testable.
@@ -354,14 +363,15 @@ export async function createCommunityDemo({ simplePosting = true, visualDemo = f
     ['newbie', { inviter: member('demo'), registeredAt: at(2 * 24 * 60) }],
     ['linjian', { inviter: member('demo'), registeredAt: at(200 * 24 * 60) }],
   ]) : new Map();
-  if (invitationsDemo) {
+  if (invitationsDemo || campusDemo) {
+    // These isolated previews use returning sample readers. Production consent is untouched.
     const version = store.convention.current().version;
-    // This isolated preview starts with consent already completed so its first
-    // screenshot shows the invitation panel. Production consent is untouched.
-    for (const id of Object.keys(profilePeople)) {
+    for (const id of invitationsDemo ? Object.keys(profilePeople) : ['demo', 'linjian', 'mobai']) {
       store.convention.read(member(id), version, now - 10000);
       store.convention.agree(member(id), version, now);
     }
+  }
+  if (invitationsDemo) {
     const topic = store.createTopic({ board: 'chat', author: member('linjian'), title: '本地邀请审核示例', body: '这是一条用于演示邀请审核奖励的模拟帖子。',
       referral: invitationRows.get('linjian'), now: at(20) });
     store.approveTopic(topic.id, at(10), invitationRows.get('linjian'));

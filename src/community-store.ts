@@ -20,10 +20,10 @@ export type CommunityStore = {
   beginCheckout?: (productId: string) => Promise<void>;
 };
 
-export function storeHeaderHTML({ t, esc, icons = {} }: Common, balance?: number) {
+export function storeHeaderHTML({ t, esc, icons = {} }: Common, balance?: number, ownedOnly = false) {
   const wallet = balance === undefined ? '' : `<a class="community-store-balance" href="${stardustHref()}">${icons.sparkles || ''}${esc(balance)} ${t('星尘', 'stardust')}${icons.outward || ''}</a>`;
   return `<header class="community-store-head"><a class="community-store-back" href="${communityHomeHref}">${icons.left || '←'}${t('社区首页', 'Community home')}</a>`
-    + `<h1>${t('商店', 'Shop')}</h1>${wallet}</header>`;
+    + `<h1>${ownedOnly ? t('我的兑换', 'My redemptions') : t('商店', 'Shop')}</h1>${wallet}</header>`;
 }
 
 const yuan = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
@@ -60,12 +60,14 @@ export function createCommunityStore(store?: CommunityStore) {
   // Insufficient stardust alone does not prohibit a money purchase.
   function offers(me: CommunityMe | null, items: readonly CommunityShopItem[], tab: string) {
     const result = new Map<string, PaymentOffer>();
-    if (!store?.products.length || tab === 'mine') return result;
+    if (!store?.products.length || tab === 'mine' || me?.shopBlocked) return result;
     const inventory = new Map(items.map(item => [item.id, item]));
     const enabled = Boolean(store.beginCheckout && eligible(me));
     for (const product of store.products) {
       if (!listed(product) || result.has(product.id)) continue;
       const item = inventory.get(product.id);
+      // A filtered linked item must not reappear as a standalone purchase.
+      if (me?.shopScope && !item) continue;
       if (tab !== 'all' && tab !== (item?.cat ?? product.cat) && tab !== item?.category) continue;
       const available = !item || (item.active && !item.state.owned && (item.state.ok || item.state.code === 'short'));
       result.set(product.id, { product, linked: Boolean(item), canBuy: enabled && available, pending });

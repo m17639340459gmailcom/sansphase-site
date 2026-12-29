@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { LRUCache } from 'lru-cache';
 import { isCommunityPassiveRead } from './community-passive-request.ts';
+import { communitySchoolAccess } from './community-school-access.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { clientAddress } from './client-ip.ts';
 import { verifyIdentityRequest } from './community-identity-protocol.ts';
@@ -156,9 +157,10 @@ export function createCommunityHostAccess({ store, client, siteOrigin, mainSiteO
     try { path = decodeURIComponent(new URL(req.url || '/', siteOrigin).pathname).replaceAll('\\', '/'); }
     catch { json(res, { error: '请求地址无效。' }, 400); return; }
     if (privatePath(path)) { json(res, { error: 'Not found' }, 404); return; }
-    // Only the dedicated metadata handler may resolve these public links. It
-    // rechecks publication/VIP visibility and never establishes a member session.
-    if (path.startsWith('/share/') && ['GET', 'HEAD'].includes(req.method || '')) { await next(); return; }
+    // Public crawlers keep the anonymous metadata projection. An existing
+    // post viewer must also satisfy the signed account's board restrictions.
+    const share = path.startsWith('/share/') && ['GET', 'HEAD'].includes(req.method || '');
+    if (share && !path.startsWith('/share/post/')) { await next(); return; }
     if (decorations && await decorations(req, res)) return;
     if (path === purgePath) {
       if (req.method !== 'POST') { json(res, { error: 'Not found' }, 404); return; }
@@ -207,7 +209,7 @@ export function createCommunityHostAccess({ store, client, siteOrigin, mainSiteO
     const view = new URL(req.url || '/', siteOrigin).searchParams.get('view');
     const teahousePath = teahouseEnabled && (path === '/teahouse' || path === '/teahouse.html' || path.startsWith('/api/teahouse/'));
     const allowed = teahousePath || path === '/' || path === '/index.html' || path === '/api/content' && (!view || view === 'bootstrap') || path.startsWith('/api/community/') || ['/api/reader/session', '/api/reader/logout', '/api/author/session', '/api/author/logout'].includes(path);
-    if (!allowed) { json(res, { error: 'Not found' }, 404); return; }
+    if (!allowed && !share) { json(res, { error: 'Not found' }, 404); return; }
     const token = cookie(req, communitySessionCookie);
     if (path.endsWith('/logout') && req.method === 'POST') {
       if (!ownRequest(req)) { json(res, { error: '请求来源验证失败。' }, 403); return; }
@@ -215,6 +217,7 @@ export function createCommunityHostAccess({ store, client, siteOrigin, mainSiteO
     }
     const session = store.session(token);
     if (!session) {
+      if (share) { await next(); return; }
       if ((path === '/' || path === '/index.html' || teahousePath && !path.startsWith('/api/')) && ['GET', 'HEAD'].includes(req.method || '')) entryPage(req, res);
       else json(res, { error: '请从主站重新进入社区。', code: 'COMMUNITY_ENTRY_REQUIRED', mainSiteOrigin }, 401);
       return;
@@ -228,6 +231,12 @@ export function createCommunityHostAccess({ store, client, siteOrigin, mainSiteO
       const alive = store.session(token);
       if (!alive || alive.tokenHash !== session.tokenHash || alive.sessionRef !== session.sessionRef || alive.createdAt !== session.createdAt
         || identity.viewer.kind !== session.kind || identity.viewer.id !== session.id) throw Object.assign(Error('Identity changed or revoked.'), { status: 401 });
+      // Looking at a share card must never renew the browser session.
+      if (share) { await context.run({ req, session, identity, token }, next); return; }
+      if (teahousePath && identity.viewer.kind === 'reader' && !communitySchoolAccess(identity.reader?.communityBlocks).boardAllowed('vip')) {
+        json(res, { error: '当前账号不能访问会员茶室。' }, 403);
+        return;
+      }
       // Persist old browser-session cookies too, but never push the original
       // deadline forward when the user returns or a passive poll completes.
       res.setHeader('Set-Cookie', sessionCookie(token, sessionRemainingSeconds(session.expiresAt)));
@@ -251,7 +260,14 @@ export function createCommunityHostAccess({ store, client, siteOrigin, mainSiteO
       json(res, { error: status === 401 || status === 403 ? '进入会话已失效，请从主站重新进入。' : '身份服务暂时不可用，请稍后再试。', ...(status === 401 || status === 403 ? { code: 'COMMUNITY_ENTRY_REQUIRED', mainSiteOrigin } : {}) }, status === 401 || status === 403 ? 401 : 503);
     }
   };
-  return { requestMiddleware, current, runWithSession, touchSession, async revalidate(req: IncomingMessage) {
+  const shareSession = () => {
+    // An invalidated request context cannot fall back to a crawler's view.
+    if (!context.getStore()) return null;
+    const session = current();
+    if (!session) throw Object.assign(Error('Identity changed or revoked.'), { status: 401 });
+    return session;
+  };
+  return { requestMiddleware, current, shareSession, runWithSession, touchSession, async revalidate(req: IncomingMessage) {
     const value = current(req);
     if (!value) throw Object.assign(Error('Identity changed or revoked.'), { status: 401 });
     const identity = await client.request<IdentityDTO>('session', { sessionRef: value.session.sessionRef });

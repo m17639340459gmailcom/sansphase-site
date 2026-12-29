@@ -77,12 +77,18 @@ export function createMembers(db: DatabaseSync, convention: Pick<ReturnType<type
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const groupedNotice = db.prepare(`SELECT id FROM community_notifications WHERE member_kind = ? AND member_id = ? AND group_key = ? AND read_at IS NULL`);
   const bumpNotice = db.prepare('UPDATE community_notifications SET count = count + 1, actor_kind = ?, actor_id = ?, created_at = ? WHERE id = ?');
+  const visibleNotice = `(? IS NULL OR NOT EXISTS (SELECT 1 FROM community_topics t
+    WHERE t.id = community_notifications.topic_id AND t.board IN (SELECT value FROM json_each(?))))`;
+  const scope = (boards: readonly string[]) => {
+    const blocked = boards.length ? JSON.stringify(boards) : null;
+    return [blocked, blocked];
+  };
   const noticeList = db.prepare(`SELECT id, type, actor_kind, actor_id, topic_id, reply_id, text, data, link, count, created_at, read_at FROM community_notifications
-    WHERE member_kind = ? AND member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`);
-  const oneNotice = db.prepare('SELECT id, topic_id, reply_id, link FROM community_notifications WHERE id = ? AND member_kind = ? AND member_id = ?');
-  const unreadRows = db.prepare('SELECT type, COUNT(*) AS count FROM community_notifications WHERE member_kind = ? AND member_id = ? AND read_at IS NULL GROUP BY type');
+    WHERE member_kind = ? AND member_id = ? AND ${visibleNotice} ORDER BY created_at DESC, rowid DESC LIMIT ?`);
+  const oneNotice = db.prepare(`SELECT id, topic_id, reply_id, link FROM community_notifications WHERE id = ? AND member_kind = ? AND member_id = ? AND ${visibleNotice}`);
+  const unreadRows = db.prepare(`SELECT type, COUNT(*) AS count FROM community_notifications WHERE member_kind = ? AND member_id = ? AND read_at IS NULL AND ${visibleNotice} GROUP BY type`);
   const readOne = db.prepare('UPDATE community_notifications SET read_at = ? WHERE id = ? AND member_kind = ? AND member_id = ? AND read_at IS NULL');
-  const readAllRows = db.prepare('UPDATE community_notifications SET read_at = ? WHERE member_kind = ? AND member_id = ? AND read_at IS NULL');
+  const readAllRows = db.prepare(`UPDATE community_notifications SET read_at = ? WHERE member_kind = ? AND member_id = ? AND read_at IS NULL AND ${visibleNotice}`);
   // Badges.
   const addBadge = db.prepare('INSERT OR IGNORE INTO community_badges (member_kind, member_id, badge, created_at) VALUES (?, ?, ?, ?)');
   const badgeRows = db.prepare('SELECT badge FROM community_badges WHERE member_kind = ? AND member_id = ? AND revoked_at IS NULL ORDER BY created_at');
@@ -261,9 +267,9 @@ export function createMembers(db: DatabaseSync, convention: Pick<ReturnType<type
 
     /* ---------- 通知 ---------- */
     notify,
-    inbox(member: CommunityAuthor, tab = 'all', limit = 60) {
+    inbox(member: CommunityAuthor, tab = 'all', limit = 60, blockedBoards: readonly string[] = []) {
       const types = communityNoticeGroups[tab] ?? null;
-      return (noticeList.all(member.kind, member.id, 200) as NoticeRow[])
+      return (noticeList.all(member.kind, member.id, ...scope(blockedBoards), 200) as NoticeRow[])
         .filter(notice => !types || types.includes(notice.type)).slice(0, limit)
         .map(notice => ({
           id: notice.id, type: notice.type, actor: notice.actor_kind && notice.actor_id ? { kind: notice.actor_kind, id: notice.actor_id } : null,
@@ -271,16 +277,16 @@ export function createMembers(db: DatabaseSync, convention: Pick<ReturnType<type
           link: notice.link, count: notice.count, createdAt: notice.created_at, read: Boolean(notice.read_at),
         }));
     },
-    unread(member: CommunityAuthor) {
-      const byType = new Map((unreadRows.all(member.kind, member.id) as Array<{ type: string; count: number }>).map(item => [item.type, Number(item.count)]));
+    unread(member: CommunityAuthor, blockedBoards: readonly string[] = []) {
+      const byType = new Map((unreadRows.all(member.kind, member.id, ...scope(blockedBoards)) as Array<{ type: string; count: number }>).map(item => [item.type, Number(item.count)]));
       const counts: Record<string, number> = {};
       for (const [tab, types] of Object.entries(communityNoticeGroups))
         counts[tab] = [...byType].filter(([type]) => !types || types.includes(type)).reduce((sum, [, count]) => sum + count, 0);
       return counts;
     },
-    notice: (member: CommunityAuthor, id: string) => (oneNotice.get(id, member.kind, member.id) as { id: string; topic_id: string | null; reply_id: string | null; link: string | null } | undefined) || null,
+    notice: (member: CommunityAuthor, id: string, blockedBoards: readonly string[] = []) => (oneNotice.get(id, member.kind, member.id, ...scope(blockedBoards)) as { id: string; topic_id: string | null; reply_id: string | null; link: string | null } | undefined) || null,
     read(member: CommunityAuthor, id: string, now = new Date().toISOString()) { readOne.run(now, id, member.kind, member.id); },
-    readAll(member: CommunityAuthor, now = new Date().toISOString()) { return Number(readAllRows.run(now, member.kind, member.id).changes); },
+    readAll(member: CommunityAuthor, now = new Date().toISOString(), blockedBoards: readonly string[] = []) { return Number(readAllRows.run(now, member.kind, member.id, ...scope(blockedBoards)).changes); },
 
     /* ---------- 徽章 ---------- */
     award,

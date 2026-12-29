@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createCommunityStore, communityTablesReady } from './community-store.ts';
 import type { CommunityAuthor } from './community-store.ts';
 import { createCommunityService } from './community-service.ts';
+import { communitySchoolAccess, communitySchoolCatalog } from './community-school-access.ts';
 import type { PersonInfo } from './community-service.ts';
 import { createIdentityClient, IdentityBridgeError } from './community-identity-protocol.ts';
 import type { IdentityOperation, IdentityReferralAttribution, IdentityReferralSelf } from './community-identity-protocol.ts';
@@ -165,7 +166,8 @@ export function createCommunityHostRuntime(config: CommunityHostConfig, client: 
   const frameAuthority = createCommunityFrameAuthority({ store, directory, readerDeleted: id => hostStore.readerDeleted(id),
     frameEligibility: id => client.request('frame-eligibility', { readerId: id }) });
   const profileReviewer = createCommunityProfileReviewerAuthority({ store, ownerId: authorId, readerDeleted: id => hostStore.readerDeleted(id) });
-  const frameBridge = createCommunityFrameBridge({ authority: frameAuthority, secret: config.bridgeSecret, consumeNonce: (nonce, expiresAt) => hostStore.consumeNonce(nonce, expiresAt), profileReviewer });
+  const frameBridge = createCommunityFrameBridge({ authority: frameAuthority, secret: config.bridgeSecret, consumeNonce: (nonce, expiresAt) => hostStore.consumeNonce(nonce, expiresAt), profileReviewer,
+    schoolCatalog: () => communitySchoolCatalog(store) });
   const access = createCommunityHostAccess({ store: hostStore, client, siteOrigin, mainSiteOrigin, secret: config.bridgeSecret, purge, decorations: frameBridge.handle, teahouseEnabled: Boolean(teahouseDirectory), onModeChange: matches => teahouse?.disconnectRequests(matches) });
   const current = (req?: IncomingMessage) => {
     const value = access.current(req);
@@ -198,7 +200,9 @@ export function createCommunityHostRuntime(config: CommunityHostConfig, client: 
   };
   const readerIdentity = async (req: IncomingMessage) => {
     const reader = current(req).identity.reader || (readerMode(req) ? ownerReader(req) : null);
-    return reader && { ...reader, avatar: communityApprovedAvatarURL(reader.uid, reader.avatar) };
+    if (!reader) return null;
+    const { communityBlocks: _internal, ...account } = reader;
+    return { ...account, avatar: communityApprovedAvatarURL(reader.uid, reader.avatar) };
   };
   const authorIdentity = async (req: IncomingMessage) => readerMode(req) && ownerReader(req) ? null : current(req).identity.author;
   const profileState = (value: ReaderProfileState, req: IncomingMessage) => {
@@ -276,9 +280,11 @@ export function createCommunityHostRuntime(config: CommunityHostConfig, client: 
       // Initial reads reuse the middleware confirmation. Existing final
       // authority checks after an async operation must read the source again.
       const ctx = current(req);
-      if (identifiedContexts.has(ctx)) return (await access.revalidate(req)).identity.viewer;
+      const { viewer, reader } = (identifiedContexts.has(ctx) ? await access.revalidate(req) : ctx).identity;
       identifiedContexts.add(ctx);
-      return ctx.identity.viewer;
+      if (viewer.kind === 'owner') return viewer;
+      if (!reader || reader.id !== viewer.id) throw failure('读者身份不一致。', 401);
+      return { ...viewer, communityBlocks: reader.communityBlocks };
     },
     ownerReaderIdentity: async req => { const personal = ownerReader(req); return personal ? { kind: 'reader', id: personal.id, name: personal.nickname, vip: personal.vip } : null; },
     assertActive: req => { current(req); },
@@ -344,7 +350,28 @@ export function createCommunityHostRuntime(config: CommunityHostConfig, client: 
   let closingRuntime: Promise<void> | undefined;
   const closeTeahouse = () => closingTeahouse ??= teahouse?.close() ?? Promise.resolve();
   return {
-    communityService, communityEnabled: true, communityOnly: true, mainSiteOrigin, siteOrigin, teahouseEnabled: Boolean(teahouseDirectory),
+    communityService: {
+      ...communityService,
+      shareTopic(id: string) {
+        const identity = access.shareSession()?.identity;
+        if (identity?.viewer.kind === 'reader') {
+          const { reader, viewer } = identity;
+          if (!reader || reader.id !== viewer.id) return null;
+          const school = communitySchoolAccess(reader.communityBlocks);
+          if (school.blockedBoards.length && !school.boardAllowed(store.topicAccess(id)?.board ?? '')) return null;
+        }
+        return communityService.shareTopic(id);
+      },
+      async shareImage(id: string) {
+        const signed = access.shareSession();
+        const image = await communityService.shareImage(id);
+        // The metadata handler checks shareTopic again after awaiting bytes,
+        // including when an anonymous request has already cached the JPEG.
+        if (image && signed) await access.revalidate(signed.req);
+        return image;
+      },
+    },
+    communityEnabled: true, communityOnly: true, mainSiteOrigin, siteOrigin, teahouseEnabled: Boolean(teahouseDirectory),
     async attachTeahouse(server: Server) {
       if (!teahouseDirectory) return undefined;
       if (closed || closingTeahouse || teahouse) throw Error('Teahouse runtime is already attached or closed.');

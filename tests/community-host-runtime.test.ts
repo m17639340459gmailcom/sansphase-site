@@ -49,7 +49,7 @@ async function fixture(t: test.TestContext, withOwner = false, withTeahouse = fa
   await writeFile(resolve(root, 'teahouse.html'), '<!doctype html><title>Tea room</title><main>Real tea room</main>');
   if (withTeahouse) prepareTeahouseDirectory(teaDirectory);
   prepareIdentityStore(mainDirectory);
-  const state = { enabled: true, vip: true, vipUntil: reader.vipUntil, unavailable: false, subject: readerId, ownerPersonal: readerId, inactiveReaders: new Set<string>(), bridgeDelayMs: 0, activeBridge: 0, maximumBridge: 0 };
+  const state = { enabled: true, vip: true, vipUntil: reader.vipUntil, unavailable: false, subject: readerId, ownerPersonal: readerId, inactiveReaders: new Set<string>(), bridgeDelayMs: 0, activeBridge: 0, maximumBridge: 0, schoolBlocks: [] as string[] };
   const calls: string[] = [];
   const namesInputs: string[][] = [];
   const ownerReaderFlags: boolean[] = [];
@@ -92,6 +92,13 @@ async function fixture(t: test.TestContext, withOwner = false, withTeahouse = fa
       for(const [,info] of profiles) { assert.equal(typeof info.ownerReader,'boolean'); ownerReaderFlags.push(info.ownerReader); }
     }
     if (paused?.operation === operation && --paused.remaining === 0) { const gate = paused; paused = null; gate.started(); await gate.release; }
+    // Simulate the main site's additive account projection. It is never
+    // supplied by a browser, a community profile or an on-disk HK account.
+    if (operation === 'session' && response.ok && state.schoolBlocks.length) {
+      const dto = await response.json();
+      if (dto.reader?.id === readerId) dto.reader.communityBlocks = state.schoolBlocks;
+      return Response.json(dto);
+    }
     return response;
     } finally { state.activeBridge--; }
   } });
@@ -143,8 +150,8 @@ async function publishingFixture(t: test.TestContext, nickname = mentionNickname
   finally { db.close(); }
   const { cookie } = await f.entry();
   const get = (path: string) => fetch(f.local + '/api/community/' + path, { headers: { cookie } });
-  const post = (path: string, body: object) => fetch(f.local + '/api/community/' + path, { method: 'POST',
-    headers: { cookie, Origin: community, 'X-Reader-Request': '1', 'Content-Type': 'application/json', 'X-Idempotency-Key': randomUUID() }, body: JSON.stringify(body) });
+  const post = (path: string, body: object, key = randomUUID()) => fetch(f.local + '/api/community/' + path, { method: 'POST',
+    headers: { cookie, Origin: community, 'X-Reader-Request': '1', 'Content-Type': 'application/json', 'X-Idempotency-Key': key }, body: JSON.stringify(body) });
   const uploadedTopic = async (text: string) => {
     const bytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#446688' } }).png().toBuffer();
     const form = new FormData(); form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'synthetic.png');
@@ -167,8 +174,216 @@ async function publishingFixture(t: test.TestContext, nickname = mentionNickname
     try { return store.members.inbox({ kind: 'reader', id: observer.id }).filter(notice => notice.type === 'mention'); }
     finally { store.close(); }
   };
-  return { ...f, get, post, uploadedTopic, publish, mentionNotices };
+  return { ...f, cookie, get, post, uploadedTopic, publish, mentionNotices };
 }
+
+test('school board rules apply before paging, summary, banners, private reads and writes, and refresh during a reply', async t => {
+  const f = await publishingFixture(t), topic = await f.publish('学校板块访问控制的合成正文。');
+  const seed = createCommunityStore(f.directory);
+  try {
+    const author = { kind: 'owner' as const, id: authorId };
+    seed.staff.bindOwner(authorId);
+    const allowed = seed.createTopic({ board: 'meta', author, title: '未受限', body: '可见主题' });
+    seed.banners.replace('home', 0, [{ topicId: topic.id, title: '不应展示', cover: null }], { actor: author, browsingAsReader: false, canSeeBoard: () => true });
+    const reply = seed.addReply({ topicId: topic.id, author, body: '不可见回复' });
+    const paused = f.pause('names');
+    const pending = f.post('topics/' + topic.id + '/replies', { body: '已有提及 @abcdefgh ，重查后不得写入。' });
+    try {
+      assert.ok(await Promise.race([paused.waiting.then(() => true), pending.then(() => false)]));
+      f.state.schoolBlocks = ['board:qa', 'board:vip'];
+    } finally { paused.release(); }
+    assert.equal((await pending).status, 404);
+    assert.equal(seed.topic(topic.id)?.replyCount, 1);
+    const summary = await (await f.get('summary')).json();
+    assert.equal(summary.total, 1);
+    assert.deepEqual(Object.keys(summary.boards), ['meta']);
+    assert.deepEqual(summary.hot.map((item: { id: string }) => item.id), [allowed.id]);
+    assert.ok(!summary.boardCatalog.items.some((board: { id: string }) => ['qa','vip'].includes(board.id)));
+    assert.equal((await (await f.get('banners?scope=home')).json()).items.length, 0);
+    assert.equal((await (await f.get('topics')).json()).total, 1);
+    for (const path of ['topics?board=qa', 'topics/' + topic.id, 'images/' + topic.imageId + '.webp', 'banners?scope=qa']) {
+      assert.equal((await f.get(path)).status, 404, path);
+    }
+    assert.equal((await f.post('topics', { board: 'qa', title: '重放发帖', body: topic.body, images: [topic.imageId] })).status, 403);
+    assert.equal((await f.post('replies/' + reply.id + '/like', {})).status, 404);
+    assert.ok(!(await (await f.get('inbox')).text()).includes(topic.id));
+    const viewer = await (await f.get('me')).json();
+    assert.equal(viewer.vip, true);
+    assert.deepEqual(viewer.blockedBoards, ['qa', 'vip']);
+    const member = { kind: 'reader' as const, id: readerId };
+    assert.ok(viewer.unread.all < seed.members.unread(member).all);
+    assert.equal((await (await f.post('inbox/read-all', {})).json()).read, viewer.unread.all);
+    assert.ok(seed.members.inbox(member).some(item => item.topicId === topic.id && !item.read));
+    assert.equal((await f.get('moderation-contacts?board=qa')).status, 404);
+    f.state.schoolBlocks = [];
+    assert.equal((await f.get('topics/' + topic.id)).status, 200);
+  } finally { seed.close(); }
+});
+
+test('school restricted shares omit titles and covers for signed readers, retaining the anonymous public projection', async t => {
+  const f = await publishingFixture(t), topic = await f.publish('测试分享预览的正文。');
+  const link = f.local + '/share/post/' + topic.id;
+  const preview = (url: string, method = 'GET') => fetch(url, { method, headers: { cookie: f.cookie } });
+  const cover = link + '/cover.jpg';
+  assert.equal((await preview(link)).status, 200);
+  assert.equal((await preview(cover)).status, 200);
+  f.state.schoolBlocks = ['board:qa'];
+  for (const method of ['GET', 'HEAD']) for (const url of [link, cover]) {
+    const response = await preview(url, method);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.doesNotMatch(await response.text(), /合成普通读者发帖回归/);
+    assert.equal((await fetch(url, { method })).status, 200);
+  }
+  f.state.schoolBlocks = [];
+  const gate = f.pause('session', 2), image = preview(cover);
+  try {
+    assert.ok(await Promise.race([gate.waiting.then(() => true), image.then(() => false)]));
+    f.state.schoolBlocks = ['board:qa'];
+  } finally { gate.release(); }
+  assert.equal((await image).status, 404);
+  f.state.unavailable = true;
+  assert.equal((await preview(link)).status, 503);
+  assert.equal((await fetch(link)).status, 200);
+});
+
+test('school shop rules guard actual goods and media through the signed session without changing existing equipment', async t => {
+  const f = await publishingFixture(t);
+  const seed = createCommunityStore(f.directory);
+  try {
+    const member = { kind: 'reader' as const, id: readerId };
+    const group = seed.economy.saveCategory('学校分组');
+    seed.staff.bindOwner(authorId);
+    seed.boards.create({ id: 'campus-ncwu', name: '华水校园', description: '校园讨论', icon: 'book-open' }, { kind: 'owner', id: authorId });
+    const image = randomUUID();
+    seed.addImage({ id: image, uploader: { kind: 'owner', id: authorId }, width: 120, height: 120, purpose: 'shop' });
+    await writeFile(resolve(f.directory, 'uploads', 'community-image-' + image + '.webp'), 'RIFF0000WEBP');
+    const base = { cat: 'digital' as const, name: '合成商品', description: '合成商品说明', price: 10, stock: null, limitPer: null, limitN: null, minLevel: 0, minDays: 0, delivery: '不应出现在目录的交付信息', note: '', active: true };
+    const grouped = seed.economy.saveItem(null, { ...base, category: group.id, image });
+    const other = seed.economy.saveItem(null, { ...base, name: '可见商品' });
+    const unlisted = seed.economy.saveItem(null, { ...base, name: '下架商品', active: false });
+    const path = '/api/community-identity/decorations', body = JSON.stringify({ operation: 'school-catalog', input: {} });
+    const headers = signIdentityRequest({ secret, method: 'POST', path, body });
+    assert.equal((await fetch(f.local + path, { method: 'POST', body })).status, 403);
+    const response = await fetch(f.local + path, { method: 'POST', body, headers });
+    assert.equal(response.status, 200);
+    const catalog = await response.json();
+    assert.ok(catalog.boards.some((board: { id: string }) => board.id === 'vip'));
+    assert.ok(catalog.boards.some((board: { id: string; zh: string }) => board.id === 'campus-ncwu' && board.zh === '华水校园'));
+    assert.deepEqual(catalog.groups, [group]);
+    assert.deepEqual(catalog.shopTypes.map((cat: {id:string}) => cat.id), ['look','card','digital','goods']);
+    assert.deepEqual(catalog.items.find((item: {id:string}) => item.id === grouped), { id: grouped, name: base.name, cat: 'digital', category: group.id });
+    assert.ok(!JSON.stringify(catalog).includes(unlisted) && !JSON.stringify(catalog).includes(base.delivery));
+    assert.equal((await fetch(f.local + path, { method: 'POST', body, headers })).status, 403);
+    const bad = JSON.stringify({ operation: 'school-catalog', input: { readerId } });
+    assert.equal((await fetch(f.local + path, { method: 'POST', body: bad, headers: signIdentityRequest({ secret, method: 'POST', path, body: bad }) })).status, 400);
+    seed.ledger.credit(member, 1000, 'test', null, new Date().toISOString());
+    const balance = seed.ledger.balance(member);
+    const media = 'images/' + image + '.webp';
+    assert.equal((await f.get(media)).status, 200);
+    for (const block of ['category:digital', 'category:' + group.id, 'product:' + grouped]) {
+      f.state.schoolBlocks = [block];
+      const shop = await (await f.get('shop')).json();
+      assert.deepEqual(shop.items.map((item: {id:string}) => item.id), block === 'category:digital' ? [] : [other]);
+      if (block === 'category:digital') assert.ok(!shop.cats.some((cat:{id:string}) => cat.id === 'digital'));
+      if (block === 'category:' + group.id) assert.equal(shop.categories.length, 0);
+      assert.equal((await f.get(media)).status, 404);
+      assert.equal((await f.post('shop/redeem', { item: grouped })).status, 404);
+    }
+    f.state.schoolBlocks = ['shop'];
+    assert.equal((await (await f.get('me')).json()).shopBlocked, true);
+    assert.equal((await f.get('shop')).status, 403);
+    assert.equal((await f.post('shop/redeem', { item: other })).status, 403);
+    assert.equal(seed.ledger.balance(member), balance);
+    assert.equal((await f.post('shop/equip', { kind: 'frame', ref: 'vipmoon' })).status, 200);
+    assert.equal(seed.members.decorations(member).frame, 'vipmoon');
+    f.state.schoolBlocks = [];
+    const key = randomUUID();
+    assert.equal((await f.post('shop/redeem', { item: grouped }, key)).status, 201);
+    f.state.schoolBlocks = ['product:' + grouped];
+    assert.equal((await f.post('shop/redeem', { item: grouped }, key)).status, 404);
+    assert.equal(seed.ledger.balance(member), balance - 10);
+    f.state.schoolBlocks = ['shop'];
+    const mine = await (await f.get('shop/mine')).json();
+    assert.deepEqual(mine.cats, []);
+    assert.equal(mine.digital[0].id, grouped);
+    assert.equal((await f.get('shop/items/' + grouped + '/delivery')).status, 200);
+    assert.equal((await f.get(media)).status, 200);
+    assert.equal((await f.get('shop/items/' + other + '/delivery')).status, 403);
+  } finally { seed.close(); }
+});
+
+test('school thread recommendations recheck the current board after profile lookup', async t => {
+  const f = await publishingFixture(t), seed = createCommunityStore(f.directory);
+  try {
+    const author = { kind: 'reader' as const, id: readerId };
+    const primary = seed.createTopic({ board: 'qa', author, title: '当前主题', body: '正文' });
+    const related = seed.createTopic({ board: 'qa', author, title: '移动中的推荐', body: '推荐正文' });
+    f.state.schoolBlocks = ['board:meta'];
+    const path = 'topics/' + primary.id;
+    assert.equal((await (await f.get(path)).json()).related[0].id, related.id);
+    const paused = f.pause('people'), reading = f.get(path);
+    try {
+      assert.ok(await Promise.race([paused.waiting.then(() => true), reading.then(() => false)]));
+      assert.equal(seed.move(related.id, 'meta'), true);
+    } finally { paused.release(); }
+    assert.deepEqual((await (await reading).json()).related, []);
+  } finally { seed.close(); }
+});
+
+test('school VIP board block also closes the hosted live room, without affecting the owner or other readers', { timeout: 20_000 }, async t => {
+  const f = await fixture(t, true, true);
+  const { cookie } = await f.entry(), owner = await f.entry(200, 'main.owner'), other = await f.entry(200, 'main.observer');
+  const read = (token: string) => fetch(f.local + '/api/teahouse/session', { headers: teaHeaders(token) });
+  assert.equal((await read(cookie)).status, 200);
+  const socket = await teaSocket(t, f.local, cookie);
+  f.state.schoolBlocks = ['board:vip'];
+  const disconnected = new Promise<void>(done => socket.once('disconnect', () => done()));
+  socket.emit('message:send', { id: randomUUID(), text: 'blocked school' }, () => {});
+  await disconnected;
+  assert.equal((await read(cookie)).status, 403);
+  assert.equal((await fetch(f.local + '/teahouse', { headers: teaHeaders(cookie) })).status, 403);
+  assert.equal((await fetch(f.local + '/teahouse.html', { headers: teaHeaders(cookie) })).status, 403);
+  assert.equal((await fetch(f.local + '/api/reader/session', { headers: teaHeaders(cookie) })).status, 200);
+  assert.ok(!('communityBlocks' in await (await fetch(f.local + '/api/reader/session', { headers: teaHeaders(cookie) })).json()));
+  assert.equal((await read(owner.cookie)).status, 200);
+  assert.equal((await read(other.cookie)).status, 200);
+  f.state.schoolBlocks = ['board:qa'];
+  f.state.vip = false;
+  assert.equal((await read(cookie)).status, 403);
+});
+
+test('school scope still applies when a reader also has a moderation appointment', async t => {
+  const f = await publishingFixture(t);
+  const seed = createCommunityStore(f.directory);
+  try {
+    const owner = { kind: 'owner' as const, id: authorId }, actor = { kind: 'reader' as const, id: readerId };
+    seed.staff.bindOwner(authorId);
+    seed.staff.appoint(owner, actor, { role: 'general', boards: ['qa', 'meta'], permissions: ['content.inspect', 'banner.manage'], delegable: [] });
+    const blocked = seed.createTopic({ board: 'qa', author: owner, title: '学校隐藏主题', body: '不可见' });
+    const allowed = seed.createTopic({ board: 'meta', author: owner, title: '学校可见主题', body: '可见' });
+    const image = randomUUID(), unused = randomUUID();
+    for (const id of [image, unused]) {
+      seed.addImage({ id, uploader: actor, width: 120, height: 120, purpose: 'shop' });
+      await writeFile(resolve(f.directory, 'uploads', 'community-image-' + id + '.webp'), 'RIFF0000WEBP');
+    }
+    const product = seed.economy.saveItem(null, { cat: 'digital', name: '受限商品', description: '不可见商品信息', price: 10,
+      stock: null, limitPer: null, limitN: null, minLevel: 0, minDays: 0, delivery: '交付', note: '', active: true, image });
+    f.state.schoolBlocks = ['board:qa', 'product:' + product];
+    assert.equal((await f.get('images/' + image + '.webp')).status, 404);
+    assert.equal((await f.get('images/' + unused + '.webp')).status, 200);
+    const manage = await (await f.get('manage?tab=content')).json();
+    assert.deepEqual(manage.content.map((topic: { id: string }) => topic.id), [allowed.id]);
+    assert.ok(!manage.boardCatalog.items.some((board: { id: string }) => board.id === 'qa'));
+    assert.equal((await f.get('topics/' + blocked.id)).status, 404);
+    assert.ok(!(await (await f.get('manage?tab=items')).text()).includes(product));
+    assert.equal((await f.post('manage/items/' + product, { active: false })).status, 403);
+    assert.equal(seed.economy.item(product)?.active, true);
+    assert.equal((await f.get('manage?tab=banners')).status, 200);
+    f.state.schoolBlocks = ['shop'];
+    assert.equal((await f.get('manage?tab=items')).status, 403);
+  } finally { seed.close(); }
+});
 
 test('hosted publishing mention boundaries: an ordinary reader uploads and publishes without mentions', async t => {
   const f = await publishingFixture(t), topic = await f.publish('这是没有任何提及的普通读者正文。');

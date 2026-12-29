@@ -10,7 +10,7 @@ const sectionIcons: Record<string, string> = { review: 'check', profiles: 'user'
 // Presentation follows the latest management response. Server authorization
 // remains final, including a role change while an operation is in flight.
 export function communityCanManageItems(data: Pick<CommunityManage, 'owner' | 'actorStaff' | 'allowedTabs'> | null, me: CommunityMe | null): boolean {
-  if (me?.management?.browsingAsReader) return false;
+  if (me?.management?.browsingAsReader || me?.shopBlocked) return false;
   const owner = data ? data.owner : me?.owner;
   const staff = data ? data.actorStaff : me?.staff;
   return Boolean((owner || staff?.role === 'general') && (!data?.allowedTabs || data.allowedTabs.includes('items')));

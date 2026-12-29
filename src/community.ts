@@ -55,13 +55,27 @@ export const defaultCommunityBoards: readonly CommunityBoard[] = [
     tips: ["VIP、作者和本板块版主按权限进入", "可以聊得更随意一点", "同样不要留联系方式"], tipsEn: ["VIP members, the owner and assigned moderators enter according to their permissions", "Talk more freely", "Still no contact details"] },
 ];
 
-export type CommunityBoardCatalog = { version: number; items: CommunityBoard[] };
+export type CommunityBoardCatalog = { version: number; items: CommunityBoard[]; blockedBoards?: string[] };
 // Public configuration is separate from the immutable migration seed. A late
 // summary read must not roll back a catalog already confirmed by an author save.
 export let communityBoards: readonly CommunityBoard[] = defaultCommunityBoards;
 let boardCatalogVersion = -1;
+let boardCatalogScope = '';
+// A policy change does not reorder boards or increment the public catalog's
+// version. Mask the seed immediately while a matching directory is loading.
+export function selectCommunityBoardScope(blockedBoards: readonly string[] = []) {
+  const scope = blockedBoards.join(',');
+  if (scope === boardCatalogScope) return;
+  boardCatalogScope = scope;
+  boardCatalogVersion = -1;
+  communityBoards = defaultCommunityBoards.filter(board => !blockedBoards.includes(board.id));
+}
 export function installCommunityBoardCatalog(catalog: CommunityBoardCatalog): boolean {
-  if (!catalog || !Number.isSafeInteger(catalog.version) || catalog.version < 0 || catalog.version <= boardCatalogVersion || !Array.isArray(catalog.items)) return false;
+  if (!catalog || !Number.isSafeInteger(catalog.version) || catalog.version < 0 || catalog.version < boardCatalogVersion || !Array.isArray(catalog.items)) return false;
+  const blocked = catalog.blockedBoards ?? [];
+  if (!Array.isArray(blocked) || blocked.some(id => typeof id !== 'string' || !validCommunityBoardId(id))) return false;
+  const scope = blocked.join(',');
+  if (catalog.version === boardCatalogVersion && scope === boardCatalogScope) return false;
   const ids = new Set<string>();
   for (const board of catalog.items) {
     if (!board || !validCommunityBoardId(board.id) || ids.has(board.id) || !communityBoardIcon(board.icon)
@@ -71,14 +85,16 @@ export function installCommunityBoardCatalog(catalog: CommunityBoardCatalog): bo
       || ![...board.tips, ...board.tipsEn].every(tip => typeof tip === 'string')) return false;
     ids.add(board.id);
   }
-  if (defaultCommunityBoards.some(board => !ids.has(board.id))) return false;
+  if (blocked.some(id => ids.has(id)) || defaultCommunityBoards.some(board => !ids.has(board.id) && !blocked.includes(board.id))) return false;
   communityBoards = catalog.items.map(board => ({ ...board, tips: [...board.tips], tipsEn: [...board.tipsEn] }));
   boardCatalogVersion = catalog.version;
+  boardCatalogScope = scope;
   return true;
 }
 export function resetCommunityBoardCatalog() {
   communityBoards = defaultCommunityBoards;
   boardCatalogVersion = -1;
+  boardCatalogScope = '';
 }
 
 export const communityBoard = (id: string) => communityBoards.find((board) => board.id === id);
@@ -181,6 +197,9 @@ export type CommunityModerationContact = { qq: string; email: string };
 export type CommunityModerationContactPerson = CommunityModerationContact & { uid: string; name: string; owner: boolean; boards: string[] };
 export type CommunityModerationContacts = { items: CommunityModerationContactPerson[] };
 export type CommunityMe = CommunityPerson & {
+  blockedBoards?: string[];
+  shopBlocked?: boolean;
+  shopScope?: string;
   iconState?: CommunityIconState;
   badgeState?: CommunityBadgeState;
   convention?: { version: string; agreed: boolean };
@@ -488,20 +507,22 @@ export function communityBodyHTML(body: string, esc: Escape, mentions: Readonly<
 export const plainText = (body: string) => bodyImageContent(body).text.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`>#-]+/g, " ").replace(/\s+/g, " ").trim();
 
 /* ---------- 顶栏与账号菜单 ---------- */
-type HeaderOptions = { view: CommunityView; t: Translate; icons: Icons; actionsHTML: string; unchecked?: boolean };
+type HeaderOptions = { view: CommunityView; t: Translate; icons: Icons; actionsHTML: string; unchecked?: boolean; me?: Pick<CommunityMe, 'shopBlocked'> | null };
 
 // Keep #navigation intact for the sidebar and mobile drawer. Only the reader
 // frame displays masthead shortcuts and moves the existing home search here.
-export function communityHeaderHTML({ view, t, icons = {}, actionsHTML, unchecked = false }: HeaderOptions) {
+export function communityHeaderHTML({ view, t, icons = {}, actionsHTML, unchecked = false, me }: HeaderOptions) {
   if (view === 'manage') return `<div class="community-brand-group"><a href="${communityHomeHref}" class="community-brand"><strong>${t('社区', 'Community')}</strong><span>${t('管理工作台', 'MANAGEMENT')}</span></a></div><div class="header-actions">${actionsHTML}</div>`;
   const current = view === "board" ? "boards" : view;
   const section = current === "boards" || current === "tag" || current === "post" ? "home" : current;
   const nav = communityTabs
+    .filter(([id]) => id !== 'shop' || !me?.shopBlocked)
     .map(([id, zh, en]) => `<a href="${tabHref(id)}"${current === id ? ' aria-current="page"' : ""}>${t(zh, en)}${id === "checkin" && unchecked ? `<i class="community-nav-dot" aria-hidden="true"></i><span class="sr-only">${t("（今天还没签到）", " (not checked in today)")}</span>` : ""}</a>`)
     .join("");
   const sections = ([
     ['home', '社区', 'Community'], ['shop', '商店', 'Shop'], ['rank', '排行榜', 'Ranking'],
-  ] as const).map(([id, zh, en]) => `<a href="${tabHref(id)}"${id === section ? ' aria-current="page"' : ''}>${t(zh, en)}</a>`).join('');
+  ] as const).filter(([id]) => id !== 'shop' || !me?.shopBlocked)
+    .map(([id, zh, en]) => `<a href="${tabHref(id)}"${id === section ? ' aria-current="page"' : ''}>${t(zh, en)}</a>`).join('');
   const publish = view !== 'new' && view !== 'edit' ? `<button type="button" class="community-mast-compose" popovertarget="community-mast-boards" aria-label="${t('发布主题，选择板块', 'New topic, choose board')}">${icons.pen || icons.plus || ''}<span>${t('发布主题', 'New topic')}</span></button>` : '';
   return `<div class="community-brand-group"><a href="${communityHomeHref}" class="community-brand" aria-label="${t("無相社区首页", "SANSPHASE community home")}"><strong>無相</strong><span aria-hidden="true">社区</span></a><div class="community-mast-sections">${sections}</div></div>`
     + `<nav class="nav community-nav" id="navigation" aria-label="${t("社区导航", "Community navigation")}">${nav}<a class="community-nav-guidelines" href="${rulesHref}"${view === 'rules' ? ' aria-current="page"' : ''}>${t('社区公约', 'Guidelines')}</a></nav>`

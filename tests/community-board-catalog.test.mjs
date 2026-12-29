@@ -3,10 +3,39 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as community from '../src/community.ts';
 import { communityComposeHTML } from '../src/community-post.ts';
+import { communityShopHTML, communityShopMineHTML, communityRulesHTML } from '../src/community-pages.ts';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
 const common = { t: zh => zh, esc, icons: {} };
 const extra = () => ({ ...community.defaultCommunityBoards[4], id: 'board-ai-2026', zh: '<新板块>', en: '<New board>', description: '普通讨论', descriptionEn: 'Discussion' });
+
+test('school scopes retire links and compose choices even when the board catalog version does not change', t => {
+  t.after(() => community.resetCommunityBoardCatalog());
+  const items = [...community.defaultCommunityBoards, extra()];
+  const blockedBoards = ['qa', 'vip', extra().id];
+  assert.equal(community.installCommunityBoardCatalog({ version: 33, items }), true);
+  const filtered = { version: 33, items: items.filter(item => !blockedBoards.includes(item.id)), blockedBoards };
+  assert.equal(community.installCommunityBoardCatalog(filtered), true);
+  const me = { blockedBoards, shopBlocked: true };
+  const summary = { state: 'ready', data: { total: 0, boards: {}, tags: {}, hot: [] } };
+  const links = community.communityBoardsHTML({ ...common, summary, members: true, teahouseEnabled: true })
+    + communityComposeHTML({ ...common, board: '', members: true, me, uploads: [] })
+    + communityRulesHTML({ ...common, me })
+    + community.communityHeaderHTML({ ...common, view: 'home', actionsHTML: '', me });
+  assert.doesNotMatch(links, /#\/community\/(?:shop|teahouse|boards\/(?:qa|vip|board-ai-2026))|value="(?:qa|vip|board-ai-2026)"/);
+  assert.match(links, /#\/community\/boards\/tools/);
+  assert.equal(community.installCommunityBoardCatalog({ version: 33, items }), true);
+  assert.equal(community.communityBoards.length, items.length);
+});
+
+test('shop categories follow verified lists and the owned view never advertises blocked offers', () => {
+  const data = { items: [], balance: 0, inventory: { makeup: 0, pin: 0, highlight: 0 }, looks: [], digital: [], orders: [], cats: [{ id: 'digital' }], categories: [] };
+  const shop = communityShopHTML({ ...common, shop: { state: 'ready', data }, tab: 'all' });
+  assert.doesNotMatch(shop, /#\/community\/shop\/(look|card|goods)/);
+  assert.match(shop, /#\/community\/shop\/digital/);
+  const mine = communityShopMineHTML({ ...common, mine: { state: 'ready', data }, me: { shopBlocked: true } });
+  assert.doesNotMatch(mine, /href="#\/community\/shop(?:\/[^"]*)?"/);
+});
 
 test('board deep links recognize safe slugs before the catalog arrives, with no speculative definition', () => {
   assert.equal(community.communityRoute('#/community/boards/board-ai-2026').view, 'board');

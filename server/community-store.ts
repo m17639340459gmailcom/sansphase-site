@@ -519,8 +519,9 @@ export function createCommunityStore(directory: string, { previewCatalog = false
       };
     },
     // Per-board totals, replies in the last 24 hours, the latest topic, tags, and today's check-ins.
-    summary({ limit = 5, now = Date.now(), hiddenBoard = '' }: { limit?: number; now?: number; hiddenBoard?: string } = {}) {
-      const topics = byActivity(all()).filter(topic => topic.board !== hiddenBoard);
+    summary({ limit = 5, now = Date.now(), hiddenBoard = '', blockedBoards = [] }: { limit?: number; now?: number; hiddenBoard?: string; blockedBoards?: readonly string[] } = {}) {
+      const excluded = new Set([hiddenBoard, ...blockedBoards]);
+      const topics = byActivity(all()).filter(topic => !excluded.has(topic.board));
       const boards: Record<string, BoardStats> = {};
       for (const topic of topics) {
         const board = boards[topic.board] ||= { topics: 0, repliesToday: 0, latest: { id: topic.id, title: topic.title, lastActivityAt: topic.lastActivityAt } };

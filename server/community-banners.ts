@@ -36,7 +36,7 @@ export function createCommunityBanners(db: DatabaseSync, tx: Transaction, member
   const validateScope = (scope: string) => { if (!scopes().includes(scope)) throw fail('没有这个横幅范围。', 404); };
   const authorize = (scope: string, access: Access) => {
     validateScope(scope);
-    if (access.browsingAsReader || (scope === 'home' ? staff.state(access.actor)?.role !== 'owner' : !staff.can(access.actor,'banner.manage',scope)))
+    if (access.browsingAsReader || (scope === 'home' ? staff.state(access.actor)?.role !== 'owner' : !access.canSeeBoard(scope) || !staff.can(access.actor,'banner.manage',scope)))
       throw fail(scope === 'home' ? '只有作者能设置社区首页横幅。' : '你没有这个板块的横幅管理权限。', 403);
   };
   const get = (scope: string, canSeeBoard: Access['canSeeBoard']): CommunityBannerConfig => {
@@ -66,7 +66,7 @@ export function createCommunityBanners(db: DatabaseSync, tx: Transaction, member
     get,
     managed(access: Access) {
       if (access.browsingAsReader) throw fail('请先返回管理身份。', 403);
-      const allowed = staff.state(access.actor)?.role === 'owner' ? scopes() : members.moderationBoards(access.actor).filter(scope=>staff.can(access.actor,'banner.manage',scope));
+      const allowed = staff.state(access.actor)?.role === 'owner' ? scopes() : members.moderationBoards(access.actor).filter(scope=>access.canSeeBoard(scope) && staff.can(access.actor,'banner.manage',scope));
       return allowed.map(scope => get(scope, access.canSeeBoard));
     },
     replace(scope: string, version: unknown, value: unknown, access: Access) {

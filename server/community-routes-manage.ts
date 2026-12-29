@@ -28,12 +28,17 @@ const whole = (value: unknown, label: string, min: number, max: number) => {
 };
 function itemInput(ctx: Ctx, body: Body, id?: string): CustomItemInput {
   const previous = id ? ctx.live.economy.item(id) : null;
+  if (previous && !ctx.school.itemAllowed(previous)) throw fail('没有这个商品的管理权限。', 403);
   const usableImage = (image: string) => {
     const upload = /^[0-9a-f-]{36}$/.test(image) ? ctx.live.image(image) : null;
     if (!upload || upload.deleted_at || upload.purpose !== 'shop' || upload.topic_id || upload.reply_id) return null;
     // Editing may keep this product's existing artwork regardless of uploader.
     // A replacement or new product must use this actor's own shop upload.
     if (previous?.image !== image && (upload.uploader_kind !== ctx.me.kind || upload.uploader_id !== ctx.me.id)) return null;
+    if (ctx.school.shopLimited) {
+      const linked = ctx.live.economy.itemsUsingImage(image);
+      if (linked.length && !linked.some(ctx.school.itemAllowed)) return null;
+    }
     return upload;
   };
   let image: string | null | undefined;
@@ -78,6 +83,8 @@ function itemInput(ctx: Ctx, body: Body, id?: string): CustomItemInput {
     category = body.category === null || body.category === '' ? null : String(body.category);
     if (category && (!/^[0-9a-f-]{36}$/.test(category) || !ctx.live.economy.category(category))) throw fail('这个上架类别不存在，请重新选择。');
   }
+  if (!ctx.school.itemAllowed({ id: id ?? '', cat, category: category === undefined ? previous?.category : category }))
+    throw fail('没有这个类别的管理权限。', 403);
   const limitPer = body.limitPer === 'month' || body.limitPer === 'year' || body.limitPer === 'once' ? body.limitPer : null;
   const stock = body.stock === null || body.stock === '' || body.stock === undefined ? null : whole(body.stock, '库存', 0, 100000);
   if (cat === 'goods' && stock === null) throw fail('实物需要填写库存。');
@@ -113,7 +120,7 @@ export async function manageRoutes(ctx: Ctx): Promise<boolean> {
     if (tab === 'boards') {
       // Catalog editing has no dependency on people, review queues or commerce data.
       ctx.send({ tab, owner: ctx.owner, moderationBoards: ctx.moderationBoards, actorStaff: ctx.staff,
-        allowedTabs: tabs.filter(item => canTab(ctx, item)), boardCatalog: live.boards.catalog() });
+        allowedTabs: tabs.filter(item => canTab(ctx, item)), boardCatalog: ctx.school.boardCatalog(live) });
       return true;
     }
     const moderationBoards = ctx.moderationBoards;
@@ -135,10 +142,10 @@ export async function manageRoutes(ctx: Ctx): Promise<boolean> {
       const activity = live.activity(Date.now(), ctx.owner ? undefined : ctx.moderationBoards);
       ctx.send({
         tab, owner: ctx.owner, moderationBoards: ctx.moderationBoards, actorStaff: ctx.staff,
-        allowedTabs: tabs.filter(item => canTab(ctx,item) && (!ownerTabs.has(item) || ctx.owner)), boardCatalog: live.boards.catalog(),
+        allowedTabs: tabs.filter(item => canTab(ctx,item) && (!ownerTabs.has(item) || ctx.owner)), boardCatalog: ctx.school.boardCatalog(live),
         counts: { queue, reports, orders: orders.filter(order => order.status === 'pending').length, sanctions: sanctions.filter(sanction => sanction.active).length },
         kpis: { topics24h: activity.topics24h, replies24h: activity.replies24h },
-        items: live.economy.customItems(), categories: live.economy.categories(),
+        items: live.economy.customItems().filter(ctx.school.itemAllowed), categories: live.economy.categories().filter(category => ctx.school.categoryAllowed(category.id)),
         queue: { topics: [], replies: [] }, reports: [], orders: [], sanctions: [], content: [], data: null,
       });
       return true;
@@ -160,7 +167,7 @@ export async function manageRoutes(ctx: Ctx): Promise<boolean> {
     const orders = ctx.owner ? live.economy.goodsOrders() : [];
     const sanctions = ctx.canStaff('member.mute')||ctx.canStaff('member.unmute') ? live.members.sanctions() : [];
     const stewards = tab === 'stewards' ? live.members.stewards().filter(member=>ctx.owner||live.staff.ancestor(ctx.me,member)) : [];
-    const features=tab==='features'?live.featureRecommendations.pending(ctx.me):[];
+    const features=tab==='features'?live.featureRecommendations.pending(ctx.me).filter(item => ctx.school.boardAllowed(item.board)):[];
     const content = tab === 'content' ? (ctx.owner
       ? live.listTopics({ sort: 'newest', page: 1, pageSize: 100 }).items
       : ctx.moderationBoards.flatMap(board => live.listTopics({ board, sort: 'newest', page: 1, pageSize: 100 }).items)
@@ -202,7 +209,7 @@ export async function manageRoutes(ctx: Ctx): Promise<boolean> {
     });
     ctx.send({
       tab, owner: ctx.owner, moderationBoards: ctx.moderationBoards, actorStaff:ctx.staff, allowedTabs:tabs.filter(tab=>canTab(ctx,tab)&&(!ownerTabs.has(tab)||ctx.owner)),
-      boardCatalog: live.boards.catalog(),
+      boardCatalog: ctx.school.boardCatalog(live),
       ...(profileReviews || {}),
       ...(tab === 'stewards' ? { stewards: stewards.map(member => ({...ctx.person(member, map),staff:live.staff.state(member),canAppoint:live.staff.canAppoint(ctx.me,member)})) } : {}),
       ...(tab === 'features'?{features:features.filter(row=>[row.by,...live.staff.ancestors(row.by)].filter(member=>member.kind==='reader').every(member=>map.get(memberKey(member))?.active===true)&&live.featureRecommendations.pending(ctx.me).some(current=>current.id===row.id)).flatMap(row=>{const topic=live.topic(row.topicId);return topic?[{id:row.id,topic:ctx.topicDTO({...topic,replies:topic.replyCount},map),by:ctx.person(row.by,map),reason:row.reason,createdAt:row.createdAt}]:[];})}:{}),
@@ -418,6 +425,8 @@ export async function manageRoutes(ctx: Ctx): Promise<boolean> {
       const active = body.active;
       const id = await ctx.auditMutation('item-update', () => {
         requireCommunityShopManagement(ctx);
+        const current = live.economy.item(item[1]);
+        if (current && !ctx.school.itemAllowed(current)) throw fail('没有这个商品的管理权限。', 403);
         return live.economy.setItemActive(item[1], active);
       }, saved => ({ item: saved, active }));
       ctx.send({ id }, 200);
