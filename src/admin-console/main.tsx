@@ -1,4 +1,4 @@
-import { lazy, useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Admin,
@@ -21,6 +21,7 @@ import type { AppBarProps, LayoutProps } from "react-admin";
 import { Box, Typography, Chip, Stack, Button } from "@mui/material";
 import { Route, useLocation } from "react-router-dom";
 import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
+import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
@@ -49,6 +50,10 @@ const preview =
   typeof __SANSPHASE_ADMIN_PREVIEW__ !== "undefined" &&
   __SANSPHASE_ADMIN_PREVIEW__;
 const redesign = __SANSPHASE_ADMIN_REDESIGN__;
+const Schools = __SANSPHASE_ADMIN_V3__ || (__SANSPHASE_ADMIN_PREVIEW__ && __SANSPHASE_ADMIN_REDESIGN__ &&
+  document.documentElement.dataset.schools === "1")
+  ? lazy(() => import("./schools/index.tsx"))
+  : null;
 const appBarHeight = redesign ? 60 : 68;
 const AuthorWorkspace = __SANSPHASE_ADMIN_REDESIGN__
   ? lazy(() => import("./author-workspace.tsx"))
@@ -180,7 +185,14 @@ function ConsoleMenu() {
         >
           用户与会员
         </Typography>
-        <Menu.ResourceItems />
+        {Schools ? (
+          <>
+            <Menu.ResourceItem name="readers" />
+            <Menu.ResourceItem name="memberships" />
+            <Menu.Item to="/schools" primaryText="学校管理" leftIcon={<SchoolOutlinedIcon />} />
+            <Menu.ResourceItem name="profile-reviews" />
+          </>
+        ) : <Menu.ResourceItems />}
         <Typography
           variant="overline"
           color="text.secondary"
@@ -370,6 +382,11 @@ createRoot(root).render(
       <Route path="/content" element={<ConsoleAuthorSection />} />
       <Route path="/content/:kind" element={<ConsoleAuthorSection />} />
       <Route path="/site-settings" element={<ConsoleAuthorSection />} />
+      {Schools && (
+        <Route path="/schools/*" element={
+          <Authenticated><Suspense fallback={null}><Schools /></Suspense></Authenticated>
+        } />
+      )}
       <Route
         path="/maintenance"
         element={

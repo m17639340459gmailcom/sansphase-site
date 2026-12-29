@@ -52,6 +52,7 @@ export function createPreviewServer({
   authorService,
   readerService,
   readerAdminService,
+  schools,
   communityService,
   communityEnabled = false,
   identityAuthority,
@@ -71,6 +72,7 @@ export function createPreviewServer({
   const rootPath = resolve(root);
   const bookReadRetryAfter = createBookReadLimit();
   const communityOpen = communityEnabled === true && Boolean(communityService);
+  const schoolByRequest = new WeakMap();
   const shares = createSharePreview({siteOrigin,root:rootPath,communityOnly,communityDestination,invitationEligible,
     snapshot:contentService?.snapshot?.bind(contentService),
     topic:communityOpen ? communityService.shareTopic?.bind(communityService) : undefined,
@@ -198,6 +200,7 @@ export function createPreviewServer({
       ) {
         try {
           let viewerPromise;
+          const school = schoolByRequest.get(req);
           const viewer = () => viewerPromise ??= (async () => {
             if (!readerService) return null;
             const reader = await readerService.identity(req);
@@ -222,7 +225,8 @@ export function createPreviewServer({
                 width: requestURL.searchParams.get('w'),
                 presentation: requestURL.searchParams.get('view') === 'content',
                 member,
-                vip: identity?.role === 'owner' || identity?.vip === true,
+                school,
+                vip: identity?.role === 'owner' || identity?.vip === true || Boolean(member && school?.free),
                 homeCover,
               },
             );
@@ -292,7 +296,7 @@ export function createPreviewServer({
             if (params.size !== (includeFeatured ? 4 : 3) || view !== 'bootstrap' || params.get('public') !== '1' || params.get('activity') !== 'resources') {
               respond(400, 'Invalid content query'); return;
             }
-            const { resourceActivity, featured } = await contentService.snapshot();
+            const { resourceActivity, featured } = await contentService.snapshot(school);
             if (!resourceActivity) { respond(503, 'Content service unavailable'); return; }
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.end(req.method === 'HEAD' ? undefined : serializeContent({ resourceActivity, ...(includeFeatured ? { featured } : {}) }));
@@ -313,7 +317,7 @@ export function createPreviewServer({
           }
           // Deny restricted reads before rebuilding the shared snapshot. This
           // matters when many visitors or bots request book/article URLs.
-          let snapshot = (await contentService.snapshot()).data;
+          let snapshot = (await contentService.snapshot(school)).data;
           if (path === '/sitemap.xml') {
             const xml = publicBlogSitemap(snapshot.notes || [], siteOrigin, mainFrontend === 'v3');
             res.setHeader('Content-Type','application/xml; charset=utf-8');
@@ -347,7 +351,7 @@ export function createPreviewServer({
           }
           const access = readerService ? await viewer() : null;
           const bookTrials = path === '/api/content' && ['list','detail','book-part'].includes(view);
-          const visible = readerService ? visibleBootstrap(snapshot,access,{bookTrials}) : snapshot;
+          const visible = readerService ? visibleBootstrap(snapshot,access && school?.free ? {...access,vip:true} : access,{bookTrials}) : snapshot;
           const data = path === '/api/content'
             ? view ? publicPage(visible,requestURL.searchParams) : legacyContent(visible)
             : publicBootstrap(visible);
@@ -384,7 +388,7 @@ export function createPreviewServer({
             // Identity/template reads can yield while an author withdraws or
             // edits this article. Check the current publication once more;
             // rendering, metadata and bootstrap then share one final snapshot.
-            snapshot = (await contentService.snapshot()).data;
+            snapshot = (await contentService.snapshot(school)).data;
             article = publicPage(snapshot,new URLSearchParams({view:'detail',kind:'notes',id:articleSlug})).item;
             Object.assign(data,publicBootstrap(readerService ? visibleBootstrap(snapshot,access) : snapshot));
             data.notes = [article]; data.articleEntry = {id:article.id};
@@ -524,6 +528,28 @@ export function createPreviewServer({
       // This narrow service verifies its socket peer, Host and Origin itself.
       // It handles only diagnostics, leaving business access gates unchanged.
       if (diagnosticsService && await diagnosticsService.handle(req, res)) return;
+      delete req.headers['x-sansphase-school-pages'];
+      if (schools && readerService && /(?:^|;\s*)sansphase_reader_session=/.test(req.headers.cookie || '') && ['GET','HEAD'].includes(req.method)) {
+        const url = new URL(req.url,'http://localhost');
+        const pathname = decodeURIComponent(url.pathname).toLowerCase();
+        if (!/^\/(?:_next|assets|fonts|images|admin-console|api\/(?!media\/|content$))/.test(pathname)) {
+          const reader = await readerService.identityStrict(req);
+          const school = reader?.id && schools.access(reader.id);
+          if (school) {
+            schoolByRequest.set(req,school);
+            req.headers['x-sansphase-school-pages']=school.pages.join(',') || 'none';
+            const [area,slug,chapter] = pathname.replace(/^\/(?:en|zh)\//,'/').replace(/^\/share\/blog\//,'/blog/').split('/').filter(Boolean);
+            const section = new Map([['projects','works'],['work','works'],['blog','about']]).get(area) || area;
+            const itemKind = area==='blog'?'notes':area==='resources'?(slug==='articles'?'resources':'resource-center'):
+              ['works','software'].includes(section)?section:null;
+            const id = area==='resources' && slug==='articles'?chapter:slug;
+            if (school.pages.includes(section) || (itemKind && id &&
+                !(await contentService.snapshot(school)).data[itemKind]?.some(item=>item.id===id))) {
+              res.writeHead(404,{'Cache-Control':'private, no-store'});res.end('Not found');return;
+            }
+          }
+        }
+      }
       await dispatch();
     }).catch(() => {
       if (res.headersSent) { res.destroy(); return; }

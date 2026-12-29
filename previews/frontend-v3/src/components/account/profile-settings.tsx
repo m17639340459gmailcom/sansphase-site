@@ -7,6 +7,7 @@ import { membershipSummary } from "@/shared/site/reader-membership.mjs";
 import { validReaderNickname } from "@/shared/site/reader-policy.mjs";
 import { accountWorkflowCopy } from "./account-copy";
 import { FormFeedback, formText, useAccountAction } from "./account-form";
+import { StudentSchoolSettings } from "./student-school";
 import styles from "./sign-in.module.css";
 
 type Profile = NonNullable<Awaited<ReturnType<typeof readPersonalProfile>>>;
@@ -141,6 +142,7 @@ export function ProfileSettings({ english, personalAccount }: { english: boolean
         {membership.active && <div><dt>{copy.remaining}</dt><dd>{membership.remaining}</dd></div>}
         {membership.until && expiry && <div><dt>{copy.expiry}</dt><dd><time dateTime={membership.until}>{expiry}</time></dd></div>}
       </dl>
+      {personalAccount && <StudentSchoolSettings key={profile.uid} english={english} />}
       <details className={styles.profileEditor}>
         <summary>{copy.profileSetting}</summary>
         <p className={styles.message}>{copy.profileReview}</p>

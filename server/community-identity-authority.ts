@@ -24,6 +24,7 @@ type ReaderSource = { id: string; uid?: string | null; nickname: string; signatu
 export type IdentityAuthorityOptions = {
   directory: string; siteOrigin: string; communityOrigin: string; ownerId: string; secret: string; stateEncryptionKey: string;
   readerIdentity: (req: IncomingMessage) => Promise<ReaderSource | null>;
+  communityBlocks?: (readerId:string) => string[];
   ownerReaderIdentity?: (req: IncomingMessage) => Promise<ReaderSource | null>;
   ownerIdentity: (req: IncomingMessage) => Promise<{ name: string } | null>;
   people: (authors: CommunityAuthor[]) => Promise<Map<string, PersonInfo>>;
@@ -74,7 +75,8 @@ export function createIdentityAuthority(options: IdentityAuthorityOptions) {
     const reader = await options.readerIdentity(request);
     if (reader) {
       if (source && (source.kind !== 'reader' || source.id !== String(reader.id))) throw invalidSession();
-      return { viewer: { kind: 'reader', id: String(reader.id), name: reader.nickname, vip: reader.vip === true }, reader: { id: String(reader.id), uid: reader.uid || null, nickname: reader.nickname, signature: reader.signature || '', avatar: reader.avatar || null, role: 'reader', vip: reader.vip === true, vipStartedAt: reader.vipStartedAt || null, vipUntil: reader.vipUntil || null }, author: null };
+      const blocks=options.communityBlocks?.(String(reader.id));
+      return { viewer: { kind: 'reader', id: String(reader.id), name: reader.nickname, vip: reader.vip === true }, reader: { id: String(reader.id), uid: reader.uid || null, nickname: reader.nickname, signature: reader.signature || '', avatar: reader.avatar || null, role: 'reader', vip: reader.vip === true, vipStartedAt: reader.vipStartedAt || null, vipUntil: reader.vipUntil || null, ...(blocks?.length ? {communityBlocks:blocks} : {}) }, author: null };
     }
     const owner = await options.ownerIdentity(request);
     if (owner) {

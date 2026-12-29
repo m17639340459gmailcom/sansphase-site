@@ -3,11 +3,12 @@
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AccountRequestError, readAccount, signIn, signOut } from "@/lib/account-session";
+import { useRouter } from "@/i18n/navigation";
 import { mountLoginVerificationControl, type LoginVerificationControl } from "@/shared/site/login-verification-control";
 import "@/shared/site/login-verification.css";
 import type { AccountCopy } from "./account-copy";
 import { AccountFlowLinks } from "./account-form";
-import { signInDestination, type AccountReturn } from "./account-paths";
+import { signInDestination, studentReturnPage, type AccountReturn } from "./account-paths";
 import { mountLoginVerificationPopover } from "./login-verification-popover";
 import { ProfileSettings } from "./profile-settings";
 import styles from "./sign-in.module.css";
@@ -31,6 +32,7 @@ function completeReturn(role: Identity["role"], requested: AccountReturn, freshS
 }
 
 export function SignIn({ copy, english, requested }: { copy: AccountCopy; english: boolean; requested: AccountReturn }) {
+  const router = useRouter();
   const { page, admin, afterSignIn } = requested;
   const formRef = useRef<HTMLFormElement>(null);
   const verification = useRef<LoginVerificationControl>(null);
@@ -95,9 +97,12 @@ export function SignIn({ copy, english, requested }: { copy: AccountCopy; englis
       const account = await signIn(String(fields.get("email") ?? "").trim(), String(fields.get("password") ?? ""), proof, request.signal);
       if (request.signal.aborted) return;
       form.reset();
-      if (completeReturn(account.role, requested)) return;
+      const destination = account.role === "reader" && account.student && page && !admin
+        ? { ...requested, page: await studentReturnPage(page, request.signal) } : requested;
+      if (request.signal.aborted || completeReturn(account.role, destination)) return;
       setShowPassword(false);
       setSession({ status: "ready", identity: account });
+      router.refresh();
     } catch (error) {
       if (!request.signal.aborted) setMessage(error instanceof AccountRequestError ? copy[error.code] : copy.unavailable);
     } finally {
@@ -123,7 +128,10 @@ export function SignIn({ copy, english, requested }: { copy: AccountCopy; englis
     setPending(true);
     try {
       await signOut(identity.role, request.signal);
-      if (!request.signal.aborted) retrySession();
+      if (!request.signal.aborted) {
+        retrySession();
+        router.refresh();
+      }
     } catch {
       if (!request.signal.aborted) setMessage(copy.unavailable);
     } finally {

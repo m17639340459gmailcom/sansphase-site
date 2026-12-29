@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { createReaderWorkflow } from '../server/reader-workflow.ts';
+
+test('school belongs to the verified registration request and survives restart and resend only', async t => {
+  const directory = await mkdtemp(resolve(tmpdir(), 'reader-school-workflow-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const open = () => createReaderWorkflow(directory, 'school-test'.repeat(6));
+  const workflow = open();
+  const reader = { email: 'reader@example.test', nickname: '校园读者', phone: '13800000000', password: 'example-password' };
+  const schoolCode = randomUUID(), schoolId = randomUUID();
+  const first = workflow.putRegistration({ ...reader, schoolCode, schoolId });
+  const pending = open().registrationByEmail(reader.email);
+  assert.equal(pending.schoolCode, schoolCode);
+  assert.equal(pending.schoolId, schoolId);
+  const resent = workflow.putRegistration(pending);
+  assert.equal(workflow.registrationByCode(reader.email, first.id, first.code), null);
+  const current = workflow.registrationByCode(reader.email, resent.id, resent.code);
+  assert.equal(current.schoolCode, schoolCode);
+  assert.equal(current.schoolId, schoolId);
+  const ordinary = workflow.putRegistration(reader);
+  assert.equal(workflow.registrationByCode(reader.email, resent.id, resent.code), null);
+  assert.equal(workflow.registrationByCode(reader.email, ordinary.id, ordinary.code).schoolCode, null);
+  assert.equal(workflow.registrationByEmail(reader.email).schoolId, null);
+  assert.throws(() => workflow.putRegistration({ ...reader, schoolId }));
+  assert.throws(() => workflow.putRegistration({ ...reader, schoolCode }));
+});

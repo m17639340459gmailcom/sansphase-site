@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { getPayload } from 'payload';
 import { makePayloadConfig } from '../server/payload/config.ts';
 import { migrateReaderAccounts } from '../server/payload/reader-migration.ts';
+import { prepareSchools } from '../server/school-service.ts';
 
 test('explicit owner preparation against real Payload is idempotent and leaves brand, accounts, and activity untouched',{timeout:60000},async t=>{
   const directory=await mkdtemp(resolve(tmpdir(),'owner-reader-prepare-')),data=resolve(directory,'data'),publicRoot=resolve(directory,'public');
@@ -22,6 +23,7 @@ test('explicit owner preparation against real Payload is idempotent and leaves b
     await payload.create({collection:'readers',data:{email:'ordinary@example.invalid',password:'ordinary-reader-password',nickname:'普通读者',_verified:true,disabled:false},disableVerificationEmail:true});
   }finally{await payload.destroy();payload.db.client.close();}
   await writeFile(resolve(data,'migration-complete.json'),JSON.stringify({provider:'payload'}));await migrateReaderAccounts(data);
+  prepareSchools(data);
   const configPath=resolve(directory,'private.json');await writeFile(configPath,JSON.stringify(settings),{mode:0o600});
   const db=new DatabaseSync(resolve(data,'content.db'),{readOnly:true});
   const before={author:db.prepare('SELECT * FROM authors').all(),brand:db.prepare('SELECT * FROM site_profile').all(),ordinary:db.prepare("SELECT * FROM readers WHERE email='ordinary@example.invalid'").all(),logins:db.prepare('SELECT * FROM login_events').all()};db.close();

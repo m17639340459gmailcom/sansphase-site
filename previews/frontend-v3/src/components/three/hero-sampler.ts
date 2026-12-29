@@ -1,5 +1,6 @@
 import { assertParticleCount, hash, localityOrder, reorder } from "./hero-math";
-import { STILL_MOTION, type ShapeBuild, type ShapeDefinition, type ShapeMotion } from "./hero-shapes";
+import { STILL_MOTION, type ShapeMotion } from "./hero-motion";
+import type { ShapeBuild, ShapeDefinition } from "./hero-shapes";
 
 /**
  * Turns any alpha mask (rasterised text, an SVG logo, an image) into particle

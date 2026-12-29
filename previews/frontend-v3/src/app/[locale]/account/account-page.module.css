@@ -105,6 +105,7 @@
 
 .siteTitle {
   max-width: 19ch;
+  overflow-wrap: anywhere;
   font-family: var(--font-display), var(--font-zh), sans-serif;
   font-size: clamp(2rem, 3.65vw, 3.25rem);
   font-weight: 650;
@@ -113,7 +114,8 @@
   text-wrap: balance;
 }
 
-.titleAccent { color: var(--accent-strong); }
+.titleAccent, .schoolAccent { color: var(--accent-strong); }
+.schoolAccent { display: block; }
 
 .siteIntro {
   max-width: 29rem;

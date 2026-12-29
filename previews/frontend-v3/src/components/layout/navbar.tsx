@@ -7,6 +7,7 @@ import { rafThrottle, useFinePointer, usePrefersReducedMotion } from "@/componen
 import { lockScroll, unlockScroll } from "@/components/fx/lenis";
 import { TextRoll } from "@/components/fx/text-roll";
 import { buttonClasses } from "@/components/ui/button";
+import type { v3NavItems } from "@/data/nav";
 import { sansphaseLinks } from "@/data/sansphase";
 import { usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
@@ -26,11 +27,11 @@ const MENU_ID = "mobile-menu";
 const PEEK_ENTER = 32;
 const PEEK_LEAVE = 132;
 
-export function Navbar() {
+export function Navbar({ items }: { items: (typeof v3NavItems)[number][] }) {
   const t = useTranslations("Nav");
   const locale = useLocale();
   const pathname = usePathname();
-  const learningDetail = pathname.startsWith("/learn/");
+  const showContact = !pathname.startsWith("/learn/") && items.some(({ key }) => key === "contact");
   const reduced = usePrefersReducedMotion();
   const fine = useFinePointer();
   const [open, setOpen] = useState(false);
@@ -154,7 +155,7 @@ export function Navbar() {
               <CommandButton variant="bar" className="hidden lg:inline-flex" />
             </div>
 
-            <NavLinks pathname={pathname} reducedMotion={reduced} />
+            <NavLinks items={items} pathname={pathname} reducedMotion={reduced} />
 
             <div className={styles.end}>
               <LocaleSwitcher label={t("switchLocale")} className="hidden shrink-0 sm:grid" onNavigate={close} />
@@ -175,7 +176,7 @@ export function Navbar() {
               </AccountNavLink>
               {/* Hidden between lg and xl, where the centred link row needs the room. From xl it
                   folds into a round arrow button while the bar is condensed. */}
-              {!learningDetail && (
+              {showContact && (
                 <NavPageLink
                   href={sansphaseLinks.contact}
                   onNavigate={close}
@@ -222,11 +223,12 @@ export function Navbar() {
       </header>
 
       <MobileMenu
+        items={items}
         id={MENU_ID}
         open={open}
         origin={origin}
         pathname={pathname}
-        showCta={!learningDetail}
+        showCta={showContact}
         menuRef={menuRef}
         onClose={close}
       />

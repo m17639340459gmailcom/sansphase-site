@@ -14,6 +14,7 @@ import { SpotlightCard, SpotlightGroup } from "@/components/fx/spotlight";
 import { TerminalPath } from "@/components/fx/terminal-path";
 import { FxTrigger } from "@/components/fx/trigger";
 import { ButtonLink } from "@/components/ui/button";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { Magnetic } from "@/components/ui/magnetic";
 import { Reveal, Stagger, StaggerItem } from "@/components/ui/reveal";
 import { SectionHeading } from "@/components/ui/section-heading";
@@ -50,6 +51,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function AboutPage({ searchParams }: { searchParams: Promise<AboutPublicationSearch> }) {
+  const blocked = await getSchoolPages();
   await connection();
   const locale = await getLocale();
   const t = await getTranslations("About");
@@ -156,11 +158,11 @@ export default async function AboutPage({ searchParams }: { searchParams: Promis
                   </li>
                 ))}
               </FxTrigger>
-              <div className="relative mt-auto pt-4">
+              {!blocked.has("contact") && <div className="relative mt-auto pt-4">
                 <Magnetic strength={0.3}>
                   <ButtonLink href={sansphaseLinks.contact} arrow>{t("cta")}</ButtonLink>
                 </Magnetic>
-              </div>
+              </div>}
             </SpotlightCard>
           </Reveal>
           <div className="lg:col-span-7">

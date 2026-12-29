@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { SpotlightCard } from "@/components/fx/spotlight";
 import { ButtonLink } from "@/components/ui/button";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { PageHeader } from "@/components/ui/page-header";
 import { sansphaseLinks } from "@/data/sansphase";
 import { sansphasePageMetadata } from "@/lib/sansphase-page-metadata";
@@ -25,6 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 }
 
 export default async function ContactPage() {
+  const blocked = await getSchoolPages();
   await connection();
   const t = await getTranslations("SiteContact");
   const origin = siteBackendOrigin();
@@ -85,7 +87,7 @@ export default async function ContactPage() {
               <li key={service} className="rounded-full border border-line bg-bg px-3 py-1.5 text-xs text-fg">{t(`services.${service}`)}</li>
             ))}
           </ul>
-          <ButtonLink className="mt-6" href={sansphaseLinks.work} size="sm" variant="secondary" arrow>{t(origin ? "published.viewWork" : "viewWork")}</ButtonLink>
+          {!blocked.has("works") && <ButtonLink className="mt-6" href={sansphaseLinks.work} size="sm" variant="secondary" arrow>{t(origin ? "published.viewWork" : "viewWork")}</ButtonLink>}
         </section>
       </div>
     </>

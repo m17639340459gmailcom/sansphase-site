@@ -13,7 +13,7 @@ export type IdentityOperation = 'exchange' | 'session' | 'people' | 'member' | '
   | 'referral-attribution' | 'referral-self'
   | 'profile' | 'profile-signature' | 'profile-nickname' | 'profile-avatar' | 'profile-avatar-remove' | 'profile-avatar-pending'
   | 'profile-reviews' | 'profile-review-image' | 'profile-review' | 'profile-advise';
-export type IdentityReader = { id: string; uid: string | null; nickname: string; signature: string; avatar: string | null; role: 'reader'; vip: boolean; vipStartedAt: string | null; vipUntil: string | null };
+export type IdentityReader = { id: string; uid: string | null; nickname: string; signature: string; avatar: string | null; role: 'reader'; vip: boolean; vipStartedAt: string | null; vipUntil: string | null; communityBlocks?: string[] };
 export type IdentityDTO = { viewer: CommunityViewer; reader: IdentityReader | null; author: { name: string } | null; ownerReader?: IdentityReader };
 // Internal account projection only. Neither a browser assertion nor permanent inventory.
 export type IdentityFrameEligibility = { active: boolean; vip: boolean; vipUntil: string | null };

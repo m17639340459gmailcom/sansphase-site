@@ -1,4 +1,5 @@
 import "server-only";
+import { schoolContentRequest } from "./site-reader-request";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { cache } from "react";
@@ -43,8 +44,15 @@ function toMeta(article: Article, locale: BodyLocale, content: string): Sansphas
   };
 }
 
+export const publicationRequest = cache(async (origin: string) => {
+  const { headers } = await import("next/headers");
+  const source = await headers();
+  return source.has("x-sansphase-school-pages") ? schoolContentRequest(origin, source.get("cookie")) : undefined;
+});
+
 export const getSiteArticleIndex = cache(async (origin: string, locale: string): Promise<SiteArticleMeta[]> => {
-  const response = await readPublishedNotes(origin);
+  const request = await publicationRequest(origin);
+  const response = request ? await readPublishedNotes(origin, request) : await readPublishedNotes(origin);
   if (!response) throw new Error("Article catalog unavailable");
   return response.items.flatMap((item) => {
     const post = siteArticleMeta(item, locale);
@@ -61,7 +69,7 @@ export async function getSansphasePosts(locale: string): Promise<SansphasePostMe
 
 export const getSansphasePost = cache(async (locale: string, slug: string): Promise<SansphaseReadingPost | null> => {
   const origin = siteBackendOrigin();
-  if (origin) return readSiteArticle(origin, locale, slug);
+  if (origin) return readSiteArticle(origin, locale, slug, await publicationRequest(origin));
   const article = articles.find((entry) => entry.slug === slug);
   if (!article) return null;
   const bodyLocale = locale === "en" ? "en" : "zh";

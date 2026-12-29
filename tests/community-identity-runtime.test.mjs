@@ -13,6 +13,7 @@ import { createCommunityDirectory } from '../server/community-runtime.ts';
 import { readMainCommunityIdentitySettings } from '../server/payload/runtime.ts';
 import { prepareIdentityStore } from '../server/community-identity-store.ts';
 import { migrateReaderAccounts } from '../server/payload/reader-migration.ts';
+import { prepareSchools } from '../server/school-service.ts';
 import { migrateCommunity } from '../server/payload/community-migration.ts';
 
 test('strict reader identity distinguishes rejected sessions from backend failure without changing existing forgiving reads', async t => {
@@ -142,6 +143,7 @@ test('real main runtime optionally constructs the authority and keeps a migrated
   finally { await payload.destroy(); payload.db.client.close(); }
   await writeFile(resolve(data, 'migration-complete.json'), JSON.stringify({ provider: 'payload' }));
   await migrateReaderAccounts(data); await migrateCommunity(data); prepareIdentityStore(data);
+  prepareSchools(data);
   const config = resolve(directory, 'private.json'); await writeFile(config, JSON.stringify(settings), { mode: 0o600 });
   const code = `
     import assert from 'node:assert/strict';

@@ -1,5 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { getSchoolPages } from "@/components/layout/school-pages";
+import { schoolLinkVisible } from "@/components/layout/school-navigation";
 import type { CSSProperties } from "react";
 import { BorderBeam } from "@/components/fx/border-beam";
 import { ScrambleText } from "@/components/fx/scramble-text";
@@ -29,19 +31,22 @@ const cards = [
 type Item = { title: string; body: string; label: string; cta: string };
 type Card = Omit<(typeof cards)[number], "href"> & { href: string };
 
-export function WhatIDo({ featured }: { featured?: HomeFeatures | null }) {
-  const t = useTranslations("Home.whatIDo");
-  const cursor = useTranslations("FX.common.cursor");
+export async function WhatIDo({ featured }: { featured?: HomeFeatures | null }) {
+  const [t, cursor, blocked] = await Promise.all([
+    getTranslations("Home.whatIDo"), getTranslations("FX.common.cursor"), getSchoolPages(),
+  ]);
   const connected = featured !== undefined;
+  const visible = cards.filter((card) => schoolLinkVisible(blocked, card.path) && (connected || schoolLinkVisible(blocked, card.href)));
+  if (!visible.length) return null;
   const demoItems = t.raw("items") as Item[];
 
   return (
     <section id="development" className="container-x section-space scroll-mt-24">
       <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-end">
         <SectionHeading eyebrow={t("eyebrow")} title={t("title")} accent={t("titleAccent")} />
-        <Magnetic>
+        {!blocked.has("works") && <Magnetic>
           <ButtonLink href={sansphaseLinks.work} variant="secondary" arrow>{t("cta")}</ButtonLink>
-        </Magnetic>
+        </Magnetic>}
       </div>
 
       <SpotlightGroup className="relative isolate mt-8 sm:mt-10">
@@ -50,8 +55,8 @@ export function WhatIDo({ featured }: { featured?: HomeFeatures | null }) {
           data-fx-spot=""
           className="fx-spot-lit fx-grid-lit pointer-events-none absolute -inset-x-4 -inset-y-8 -z-10 sm:-inset-x-8"
         />
-        <div className={styles.grid} data-feature-cards>
-          {cards.map((card, i) => {
+        <div className={cn(styles.grid, visible.length < cards.length && styles.filtered)} data-feature-cards>
+          {visible.map((card, i) => {
             const entry = featured?.[card.kind];
             const label = t(`categories.${card.kind}`);
             const fallback = featured === null ? "unavailable" : "empty";
@@ -60,7 +65,7 @@ export function WhatIDo({ featured }: { featured?: HomeFeatures | null }) {
               body: entry?.summary ?? t(fallback),
               label,
               cta: t(entry ? "viewEntry" : "browseCategory", { category: label }),
-            } : demoItems[i];
+            } : demoItems[cards.indexOf(card)];
             const href = entry
               ? card.kind === "resource-center" ? `${card.path}/${entry.id}` : catalogEntryHref(card.kind, entry.id)
               : connected ? card.path : card.href;

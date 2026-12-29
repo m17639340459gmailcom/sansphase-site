@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import { Title } from "react-admin";
 import { useBlocker, useMatch } from "react-router-dom";
@@ -10,6 +10,7 @@ declare const __SANSPHASE_ADMIN_V3__: boolean;
 const sections = new Set(["articles", "works", "software", "resource-center", "announcements"]);
 
 export default function AuthorWorkspace() {
+  const [prompt, setPrompt] = useState<ReactNode>(null);
   const container = useRef<HTMLDivElement>(null);
   const workspace = useRef<ReturnType<typeof mountEmbeddedAuthorWorkspace>>(null);
   const kind = useMatch("/content/:kind")?.params.kind;
@@ -24,7 +25,15 @@ export default function AuthorWorkspace() {
     if (!container.current) return;
     const previewOrigin = __SANSPHASE_ADMIN_V3__ ? window.location.origin :
       __SANSPHASE_ADMIN_PREVIEW__ ? document.documentElement.dataset.v3PreviewOrigin : undefined;
-    const mounted = mountEmbeddedAuthorWorkspace(container.current, section, previewOrigin);
+    const mounted = mountEmbeddedAuthorWorkspace(
+      container.current, section, previewOrigin,
+      __SANSPHASE_ADMIN_V3__ || (__SANSPHASE_ADMIN_PREVIEW__ && document.documentElement.dataset.schools === "1")
+        ? async (target, signal) => {
+            const { confirmPublication } = await import("./schools/publish.tsx");
+            return confirmPublication(target, signal, setPrompt);
+          }
+        : undefined,
+    );
     workspace.current = mounted;
     return () => {
       workspace.current = null;
@@ -41,6 +50,7 @@ export default function AuthorWorkspace() {
   return (
     <>
       <Title title="博客作者面板" />
+      {prompt}
       <Box
         data-author-host="admin-console"
         ref={container}

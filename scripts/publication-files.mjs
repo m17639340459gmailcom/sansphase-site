@@ -52,7 +52,7 @@ export async function publicationFiles(root=resolve('.'), {frontend='v1'}={}) {
   result.push('scripts/publication-retention.mjs','scripts/preview.ps1','启动预览.cmd','docs/MAINTENANCE.md','AGENTS.md');
   result.push('CONTRIBUTING.md','docs/README.md','docs/CODE-MAP.md','.github/pull_request_template.md');
   result.push('docs/SHARING-AND-INVITATIONS.md', 'docs/PUBLIC-READING.md');
-  result.push('scripts/migrate-reader-invitations.ts');
+  result.push('scripts/migrate-reader-invitations.ts','scripts/migrate-schools.ts');
   result.push('scripts/compose-community-styles.mjs', 'docs/COMMUNITY-LOCAL-INTEGRATION.md', 'docs/COMMUNITY-APPEARANCE.md', 'docs/CHECKIN-SKY-PROMPT.md');
   result.push('scripts/fixtures/community-preview-identity.ts', 'docs/COMMUNITY-PRELAUNCH.md', 'docs/COMMUNITY-BANNERS.md');
   result.push('scripts/fixtures/community-preview-profile.ts', 'docs/COMMUNITY-PROFILES.md');

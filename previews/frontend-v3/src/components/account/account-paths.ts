@@ -1,4 +1,5 @@
 import { adminReturnDestination } from "../../shared/site/admin-console-navigation.mjs";
+import { withRequestDeadline } from "../../lib/request-deadline.ts";
 
 type AccountMode = "register" | "forgot" | "verify" | "sign-in";
 type Search = { [key: string]: string | string[] | undefined };
@@ -19,6 +20,14 @@ export function accountInvitation(params: URLSearchParams): Invitation {
   return {
     present: codes.length > 0,
     code: codes.length === 1 && /^[A-Za-z0-9_-]{24}$/.test(codes[0]) ? codes[0] : null,
+  };
+}
+
+export function accountSchool(params: URLSearchParams): Invitation {
+  const codes = params.getAll("school");
+  return {
+    present: codes.length > 0,
+    code: codes.length === 1 && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(codes[0]) ? codes[0] : null,
   };
 }
 
@@ -50,10 +59,28 @@ export function signInDestination(role: "reader" | "owner", requested: AccountRe
   return freshSignIn || !requested.afterSignIn ? requested.page : null;
 }
 
-export function accountFlowHref(mode: AccountMode, requested: AccountReturn, invite: string | null = null) {
+// A visitor may have signed in from a page or item hidden by their school.
+// Recheck only allowlisted local pages under the new session, without query data.
+export async function studentReturnPage(candidate: string, signal: AbortSignal, request = fetch) {
+  const { page } = accountReturn(new URLSearchParams({ return: candidate }));
+  if (!page) return null;
+  const path = new URL(page, localOrigin).pathname;
+  if (!/^\/(?:en\/)?(?:about|contact|projects|learning|resources|software|blog)(?:\/|$)/.test(path)) return page;
+  const home = path.startsWith("/en/") ? "/en" : "/";
+  try {
+    const response = await withRequestDeadline(signal, 8_000, (requestSignal) =>
+      request(path, { method: "HEAD", credentials: "same-origin", cache: "no-store", redirect: "manual", signal: requestSignal }));
+    return response.ok || response.type === "opaqueredirect" ? page : home;
+  } catch {
+    return home;
+  }
+}
+
+export function accountFlowHref(mode: AccountMode, requested: AccountReturn, invite: string | null = null, school: string | null = null) {
   const params = new URLSearchParams();
   if (mode === "register" || mode === "forgot") params.set("mode", mode);
   if (mode === "register" && invite) params.set("invite", invite);
+  if (mode === "register" && school) params.set("school", school);
   if (requested.page) params.set(requested.afterSignIn ? "navReturn" : "return", requested.page);
   if (requested.admin) params.set("adminReturn", requested.admin.split("/").at(-1) ?? "");
   return (mode === "verify" ? "/verify" : "/account") + (params.size ? "?" + params : "");

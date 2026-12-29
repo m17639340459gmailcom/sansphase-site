@@ -5,6 +5,7 @@ import { migrateContentOrder } from '../server/payload/content-order-migration.t
 import { migrateShowcaseCover } from '../server/payload/showcase-cover-migration.ts';
 import { migrateReaderAccounts } from '../server/payload/reader-migration.ts';
 import { migrateVipBooks } from '../server/payload/vip-book-migration.ts';
+import { prepareSchools } from '../server/school-service.ts';
 
 // Local-only isolated preview: no changes to the current database or website.
 const sourceSettings = JSON.parse(await readFile(process.env.PAYLOAD_CONFIG_FILE || '.local/payload-env.json', 'utf8'));
@@ -23,6 +24,7 @@ await migrateContentOrder(directory);
 await migrateShowcaseCover(directory);
 await migrateReaderAccounts(directory);
 await migrateVipBooks(directory);
+prepareSchools(directory);
 const port = Number(process.env.PORT || 4194);
 const siteOrigin = `http://127.0.0.1:${port}`;
 const settingsPath = resolve(preview, 'settings.json');

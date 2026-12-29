@@ -71,7 +71,7 @@ function MailStatus({ mail, english }: { mail: ReturnType<typeof useMailAvailabi
   return null;
 }
 
-export function RegistrationForm({ english, requested, invitation }: AccessProps & { invitation: Invitation }) {
+export function RegistrationForm({ english, requested, invitation, schoolCode }: AccessProps & { invitation: Invitation; schoolCode?: string | null }) {
   const copy = english ? accountWorkflowCopy.en : accountWorkflowCopy.zh;
   const mail = useMailAvailability();
   const action = useAccountAction(english);
@@ -90,6 +90,7 @@ export function RegistrationForm({ english, requested, invitation }: AccessProps
     const password = formText(values, "password");
     void action.run(async (signal) => {
       const requestId = await registerReader({ email, nickname, phone, password,
+        ...(schoolCode ? { schoolCode } : {}),
         ...(invitation.code ? { inviteCode: invitation.code } : {}) }, signal);
       if (signal.aborted) return;
       rememberRegistration({ email, requestId });
@@ -104,7 +105,7 @@ export function RegistrationForm({ english, requested, invitation }: AccessProps
         {invitation.present && (
           <p className={invalidInvite ? styles.error : styles.message}>
             {invalidInvite ? copy.invalidInvitation : copy.invitation}{" "}
-            <Link className={styles.textAction} prefetch={false} href={accountFlowHref("register", requested)}>{copy.clearInvitation}</Link>
+            <Link className={styles.textAction} prefetch={false} href={accountFlowHref("register", requested, null, schoolCode)}>{schoolCode ? copy.clearSchoolInvite : copy.clearInvitation}</Link>
           </p>
         )}
         <label className={styles.field}>

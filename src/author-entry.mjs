@@ -86,10 +86,18 @@ const host = shell.querySelector("#author-dialog-content");
 const discardPrompt=shell.querySelector('.author-discard');
 const discardBackground=[host,shell.querySelector('.author-back'),shell.querySelector('.author-close')].filter(Boolean);
 
-/** @param {HTMLElement} container @param {string | undefined} [section] @param {string | undefined} [previewOrigin] */
-export function mountEmbeddedAuthorWorkspace(container, section, previewOrigin) {
+/**
+ * @typedef {{ id: string, title: string, vip_only?: boolean }} PublishedItem
+ * @typedef {{scope?: {schoolBlocks: string[], schoolRevision: number}, afterPublish?: (item: PublishedItem) => void}} PublishDecision
+ * @typedef {{kind: string, id?: string, title: string, previousTitle?: string}} PublishTarget
+ * @param {HTMLElement} container
+ * @param {string | undefined} [section]
+ * @param {string | undefined} [previewOrigin]
+ * @param {(target: PublishTarget, signal: AbortSignal) => Promise<PublishDecision | null>} [confirmPublish]
+ */
+export function mountEmbeddedAuthorWorkspace(container, section, previewOrigin, confirmPublish) {
   if (!inline || workspace) throw Error("Author workspace mount is unavailable.");
-  const active = new AbortController();
+  const active = Object.assign(new AbortController(), { confirmPublish });
   workspace = active;
   workspacePreviewOrigin = previewOrigin;
   container.append(shell);
@@ -559,12 +567,22 @@ async function saveContent(action) {
     attachments: uploads,
     expectedUpdated: current.date_updated,
   });
+  let decision;
+  if (action === "publish" && workspace?.confirmPublish) {
+    const active = workspace;
+    decision = await active.confirmPublish({
+      kind, id: current.id, title: values.title, previousTitle: current.title,
+    }, active.signal);
+    if (!decision || active !== workspace || active.signal.aborted) return;
+    if (decision.scope) Object.assign(values, decision.scope);
+  }
   const saved = await api(
     `content/${kind}${current.id ? "/" + current.id : ""}`,
     current.id ? "PATCH" : "POST",
     values,
   );
   current = saved;
+  decision?.afterPublish?.(saved);
   if(current.id&&!host.querySelector('[data-delete-content]'))host.querySelector('.author-form-actions').insertAdjacentHTML('beforeend',deleteButton());
   dirty = false;
   await updateSite();

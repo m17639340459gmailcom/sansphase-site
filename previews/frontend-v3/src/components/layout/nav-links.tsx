@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useTranslations } from "next-intl";
 import { useRef, type FocusEvent, type PointerEvent } from "react";
 import { TextRoll } from "@/components/fx/text-roll";
-import { v3NavItems } from "@/data/nav";
+import type { v3NavItems } from "@/data/nav";
 import { cn } from "@/lib/utils";
 import { NavPageLink } from "./nav-page-link";
 import { isActive } from "./nav-utils";
@@ -14,7 +14,7 @@ import styles from "./navbar.module.css";
  * Desktop link row. A single hover capsule glides between links (measured once per hover, written
  * as CSS variables), labels roll on hover/focus, and the current page carries a springy glow bar.
  */
-export function NavLinks({ pathname, reducedMotion }: { pathname: string; reducedMotion: boolean }) {
+export function NavLinks({ items, pathname, reducedMotion }: { items: (typeof v3NavItems)[number][]; pathname: string; reducedMotion: boolean }) {
   const t = useTranslations("Nav");
   const pill = useRef<HTMLSpanElement>(null);
   const index = useRef(-1);
@@ -60,7 +60,7 @@ export function NavLinks({ pathname, reducedMotion }: { pathname: string; reduce
     <div className={styles.links} onPointerLeave={hide} onBlur={onBlur}>
       <span ref={pill} aria-hidden="true" className={styles.pill} />
       <ul className="relative flex items-center gap-0.5">
-        {v3NavItems.map((item, i) => {
+        {items.map((item, i) => {
           const active = isActive(pathname, item.href);
           return (
             <li key={item.key} data-index={i} className="relative" onPointerEnter={onPointerEnter} onFocus={onFocus}>

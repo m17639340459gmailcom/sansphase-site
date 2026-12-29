@@ -4,6 +4,7 @@ import { BorderBeam } from "@/components/fx/border-beam";
 import { SpotlightGroup } from "@/components/fx/spotlight";
 import { TextRoll } from "@/components/fx/text-roll";
 import { ArrowSwap } from "@/components/home/data/arrow-swap";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { Stagger, StaggerItem } from "@/components/ui/reveal";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { articles, localize, sansphaseLinks } from "@/data/sansphase";
@@ -12,6 +13,7 @@ import type { HomeJournal } from "@/lib/home-journal";
 import { formatDate } from "@/lib/utils";
 
 export async function PublishingPanel({ posts }: { posts?: HomeJournal }) {
+  if ((await getSchoolPages()).has("about")) return null;
   const [locale, cursor] = await Promise.all([getLocale(), getTranslations("FX.common.cursor")]);
   const en = locale === "en";
   const connected = posts !== undefined;

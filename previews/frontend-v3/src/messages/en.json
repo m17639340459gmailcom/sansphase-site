@@ -78,13 +78,14 @@
     "ctaResume": "Download resume",
     "scrollHint": "Explore work and writing",
     "particles": {
-      "description": "Particles automatically cycle through a layered neural-network architecture, a three-layer database, and six sheets. You can also click or tap to change shape, or hover over a network layer to follow the signals between stages.",
+      "description": "Particles automatically cycle through a layered neural-network architecture, a three-layer database, six sheets, and the crest of North China University of Water Resources and Electric Power. You can also click or tap to change shape, or hover over a network layer to follow the signals between stages.",
       "previewDescription": "Neural-network particle preview",
       "next": "Next particle shape. Currently: {shape}. Autoplay will continue.",
       "monogram": "Monogram",
       "database": "Database",
       "network": "Neural net",
-      "lattice": "Layers"
+      "lattice": "Layers",
+      "ncwu": "NCWU crest"
     },
     "marquee": [
       "AI video",

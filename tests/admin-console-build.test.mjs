@@ -141,6 +141,14 @@ test("the V3 production console includes the embedded author workspace and skips
     .map(([path]) => readFile(resolve(path), "utf8")));
   const javascript = output.join("\n");
   assert.match(javascript, /sansphase-admin-v3/);
+  assert.ok(Object.values(result.metafile.outputs).some(
+    (entry) => entry.entryPoint === "src/admin-console/schools/index.tsx",
+  ), "the V3 school console is loaded on demand");
+  assert.match(javascript, /\/api\/author\/schools/);
+  assert.doesNotMatch(javascript, /sansphase\.schools\.local-preview|ncwu-demo|demo-month|example-demo/);
+  assert.ok(!Object.keys(result.metafile.inputs).some(
+    (path) => /admin-console\/schools\/(store|community|registration)\.tsx?$/.test(path),
+  ), "the local sample roster, sign-up simulation and sample shop must stay out of production");
   assert.match(javascript, /\/account\?adminReturn=/);
   const demoMarkers = (html + javascript).match(/localhost:4308|data-v3-preview-origin|sansphase-admin-redesign-local|preview-login|DemoLogin2026|owner@example\.test|当前使用演示数据/g);
   assert.equal(demoMarkers, null, "production includes a demo marker");

@@ -14,9 +14,9 @@ import { palettes } from "./palette";
 import { createHeroTelemetry, type HeroInteraction, type HeroTelemetry } from "./hero-interaction";
 import styles from "./hero-canvas.module.css";
 
-// Indexed by shader ID: 0=monogram, 1=database, 2=network, 3=lattice.
+// Indexed by shader ID. Keep this list independent of the lazy WebGL scene.
 // Monogram is no longer played back but the ID mapping must stay intact.
-const phaseNames = ["monogram", "database", "network", "lattice"] as const;
+const phaseNames = ["monogram", "database", "network", "lattice", "ncwu"] as const;
 const playback: readonly number[] = PLAYBACK_ORDER;
 const pad = (value: number) => String(value).padStart(2, "0");
 

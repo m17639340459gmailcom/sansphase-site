@@ -1,7 +1,7 @@
 import { withRequestDeadline } from "./request-deadline.ts";
 
 type Role = "reader" | "owner";
-type Account = { role: "owner"; name: string } | { role: "reader"; name: string; uid: string | null; vip: boolean };
+type Account = { role: "owner"; name: string } | { role: "reader"; name: string; uid: string | null; vip: boolean; student?: true };
 type AccountFailure = "credentials" | "verification" | "rateLimit" | "unavailable" | "accountRequired" | "invalidDetails";
 
 export class AccountRequestError extends Error {
@@ -26,6 +26,7 @@ function readIdentity(value: unknown, role: Role): Account | null {
       role, name: value.nickname,
       uid: "uid" in value && typeof value.uid === "string" ? value.uid : null,
       vip: "vip" in value && value.vip === true,
+      ...("student" in value && value.student === true ? { student: true as const } : {}),
     };
   }
   throw new AccountRequestError("unavailable");
@@ -85,7 +86,7 @@ export async function signOut(role: Role, signal: AbortSignal, request = fetch) 
   await accountRequest(`/api/${intent}/logout`, intent, signal, request, {});
 }
 
-type Registration = { email: string; nickname: string; phone: string; password: string; inviteCode?: string };
+type Registration = { email: string; nickname: string; phone: string; password: string; inviteCode?: string; schoolCode?: string };
 type ReaderProfileInput = { nickname: string; signature: string; phone?: string };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
@@ -109,6 +110,42 @@ async function registrationRequest(path: string, payload: Registration | { email
 
 export function registerReader(payload: Registration, signal: AbortSignal, request = fetch) {
   return registrationRequest("/api/reader/register", payload, signal, request);
+}
+
+export async function readRegistrationSchool(schoolCode: string, signal: AbortSignal, request = fetch) {
+  const value = await accountRequest("/api/reader/school-registration", "reader", signal, request, { schoolCode });
+  if (!value || typeof value !== "object" || !("name" in value) || typeof value.name !== "string" || !value.name.trim())
+    throw new AccountRequestError("unavailable");
+  return value.name;
+}
+
+type School = { id: string; name: string };
+export type StudentSchool = { school: School; choices: School[]; pending: { id: string; to: string | null } | null };
+
+function studentSchool(value: unknown): StudentSchool | null {
+  const validSchool = (item: unknown): item is School => Boolean(item && typeof item === "object" &&
+    "id" in item && typeof item.id === "string" && item.id && "name" in item && typeof item.name === "string" && item.name);
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || !("school" in value) || !validSchool(value.school) ||
+    !("choices" in value) || !Array.isArray(value.choices) || !value.choices.every(validSchool) || !("pending" in value))
+    throw new AccountRequestError("unavailable");
+  const pending = value.pending;
+  if (pending === null) return { school: value.school, choices: value.choices, pending: null };
+  if (!pending || typeof pending !== "object" || !("id" in pending) || typeof pending.id !== "string" ||
+    !("to" in pending) || !(pending.to === null || typeof pending.to === "string")) throw new AccountRequestError("unavailable");
+  return { school: value.school, choices: value.choices, pending: { id: pending.id, to: pending.to } };
+}
+
+export async function readStudentSchool(signal: AbortSignal, request = fetch) {
+  return studentSchool(await accountRequest("/api/reader/school", "reader", signal, request));
+}
+
+export async function requestSchoolMove(to: string | null, signal: AbortSignal, request = fetch) {
+  return studentSchool(await accountRequest("/api/reader/school-move", "reader", signal, request, { to }));
+}
+
+export async function cancelSchoolMove(signal: AbortSignal, request = fetch) {
+  return studentSchool(await accountRequest("/api/reader/school-move/cancel", "reader", signal, request, {}));
 }
 
 export function resendReaderCode(email: string, requestId: string, signal: AbortSignal, request = fetch) {

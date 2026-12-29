@@ -1,4 +1,5 @@
-import { useLocale, useTranslations } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { Aurora } from "@/components/fx/aurora";
 import { BorderBeam } from "@/components/fx/border-beam";
 import { FxTrigger } from "@/components/fx/trigger";
@@ -17,9 +18,9 @@ import { cn } from "@/lib/utils";
  * The headline and links are ready on first paint. Accent and particle flourishes stay decorative.
  * Scrolling away lifts the copy and sinks the stage.
  */
-export function Hero() {
-  const t = useTranslations("Home");
-  const isChinese = useLocale() === "zh";
+export async function Hero() {
+  const [t, locale, blocked] = await Promise.all([getTranslations("Home"), getLocale(), getSchoolPages()]);
+  const isChinese = locale === "zh";
   const title = t("headline1");
   const accent = t("headline2");
 
@@ -69,21 +70,21 @@ export function Hero() {
             {t("intro")}
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Magnetic>
+          {(!blocked.has("works") || !blocked.has("about")) && <div className="mt-8 flex flex-wrap items-center gap-3">
+            {!blocked.has("works") && <Magnetic>
               <ButtonLink href={sansphaseLinks.work} size="lg" arrow>
                 {t("ctaPrimary")}
               </ButtonLink>
-            </Magnetic>
-            <Magnetic strength={0.25}>
+            </Magnetic>}
+            {!blocked.has("about") && <Magnetic strength={0.25}>
               <span className="relative inline-flex rounded-full">
                 <ButtonLink href={sansphaseLinks.blogIndex} size="lg" variant="secondary">
                   {t("ctaSecondary")}
                 </ButtonLink>
                 <BorderBeam duration={7} size={60} />
               </span>
-            </Magnetic>
-          </div>
+            </Magnetic>}
+          </div>}
         </HeroScrollLayer>
 
         <HeroScrollLayer layer="stage" className="relative mx-auto w-full max-w-[38rem] lg:max-w-none">

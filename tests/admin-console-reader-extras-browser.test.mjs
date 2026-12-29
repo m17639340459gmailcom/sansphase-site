@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { evaluateInWebGLBrowser } from "./helpers/webgl-browser.mjs";
 
 test(
-  "reader detail preserves UID/deletion drafts on errors and only closes after confirmed deletion",
+  "reader detail scrolls older logins after five and preserves UID/deletion drafts on errors",
   {
     skip: process.env.ADMIN_CONSOLE_BROWSER !== "1",
     timeout: 60_000,
@@ -56,6 +56,7 @@ test(
       };
       const requests = [];
       let historyFail = true,
+        historyCount = 8,
         uidFail = true,
         deleteFail = true,
         finishDelete;
@@ -65,16 +66,17 @@ test(
           return historyFail
             ? Response.json({ error: "登录记录暂不可用" }, { status: 503 })
             : Response.json({
-                events: [
-                  {
-                    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                    at: "2026-10-12T01:00:00Z",
-                    ip: "192.0.2.8",
-                    peerIp: "127.0.0.1",
-                    source: "forwarded",
-                    userAgent: "Example browser",
-                  },
-                ],
+                events: Array.from({ length: historyCount }, (_, index) => ({
+                  id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb" + index,
+                  at: "2026-10-12T0" + (8 - index) + ":00:00Z",
+                  ip:
+                    index === 1
+                      ? "2001:db8:1234:5678:1234:5678:1234:5678"
+                      : "192.0.2." + (8 - index),
+                  peerIp: "127.0.0.1",
+                  source: "forwarded",
+                  userAgent: index === 2 ? "Example browser ".repeat(8) : "",
+                })),
               });
         if (url.endsWith("/uid"))
           return uidFail
@@ -128,6 +130,36 @@ test(
       historyFail = false;
       click("重试登录记录");
       await wait(() => document.body.textContent.includes("192.0.2.8"));
+      const logins = document.querySelector(
+        '[aria-labelledby="reader-logins-title"] ol',
+      );
+      const showsFive = () => {
+        const box = logins.getBoundingClientRect();
+        return (
+          logins.children.length === 8 &&
+          logins.firstElementChild.textContent.includes("192.0.2.8") &&
+          Math.abs(
+            logins.children[4].getBoundingClientRect().bottom - box.bottom,
+          ) < 1 &&
+          logins.children[5].getBoundingClientRect().top >= box.bottom
+        );
+      };
+      const desktopHistory =
+        showsFive() &&
+        logins.tabIndex === 0 &&
+        getComputedStyle(logins).scrollbarWidth === "none";
+      logins.style.width = "210px";
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      const narrowHistory =
+        showsFive() && logins.scrollWidth <= logins.clientWidth;
+      logins.scrollTop = logins.scrollHeight;
+      const olderHistory =
+        logins.scrollTop > 0 &&
+        logins.lastElementChild.textContent.includes("192.0.2.1") &&
+        logins.lastElementChild.getBoundingClientRect().bottom <=
+          logins.getBoundingClientRect().bottom + 1;
       click("修改 UID");
       await wait(() => document.querySelector('input[name="readerUid"]'));
       await enter("readerUid", "0000");
@@ -138,8 +170,21 @@ test(
       const uidDraftPreserved =
         document.querySelector('input[name="readerUid"]').value === "34567";
       uidFail = false;
+      historyCount = 3;
       click("保存 UID");
       await wait(() => !document.querySelector('input[name="readerUid"]'));
+      await wait(
+        () =>
+          document.querySelectorAll(
+            '[aria-labelledby="reader-logins-title"] ol > li',
+          ).length === 3,
+      );
+      const shorter = document.querySelector(
+        '[aria-labelledby="reader-logins-title"] ol',
+      );
+      const shortHistory =
+        shorter.tabIndex === -1 &&
+        shorter.scrollHeight === shorter.clientHeight;
       const uidAndRemark =
         document
           .querySelector('[role="dialog"]')
@@ -172,6 +217,10 @@ test(
       );
       await wait(() => window.extrasClosed);
       return {
+        desktopHistory,
+        narrowHistory,
+        olderHistory,
+        shortHistory,
         invalidUidBlocked,
         uidDraftPreserved,
         uidAndRemark,
@@ -191,6 +240,10 @@ test(
       `(${inspect.toString()})(${JSON.stringify(bundle.outputFiles[0].text)})`,
     );
     assert.deepEqual(result, {
+      desktopHistory: true,
+      narrowHistory: true,
+      olderHistory: true,
+      shortHistory: true,
       invalidUidBlocked: true,
       uidDraftPreserved: true,
       uidAndRemark: true,

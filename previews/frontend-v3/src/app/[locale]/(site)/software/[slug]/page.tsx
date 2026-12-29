@@ -8,6 +8,7 @@ import { ArticleReaderLayout } from "@/components/blog/article-reader-layout";
 import type { TocItem } from "@/components/blog/table-of-contents";
 import { ConnectedCatalogEntry } from "@/components/catalog/connected-catalog";
 import { ButtonLink } from "@/components/ui/button";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { Tag } from "@/components/ui/tag";
 import { localize, sansphaseLinks } from "@/data/sansphase";
 import { findSoftwareSample, softwareSamples } from "@/data/sansphase-software";
@@ -30,6 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function SoftwareDetail({ params }: Props) {
+  const blocked = await getSchoolPages();
   await connection();
   const { locale, slug } = await params;
   const origin = siteBackendOrigin();
@@ -69,9 +71,9 @@ export default async function SoftwareDetail({ params }: Props) {
               <dd className="mt-1">{localize(item.license, locale)}</dd>
             </div>
           </dl>
-          <div className="mt-5">
+          {!blocked.has("resources") && <div className="mt-5">
             <ButtonLink href={sansphaseLinks.resources} size="sm" variant="ghost" arrow>{en ? "Browse resources" : "浏览资源中心"}</ButtonLink>
-          </div>
+          </div>}
         </aside>
       </ArticleReaderLayout>
     </article>

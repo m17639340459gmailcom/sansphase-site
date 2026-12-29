@@ -3,7 +3,11 @@ import { buildDatabase, DATABASE_PITCH } from "./hero-database";
 import { buildLattice } from "./hero-lattice";
 import { assertParticleCount, hash, localityOrder, reorder } from "./hero-math";
 import { buildMonogram } from "./hero-monogram";
+import { STILL_MOTION, type ShapeMotion } from "./hero-motion";
+import { buildNcwuCrest } from "./hero-ncwu";
 import { buildNetwork, NETWORK_SCALE, NETWORK_SWAY } from "./hero-network";
+
+export { STILL_MOTION, type ShapeMotion } from "./hero-motion";
 
 /**
  * Particle shape registry.
@@ -18,18 +22,6 @@ import { buildNetwork, NETWORK_SCALE, NETWORK_SWAY } from "./hero-network";
 /** Bespoke per-particle styling the render shader knows about. */
 export type ShapeEffect = "plain" | "database" | "network";
 export const SHAPE_EFFECT_IDS: Record<ShapeEffect, number> = { plain: 0, database: 1, network: 2 };
-
-/** Idle motion applied to the resting targets (all amplitudes in model units/radians). */
-export type ShapeMotion = {
-  /** Uniform scale applied to the built positions. */
-  scale: number;
-  /** Slow yaw oscillation: angle = sin(time * speed) * amplitude. */
-  sway: { amplitude: number; speed: number };
-  /** Coherent simplex undulation of the resting surface. */
-  ripple: { amplitude: number; frequency: number; speed: number };
-  /** Stack breathing along `axis`; `spread` separates groups around `center`. */
-  breathe: { amplitude: number; spread: number; speed: number; center: number; axis: readonly [number, number, number] };
-};
 
 export type ShapeBuild = {
   /** xyz per particle, model units before `motion.scale`, already in locality order. */
@@ -50,13 +42,6 @@ export type ShapeDefinition = {
   effect: ShapeEffect;
   motion: ShapeMotion;
   build(count: number): ShapeBuild;
-};
-
-export const STILL_MOTION: ShapeMotion = {
-  scale: 1,
-  sway: { amplitude: 0, speed: 0 },
-  ripple: { amplitude: 0, frequency: 1, speed: 0 },
-  breathe: { amplitude: 0, spread: 0, speed: 0, center: 0, axis: [0, 1, 0] },
 };
 
 /** Keep every attribute of one particle together in the shared locality order. */
@@ -133,6 +118,13 @@ export const HERO_SHAPES: readonly ShapeDefinition[] = [
     effect: "plain",
     motion: { ...STILL_MOTION, sway: { amplitude: 0.22, speed: 0.15 }, ripple: { amplitude: 0.06, frequency: 0.9, speed: 0.12 } },
     build: buildLatticeShape,
+  },
+  {
+    id: 4,
+    key: "ncwu",
+    effect: "plain",
+    motion: { ...STILL_MOTION, sway: { amplitude: 0.068, speed: 0.54 } },
+    build: buildNcwuCrest,
   },
 ];
 

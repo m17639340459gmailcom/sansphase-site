@@ -21,6 +21,7 @@ import { strictPayloadIdentity } from './payload/strict-identity.ts';
 import { activeOwnerReader, readOwnerReaderId } from './owner-reader.ts';
 import type { LoginVerification } from './login-verification.ts';
 import type { ReaderInvitations } from './reader-invitations.ts';
+import type { SchoolService } from './school-service.ts';
 import { accountSessionLifetimeSeconds } from './auth-session-policy.ts';
 
 type ReaderUser = {
@@ -42,6 +43,7 @@ type ReaderServiceOptions = {
   ownerReaderId?: string;
   loginVerification?: LoginVerification;
   invitations?: ReaderInvitations;
+  schools?: SchoolService;
 };
 type ServiceError = Error & { status: number };
 const errorStatus = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
@@ -52,7 +54,7 @@ const fail = (message: string, status = 400): ServiceError => Object.assign(new 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^1[3-9]\d{9}$/;
 
-export function createReaderService({ payload, siteOrigin, directory, emailReady = false, authorService, loginLedger, uidStore, workflow = createReaderWorkflow(directory, payload.config.secret), profileCommands, frames, ownerReaderId, loginVerification, invitations }: ReaderServiceOptions) {
+export function createReaderService({ payload, siteOrigin, directory, emailReady = false, authorService, loginLedger, uidStore, workflow = createReaderWorkflow(directory, payload.config.secret), profileCommands, frames, ownerReaderId, loginVerification, invitations, schools }: ReaderServiceOptions) {
   if (!payload || !siteOrigin || !directory || !uidStore) throw Error('Reader service requires Payload, site origin, private storage and UID store.');
   const attempts = new Map<string, { count: number; until: number }>();
   const avatarDir = resolve(directory, 'uploads');
@@ -60,6 +62,21 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
   const avatarLimits = { maxFileBytes: readerImageBytes, maxImageBytes: readerImageBytes, maxAudioBytes: 0 };
   const profiles = profileCommands || createReaderProfileCommands({ payload, directory, workflow, uidStore });
   const ownerBinding = readOwnerReaderId({ ownerReaderId });
+  const schoolService = () => {
+    if (!schools) throw fail('学校服务暂不可用，请稍后再试。', 503);
+    return schools;
+  };
+  const registrationSchool = (code: unknown) => {
+    if (typeof code !== 'string' || !uuidPattern.test(code)) throw fail('注册链接不可用，请向学校获取最新的注册链接。');
+    const { id, name } = schoolService().registrationSchool(code);
+    return { id, name, code };
+  };
+  const pendingSchool = ({ schoolCode, schoolId }: { schoolCode: string | null; schoolId: string | null }) => {
+    if (schoolCode === null && schoolId === null) return null;
+    const school = registrationSchool(schoolCode);
+    if (school.id !== schoolId) throw fail('学校注册链接已变更，请重新注册。');
+    return school;
+  };
   let verificationQueue: Promise<unknown> = Promise.resolve();
   const serializeVerification = <T>(operation: () => Promise<T>): Promise<T> => {
     const next = verificationQueue.then(operation);
@@ -203,6 +220,12 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
       const path = new URL(req.url || '', siteOrigin).pathname.slice('/api/reader/'.length);
       try {
         if (path === 'session' && req.method === 'GET') { send(res, await displayDTO(await personal(req, true))); return; }
+        if (path === 'school' && req.method === 'GET') {
+          res.setHeader('Cache-Control', 'private, no-store');
+          const user = await authenticated(req, true);
+          if (!user) throw fail('请先登录。', 401);
+          send(res, schools?.studentInfo(user.id) ?? null); return;
+        }
         if (path === 'frame-state' && req.method === 'GET') {
           const user = await personal(req); if (!user) throw fail('请先登录。', 401);
           send(res, await frameState(user)); return;
@@ -247,6 +270,27 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
         const captchaBody = path === 'login-challenge' || path === 'login-challenge/verify';
         const body = await json(req, path === 'login-challenge/verify' ? 40 * 1024 : path === 'login-challenge' ? 4096 : 16384, captchaBody ? 10_000 : 0);
         const key = client(req);
+        if (path === 'school-registration') {
+          res.setHeader('Cache-Control', 'private, no-store');
+          throttle(`school-registration:${key}`, 120, 3600000);
+          const school = registrationSchool(body?.schoolCode);
+          send(res, { name: school.name }); return;
+        }
+        if (path === 'school-move' || path === 'school-move/cancel') {
+          res.setHeader('Cache-Control', 'private, no-store');
+          const user = await authenticated(req, true);
+          if (!user) throw fail('请先登录。', 401);
+          const cancel = path === 'school-move/cancel';
+          if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== (cancel ? 0 : 1))
+            throw fail('学校变更申请格式无效。');
+          if (!cancel && (!Object.hasOwn(body, 'to') || (body.to !== null && (typeof body.to !== 'string' || !body.to.trim()))))
+            throw fail('请选择要转入的学校，或申请解除学校归属。');
+          throttle(`school-move:${user.id}`, 30, 3600000);
+          const service = schoolService();
+          if (cancel) service.cancelMove(user.id);
+          else service.requestMove(user.id, body.to);
+          send(res, service.studentInfo(user.id)); return;
+        }
         if (path === 'login-challenge/verify') {
           if (!loginVerification) throw fail('登录验证未启用。', 403);
           res.setHeader('Cache-Control', 'private, no-store');
@@ -267,6 +311,7 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
           if (!emailReady) throw fail('邮箱验证服务尚未配置，暂时不能注册。', 503);
           throttle(`register:${key}`, 30, 3600000);
           const email = cleanEmail(body.email), name = nickname(body.nickname), number = phone(body.phone), pass = password(body.password);
+          const school = Object.hasOwn(body, 'schoolCode') ? registrationSchool(body.schoolCode) : null;
           const inviterId = Object.hasOwn(body, 'inviteCode') ? invitations?.resolveCode(body.inviteCode) : null;
           if (Object.hasOwn(body, 'inviteCode') && !inviterId) throw fail('邀请链接已失效，请重新获取，或移除邀请信息后继续普通注册。');
           verificationMailLimit(email, key);
@@ -274,7 +319,8 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
           let requestId = randomUUID();
           if (existing && existing._verified !== true) await payload.delete({ collection: 'readers', id: existing.id });
           if ((!existing || existing._verified !== true) && !await ownerEmail(email)) {
-            const pending = workflow.putRegistration({ email, nickname: name, phone: number, password: pass, inviterId, invitationBound: Boolean(inviterId) });
+            const pending = workflow.putRegistration({ email, nickname: name, phone: number, password: pass, inviterId, invitationBound: Boolean(inviterId),
+              schoolId: school?.id, schoolCode: school?.code });
             requestId = pending.id;
             try { await sendVerification(email, pending.code); }
             catch (error) { workflow.removeRegistration(pending.id); throw error; }
@@ -294,12 +340,25 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
               if (pending.invitationBound && !invitations) throw fail('邀请服务暂不可用，请稍后重新验证。', 503);
               const invitation = invitations?.registrationFields(pending.inviterId, pending.invitationBound);
               invitationUnavailable = Boolean(pending.invitationBound && !invitation?.invited_by);
-              const user = await payload.create({ collection: 'readers', data: {
-                email: pending.email, password: pending.password, nickname: nickname(pending.nickname),
-                phone: pending.phone, disabled: false, _verified: true, ...invitation,
-              }, disableVerificationEmail: true });
-              try { uidStore.assignRandom(user.id); }
-              catch (error) { await payload.delete({ collection: 'readers', id: user.id }); throw error; }
+              // The reader INSERT trigger consumes this server-assigned UUID
+              // and binds the school in the same SQLite statement.
+              const school = pendingSchool(pending);
+              const id = school ? randomUUID() : null;
+              if (id && school) schoolService().reserveRegistration(id, school.code, school.id);
+              try {
+                const user = await payload.create({ collection: 'readers', data: {
+                  ...(id ? { id } : {}), email: pending.email, password: pending.password, nickname: nickname(pending.nickname),
+                  phone: pending.phone, disabled: false, _verified: true, ...invitation,
+                }, disableVerificationEmail: true });
+                try {
+                  if (school && (id !== user.id || schoolService().studentInfo(id)?.school.id !== school.id))
+                    throw fail('学校归属登记失败，请稍后重新验证。', 503);
+                  uidStore.assignRandom(user.id);
+                } catch (error) { await payload.delete({ collection: 'readers', id: user.id }); throw error; }
+              } catch (error) {
+                if (id) schoolService().cancelRegistration(id);
+                throw error;
+              }
               workflow.removeRegistration(pending.id);
               return;
             }
@@ -316,6 +375,7 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
           const pending = workflow.registrationByEmail(email);
           let requestId = randomUUID();
           if (!user && pending && pending.id === body.requestId) {
+            pendingSchool(pending);
             const renewed = workflow.putRegistration(pending);
             requestId = renewed.id;
             try { await sendVerification(email, renewed.code); }
@@ -346,16 +406,17 @@ export function createReaderService({ payload, siteOrigin, directory, emailReady
             await revokeIssuedSession(issuedToken);
             throw fail('账号无法登录。', 403);
           }
-          if (loginLedger) {
-            try { loginLedger.record({ actorType: 'reader', actorId: String(result.user.id), email, address: clientAddress(req), userAgent: req.headers['user-agent'] }); }
-            catch (error) {
-              await revokeIssuedSession(issuedToken);
-              throw error;
-            }
+          let student = false;
+          try {
+            student = Boolean(schools?.studentInfo(String(result.user.id)));
+            loginLedger?.record({ actorType: 'reader', actorId: String(result.user.id), email, address: clientAddress(req), userAgent: req.headers['user-agent'] });
+          } catch (error) {
+            await revokeIssuedSession(issuedToken);
+            throw error;
           }
           const identity = dto(result.user as ReaderUser);
           res.setHeader('Set-Cookie', cookie(issuedToken));
-          send(res, identity); return;
+          send(res, student ? { ...identity, student: true } : identity); return;
         }
         if (path === 'logout') {
           const user = await authenticated(req);

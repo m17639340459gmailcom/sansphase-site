@@ -198,6 +198,16 @@
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .profileDetails { min-width: 0; overflow-wrap: anywhere; }
 .profileDetails h2 { font-weight: 650; }
+.school {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 0.625rem;
+  overflow-wrap: anywhere;
+  border-block: 1px solid var(--line);
+  padding-block: 0.75rem;
+}
+.school .form, .school .field { min-width: 0; }
 .profileEditor summary { cursor: pointer; font-size: 0.875rem; font-weight: 600; }
 .profileEditor > * + * { margin-block-start: 0.625rem; }
 .membership { display: grid; gap: 0.25rem; font-size: 0.875rem; }

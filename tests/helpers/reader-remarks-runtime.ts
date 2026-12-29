@@ -8,6 +8,7 @@ import { getPayload } from 'payload';
 import sharp from 'sharp';
 import { makePayloadConfig } from '../../server/payload/config.ts';
 import { migrateReaderAccounts } from '../../server/payload/reader-migration.ts';
+import { prepareSchools } from '../../server/school-service.ts';
 
 const [mode, directory, sourceRoot] = process.argv.slice(2);
 assert.ok(['seed', 'missing-column', 'new', 'rollback', 'return'].includes(mode));
@@ -66,6 +67,7 @@ async function seed() {
   }
   await writeFile(resolve(data, 'migration-complete.json'), JSON.stringify({ provider: 'payload' }));
   await migrateReaderAccounts(data);
+  prepareSchools(data);
   const db = new DatabaseSync(resolve(data, 'content.db'));
   try {
     db.exec('ALTER TABLE readers DROP COLUMN admin_remark');

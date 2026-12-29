@@ -11,6 +11,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { getPayload } from 'payload';
 import { makePayloadConfig } from '../server/payload/config.ts';
 import { migrateReaderAccounts } from '../server/payload/reader-migration.ts';
+import { prepareSchools } from '../server/school-service.ts';
 import { migrateCommunity } from '../server/payload/community-migration.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { buildAdminConsole } from '../scripts/build-admin-console.ts';
@@ -115,6 +116,7 @@ test('production entry starts with an isolated restored database and exposes onl
     await payload.destroy();payload.db.client.close();payload=null;
     await writeFile(resolve(dataDirectory,'migration-complete.json'),JSON.stringify({provider:'payload'}));
     await migrateReaderAccounts(dataDirectory);
+    prepareSchools(dataDirectory);
     await migrateCommunity(dataDirectory);
     const config=resolve(directory,'private.json');await writeFile(config,JSON.stringify(settings),{mode:0o600});
     const socket=createServer();await new Promise(resolve=>socket.listen(0,'127.0.0.1',resolve));

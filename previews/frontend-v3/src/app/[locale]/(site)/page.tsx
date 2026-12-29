@@ -17,7 +17,8 @@ import { WhatIDo } from "@/components/home/what-i-do";
 import { articles } from "@/data/sansphase";
 import { localizedPath, siteOrigin } from "@/i18n/paths";
 import { summarizeHomeTopics } from "@/lib/home-journal";
-import { getSiteArticleIndex } from "@/lib/sansphase-blog";
+import { getSiteArticleIndex, publicationRequest } from "@/lib/sansphase-blog";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { isPublishedSiteOrigin, siteBackendOrigin } from "@/lib/site-backend";
 import { loadSitePublishingData } from "@/lib/site-publishing-data";
 import { publicationToday } from "@/lib/site-publishing-model";
@@ -64,10 +65,12 @@ async function HomePublishing({ locale }: { locale: string }) {
   const origin = siteBackendOrigin();
   const now = new Date();
   const today = publicationToday(now);
+  const blocked = await getSchoolPages();
+  const request = origin ? await publicationRequest(origin) : undefined;
   const [posts, publishing] = origin
     ? await Promise.all([
         getSiteArticleIndex(origin, locale).catch(() => null),
-        loadSitePublishingData({ siteOrigin: origin, linkOrigin: siteOrigin, includeFeatured: true, now }),
+        loadSitePublishingData({ siteOrigin: origin, linkOrigin: siteOrigin, includeFeatured: true, now, request }),
       ])
     : [undefined, undefined];
   const publicPosts = posts?.filter(({ date }) => date <= today) ?? posts;
@@ -75,18 +78,18 @@ async function HomePublishing({ locale }: { locale: string }) {
     ? { other: "Other topics", noCategory: "Uncategorized", resources: "Resource Center" }
     : { other: "其他主题", noCategory: "未分类", resources: "资源中心" };
   const resourceCount = publishing?.resourceReadingTotal;
-  const resourceTopic = resourceCount == null ? undefined : { name: topicLabels.resources, count: resourceCount };
+  const resourceTopic = resourceCount == null || blocked.has("resources") ? undefined : { name: topicLabels.resources, count: resourceCount };
   const topics = publicPosts ? summarizeHomeTopics(publicPosts, topicLabels, resourceTopic) : publicPosts;
   return (
     <>
       <TechMarquee />
       <WhatIDo featured={publishing?.featured} />
-      <FeaturedProjects posts={publicPosts} />
+      {!blocked.has("about") && <FeaturedProjects posts={publicPosts} />}
       <Facts selectedCount={publicPosts === null ? null : publicPosts?.slice(0, 4).length} topicCount={topics === null ? null : topics?.topicCount} />
       <PublishingPanel posts={publicPosts} />
       <SitePublishingPanel data={publishing} today={today} />
-      <ReadingTopics topics={origin && resourceCount == null ? null : topics} />
-      <LatestPosts posts={publicPosts} />
+      {!blocked.has("about") && <ReadingTopics topics={origin && resourceCount == null ? null : topics} />}
+      {!blocked.has("about") && <LatestPosts posts={publicPosts} />}
       <LearningSpotlight connected={Boolean(origin)} />
       <HomeIntroReady />
     </>

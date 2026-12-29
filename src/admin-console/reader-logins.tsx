@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDataProvider } from "react-admin";
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import type { AdminConsoleDataProvider } from "./data-provider.ts";
 import type { AdminReaderLogin } from "./types.ts";
+
+const visibleLoginCount = 5;
 
 type History =
   | { state: "loading" }
@@ -19,6 +21,27 @@ export function ReaderLogins({
   const provider = useDataProvider<AdminConsoleDataProvider>();
   const [history, setHistory] = useState<History>({ state: "loading" });
   const [retry, setRetry] = useState(0);
+  const listRef = useRef<HTMLOListElement>(null);
+  const scrollable =
+    history.state === "ready" && history.events.length > visibleLoginCount;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || !scrollable) return;
+    // IPs and browser descriptions wrap at different widths. Measure actual rows.
+    const rows = Array.from(list.children).slice(0, visibleLoginCount);
+    const fitRows = () => {
+      const top = rows[0].getBoundingClientRect().top;
+      const bottom = rows[visibleLoginCount - 1].getBoundingClientRect().bottom;
+      list.style.maxHeight = `${bottom - top}px`;
+    };
+    fitRows();
+    const observer = new ResizeObserver(fitRows);
+    rows.forEach((row) => observer.observe(row));
+    return () => {
+      observer.disconnect();
+      list.style.removeProperty("max-height");
+    };
+  }, [scrollable, history]);
   useEffect(() => {
     const controller = new AbortController();
     setHistory({ state: "loading" });
@@ -66,7 +89,22 @@ export function ReaderLogins({
           尚无成功登录记录
         </Typography>
       ) : (
-        <Stack component="ol" gap={1.5} sx={{ p: 0, m: 0, listStyle: "none" }}>
+        <Stack
+          component="ol"
+          ref={listRef}
+          aria-labelledby="reader-logins-title"
+          tabIndex={scrollable ? 0 : undefined}
+          gap={1.5}
+          sx={{
+            p: 0,
+            m: 0,
+            listStyle: "none",
+            overflowY: "auto",
+            scrollbarWidth: "none",
+            "&::-webkit-scrollbar": { display: "none" },
+            "& > li": { flexShrink: 0 },
+          }}
+        >
           {history.events.map((event) => (
             <Box component="li" key={event.id}>
               <Stack

@@ -21,6 +21,7 @@ import { bookChapterCount } from './book-delivery.ts';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { createPayloadStore } from './payload/store.ts';
 import type { LoginVerification } from './login-verification.ts';
+import type { SchoolService, SchoolCatalog } from './school-service.ts';
 
 type ContentKind = 'articles' | 'works' | 'resources' | 'software' | 'resource-center' | 'announcements';
 type ContentRow = {
@@ -32,7 +33,8 @@ type ContentRow = {
 type AuthorInput = Record<string, unknown>;
 type ValidatedContent = { title: string; summary: string; body?: string; attachments?: string[]; [key: string]: unknown };
 type LoginLedger = { record: (entry: { actorType: 'owner'; actorId: string; email: string; address: ReturnType<typeof clientAddress>; userAgent: string | undefined }) => unknown };
-type AuthorOptions = { url: string; authorId: string; siteOrigin?: string; store: ReturnType<typeof createPayloadStore>; loginLedger?: LoginLedger; loginVerification?: LoginVerification };
+type AuthorOptions = { url: string; authorId: string; siteOrigin?: string; store: ReturnType<typeof createPayloadStore>; loginLedger?: LoginLedger; loginVerification?: LoginVerification;
+  schools?: SchoolService; schoolCatalog?: () => Promise<SchoolCatalog> };
 const errorStatus = (error: unknown): number | undefined => error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const cookieName = "sansphase_author_session";
@@ -158,6 +160,7 @@ export function createAuthorService({
   store,
   loginLedger,
   loginVerification,
+  schools, schoolCatalog,
 }: AuthorOptions) {
   const cms = new URL(url).origin;
   const session = (req: IncomingMessage) =>
@@ -408,7 +411,10 @@ export function createAuthorService({
             create: (values.attachments || []).map((id) => ({ directus_files_id: id })),
           }
         : (values.attachments || []).map((id) => ({ directus_files_id: id }));
+    const setScope = action === 'publish' && kind !== 'announcements' && schools;
+    const blocks = setScope ? setScope.publication(body) : null;
     const saved = await store.save(spec.collection, id, payload, token);
+    if (setScope) setScope.assignPublication(String(saved.id),spec.collection,String(saved.updatedAt),blocks);
     return rowForEditor(await getItem(kind, String(saved.id), token));
   }
   return {
@@ -473,6 +479,24 @@ export function createAuthorService({
           return;
         }
         await authorize(token);
+        if (parts[0] === 'schools' && schools) {
+          res.setHeader('Cache-Control','private, no-store');
+          const catalog = async () => {
+            if (!schoolCatalog) throw fail('社区清单暂不可用。',503);
+            return schoolCatalog();
+          };
+          if (parts.length===2 && parts[1]==='community' && req.method==='GET') {
+            send(await catalog()); return;
+          }
+          if (parts.length===1 && req.method==='GET') { send(schools.adminState()); return; }
+          if (parts.length===1 && req.method==='POST') {
+            const input=await json(req);
+            if(!input || typeof input!=='object' || Array.isArray(input))throw fail('请求格式无效。');
+            const inventory=input.action==='community'?await catalog():undefined;
+            send(await serializeCatalogueWrite(async()=>schools.command(input,inventory)));return;
+          }
+          throw fail('学校操作不存在。',404);
+        }
         if (parts[0] === "logout" && req.method === "POST") {
           await store.logout(token);
           res.setHeader("Set-Cookie", cookieHeader(""));
@@ -641,7 +665,7 @@ export function createAuthorService({
           ) {
             const input = await json(req);
             const write = () => save(kind, id, input, token);
-            send(await (kind === bookKind ? serializeCatalogueWrite(write) : write()));
+            send(await (kind === bookKind || schools && input.action==='publish' ? serializeCatalogueWrite(write) : write()));
             return;
           }
         }

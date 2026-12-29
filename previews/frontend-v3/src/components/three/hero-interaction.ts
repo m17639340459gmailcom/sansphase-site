@@ -19,7 +19,7 @@ export type HeroSimulationMode = "gpgpu" | "shader" | "static";
 
 /** Written by the scene every rendered frame; read it from rAF, never from React state. */
 export type HeroTelemetry = {
-  /** Shader/phase ID of the current (or incoming) shape: 1 database, 2 network, 3 lattice. */
+  /** Shader/phase ID of the current (or incoming) shape: 1 database, 2 network, 3 lattice, 4 NCWU crest. */
   phase: number;
   /** 0..1 progress of the current morph; 1 when settled. */
   morphProgress: number;

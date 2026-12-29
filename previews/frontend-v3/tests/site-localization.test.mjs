@@ -72,7 +72,7 @@ for (const [locale, catalog] of Object.entries(messages)) {
     assert.ok(t.has("next"), `${locale} is missing Home.particles.next`);
     assert.deepEqual(argumentsIn(parse(catalog.Home.particles.next)), ["shape"]);
 
-    for (const phase of ["monogram", "database", "network", "lattice"]) {
+    for (const phase of ["monogram", "database", "network", "lattice", "ncwu"]) {
       assert.ok(t.has(phase), `${locale} is missing Home.particles.${phase}`);
       const shapeName = t(phase);
       const label = t("next", { shape: shapeName });

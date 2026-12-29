@@ -10,6 +10,7 @@ import { assertPayloadAuthSchemaReady } from './auth-security-migration.ts';
 import { createPayloadStore } from "./store.ts";
 import { createAuthorService } from "../author-service.ts";
 import { createReaderService } from '../reader-service.ts';
+import { createSchoolService, prepareSchools, type SchoolCatalog } from '../school-service.ts';
 import {createReaderAdminService} from '../reader-admin-service.ts';
 import { createContentService } from "../content-service.ts";
 import {createPublicationRevision} from './publication-revision.ts';
@@ -74,6 +75,8 @@ export async function createPayloadRuntime(
   if (settings.push !== true) assertReaderAdminRemarksReady(settings.directory);
   if (settings.push !== true) assertVipBookSchemaReady(settings.directory);
   const payload = await getPayload({ config: makePayloadConfig(settings) });
+  if (settings.push===true) prepareSchools(settings.directory);
+  const schools=createSchoolService(settings.directory);
   const loginLedger = createLoginLedger(settings.directory);
   const uidStore = createReaderUidStore(settings.directory);
   const workflow = createReaderWorkflow(settings.directory, settings.secret);
@@ -84,9 +87,10 @@ export async function createPayloadRuntime(
   const store = createPayloadStore(payload, { ...settings, mediaRetention });
   const publicationRevision=createPublicationRevision(settings.directory);
   const options = { ...settings, url: settings.sourceURL, store, loginLedger, loginVerification };
-  const authorService=createAuthorService(options);
+  const catalogClient=bridgeSettings ? createIdentityClient({origin:bridgeSettings.communityOrigin,secret:bridgeSettings.bridgeSecret,path:'/api/community-identity/decorations'}):null;
+  const authorService=createAuthorService({...options,schools,schoolCatalog:catalogClient?()=>catalogClient.request<SchoolCatalog>('school-catalog',{}):undefined});
   const frames = bridgeSettings ? createCommunityFrameClient({ origin: bridgeSettings.communityOrigin, secret: bridgeSettings.bridgeSecret }) : undefined;
-  const readerService=createReaderService({payload,siteOrigin:settings.siteOrigin,directory:settings.directory,emailReady:smtpConfigured(settings.smtp),authorService,loginLedger,uidStore,workflow,profileCommands,frames,ownerReaderId,loginVerification,invitations});
+  const readerService=createReaderService({payload,siteOrigin:settings.siteOrigin,directory:settings.directory,emailReady:smtpConfigured(settings.smtp),authorService,loginLedger,uidStore,workflow,profileCommands,frames,ownerReaderId,loginVerification,invitations,schools});
   const community = createCommunityRuntime({
     payload, directory: settings.directory, siteOrigin: settings.siteOrigin, authorId: settings.authorId, uidStore,
     queueFile: workflow.queueFile,
@@ -133,6 +137,7 @@ export async function createPayloadRuntime(
     directory: settings.directory, siteOrigin: settings.siteOrigin, communityOrigin: bridgeSettings.communityOrigin,
     ownerId: settings.authorId, secret: bridgeSettings.bridgeSecret, stateEncryptionKey: bridgeSettings.stateEncryptionKey,
     readerIdentity: readerService.identityStrict, ownerIdentity: req => authorService.identityStrict(req),
+    communityBlocks:schools.communityBlocks,
     ownerReaderIdentity: readerService.ownerReaderIdentity,
     profiles: profileCommands,
     invitations,
@@ -168,6 +173,7 @@ export async function createPayloadRuntime(
     settings,
     siteOrigin: settings.siteOrigin,
     contentService: createContentService({...options,revision:publicationRevision.read}),
+    schools,
     authorService,
     readerService,
     invitationEligible: (code: string) => Boolean(invitations.resolveCode(code)),
@@ -181,6 +187,7 @@ export async function createPayloadRuntime(
     healthCheck:async()=>{await payload.find({collection:'site_profile',limit:1,depth:0});},
     close: async () => {
       publicationRevision.close();
+      schools.close();
       await readerRetention.close();
       identityAuthority?.close();
       community.close();

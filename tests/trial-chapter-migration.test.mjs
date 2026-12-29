@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { migrateReaderAccounts } from '../server/payload/reader-migration.ts';
+import { prepareSchools } from '../server/school-service.ts';
 import { migrateVipBooks } from '../server/payload/vip-book-migration.ts';
 
 test('VIP trial migration adds numeric fields to current and version tables without changing legacy books', async (t) => {
@@ -68,6 +69,7 @@ test('production startup requires VIP trial columns in both current and version 
     }`, 'test');
   await writeFile(join(directory, 'migration-complete.json'), JSON.stringify({ provider: 'payload' }));
   await migrateReaderAccounts(directory);
+  prepareSchools(directory);
 
   const checkRuntime = `import assert from "node:assert/strict";
     import { createPayloadRuntime } from "./server/payload/runtime.ts";

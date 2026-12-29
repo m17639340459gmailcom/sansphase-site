@@ -16,7 +16,7 @@ import { usePrefersReducedMotion } from "@/components/fx/hooks";
 import { SplitText } from "@/components/fx/split-text";
 import { TerminalPath } from "@/components/fx/terminal-path";
 import { ButtonLink } from "@/components/ui/button";
-import { v3NavItems } from "@/data/nav";
+import type { v3NavItems } from "@/data/nav";
 import { sansphaseLinks } from "@/data/sansphase";
 import { cn } from "@/lib/utils";
 import { LocalClock } from "./local-clock";
@@ -30,6 +30,7 @@ import styles from "./mobile-menu.module.css";
 export type MenuOrigin = { x: number; y: number; r: number };
 
 type MobileMenuProps = {
+  items: (typeof v3NavItems)[number][];
   id: string;
   open: boolean;
   origin: MenuOrigin;
@@ -46,7 +47,7 @@ export function MobileMenu({ open, ...panel }: MobileMenuProps) {
 }
 
 /** Full-screen menu that grows out of the toggle as a circle and folds back into it on close. */
-function MenuPanel({ id, origin, pathname, showCta, menuRef, onClose }: Omit<MobileMenuProps, "open">) {
+function MenuPanel({ id, items, origin, pathname, showCta, menuRef, onClose }: Omit<MobileMenuProps, "open">) {
   const selectPage = useNavPageScroll();
   const t = useTranslations("Nav");
   const tFx = useTranslations("FX.nav");
@@ -98,8 +99,8 @@ function MenuPanel({ id, origin, pathname, showCta, menuRef, onClose }: Omit<Mob
       </div>
 
       <nav aria-label={t("menu")} className={styles.list}>
-        <ul style={{ "--rows": v3NavItems.length } as CSSProperties}>
-          {v3NavItems.map((item, i) => {
+        <ul style={{ "--rows": items.length } as CSSProperties}>
+          {items.map((item, i) => {
             const active = isActive(pathname, item.href);
             return (
               <li key={item.key} className={styles.item} style={{ "--row": i } as CSSProperties}>

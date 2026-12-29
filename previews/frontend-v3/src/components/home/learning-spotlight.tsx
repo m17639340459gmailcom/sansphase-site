@@ -1,6 +1,8 @@
 import { BookOpen, LibraryBig, PanelsTopLeft } from "lucide-react";
 import type { CSSProperties } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
+import { getSchoolPages } from "@/components/layout/school-pages";
+import { schoolLinkVisible } from "@/components/layout/school-navigation";
 import { BorderBeam } from "@/components/fx/border-beam";
 import { ScrambleText } from "@/components/fx/scramble-text";
 import { SplitText } from "@/components/fx/split-text";
@@ -13,7 +15,7 @@ import { localize, sansphaseLinks } from "@/data/sansphase";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 
-const sections = [
+const learningSections = [
   {
     icon: LibraryBig,
     title: { zh: "资源中心", en: "Resource center" },
@@ -29,14 +31,16 @@ const sections = [
 ] as const;
 
 export async function LearningSpotlight({ connected = false }: { connected?: boolean }) {
-  const [locale, cursor] = await Promise.all([getLocale(), getTranslations("FX.common.cursor")]);
+  const [locale, cursor, blocked] = await Promise.all([getLocale(), getTranslations("FX.common.cursor"), getSchoolPages()]);
   const en = locale === "en";
+  const sections = learningSections.filter(({ href }) => schoolLinkVisible(blocked, href));
+  if (!sections.length) return null;
 
   return (
     <section className="container-x section-space border-t border-line">
       <div className="flex flex-col justify-between gap-7 md:flex-row md:items-end">
         <SectionHeading eyebrow={en ? "RESOURCES" : "学习与阅读"} title={en ? "Read at" : "挑一本书，"} accent={en ? "your own pace." : "按你的节奏读。"} />
-        <ButtonLink href={sansphaseLinks.resources} prefetch={false} variant="secondary" arrow>{en ? "Browse resources" : "浏览资源中心"}</ButtonLink>
+        {!blocked.has("resources") && <ButtonLink href={sansphaseLinks.resources} prefetch={false} variant="secondary" arrow>{en ? "Browse resources" : "浏览资源中心"}</ButtonLink>}
       </div>
       <FxTrigger
         as="article"
@@ -49,9 +53,9 @@ export async function LearningSpotlight({ connected = false }: { connected?: boo
             <BookOpen className="h-3.5 w-3.5" aria-hidden />
             <span>SANSPHASE</span>
           </p>
-          <SplitText as="h3" text={en ? "Books, guides and tools" : "书籍、指南与工具"} delay={0.1} className="mt-4 text-2xl font-semibold tracking-tight" />
+          <SplitText as="h3" text={sections.length === 1 ? localize(sections[0].title, locale) : en ? "Books, guides and tools" : "书籍、指南与工具"} delay={0.1} className="mt-4 text-2xl font-semibold tracking-tight" />
           <p className="mt-3 max-w-xl text-sm leading-8 text-muted">
-            {en ? "Explore the books and guides in the resource center, or find software for the task at hand." : "在资源中心读书、查阅实用指南，也可以找一款适合手头任务的软件。"}
+            {sections.length === 1 ? localize(sections[0].detail, locale) : en ? "Explore the books and guides in the resource center, or find software for the task at hand." : "在资源中心读书、查阅实用指南，也可以找一款适合手头任务的软件。"}
           </p>
         </div>
         <div className="border-t border-line p-6 sm:p-8 lg:border-t-0 lg:border-l">

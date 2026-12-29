@@ -25,8 +25,8 @@ const FRAME = 0.05;
 const ACTIVE = { active: true, reduced: false };
 const INACTIVE = { active: false, reduced: false };
 const REDUCED = { active: true, reduced: true };
-// Shader IDs: 0 monogram (reserved, removed from playback), 1 database, 2 network, 3 lattice.
-const OWNER_ORDER = [2, 1, 3];
+// Network, database, lattice, NCWU crest. The monogram (0) stays reserved.
+const OWNER_ORDER = [2, 1, 3, 4];
 
 function runFrames(cycle, count, options = ACTIVE) {
   const transitions = [];
@@ -66,7 +66,8 @@ test("autoplay starts at the network and repeats the owner's order for eight rou
   assert.equal(cycle.from, 2);
 
   const seen = [cycle.to];
-  for (let transition = 0; transition < 24; transition += 1) {
+  const transitions = OWNER_ORDER.length * 8;
+  for (let transition = 0; transition < transitions; transition += 1) {
     const previous = cycle.to;
     const { next } = nextTransition(cycle);
     seen.push(next);
@@ -75,7 +76,7 @@ test("autoplay starts at the network and repeats the owner's order for eight rou
     assert.equal(cycle.elapsed, 0);
   }
 
-  assert.deepEqual(seen, Array.from({ length: 25 }, (_, index) => OWNER_ORDER[index % 3]));
+  assert.deepEqual(seen, Array.from({ length: transitions + 1 }, (_, index) => OWNER_ORDER[index % OWNER_ORDER.length]));
   assert.ok(!seen.includes(0), "the monogram never plays");
 });
 
@@ -203,6 +204,7 @@ test("a click advances during a hold and autoplay continues with a full morph an
   const resumed = nextTransition(cycle);
   assert.equal(resumed.next, 3);
   assert.ok(Math.abs(resumed.frames * FRAME - (MORPH_DURATION + HOLD)) <= FRAME);
+  assert.equal(nextTransition(cycle).next, 4);
   assert.equal(nextTransition(cycle).next, 2);
 });
 
@@ -223,7 +225,7 @@ test("clicks during a morph merge into one queued transition without interruptin
   assert.equal(cycle.elapsed, 0);
   assert.equal(cycle.pending, false);
   const resumed = nextTransition(cycle);
-  assert.equal(resumed.next, 2);
+  assert.equal(resumed.next, 4);
   assert.ok(Math.abs(resumed.frames * FRAME - (MORPH_DURATION + HOLD)) <= FRAME);
 });
 
@@ -252,7 +254,7 @@ test("offscreen frames preserve a queued click until rendering resumes", () => {
 
 test("reduced motion allows immediate manual changes and restores autoplay from the selected shape", () => {
   const cycle = createHeroCycle(true);
-  for (const expected of [3, 2]) {
+  for (const expected of [3, 4, 2]) {
     requestNext(cycle);
     assert.equal(stepHeroCycle(cycle, FRAME, REDUCED), expected);
     assert.equal(cycle.from, expected);

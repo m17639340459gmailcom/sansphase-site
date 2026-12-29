@@ -13,6 +13,8 @@ import { BackToTop } from "./back-to-top";
 import { FooterWordmark } from "./footer-wordmark";
 import { LocalClock } from "./local-clock";
 import { pad } from "./nav-utils";
+import { getSchoolPages } from "./school-pages";
+import { schoolLinkVisible } from "./school-navigation";
 import styles from "./footer.module.css";
 
 function Eyebrow({ text }: { text: string }) {
@@ -25,6 +27,7 @@ function Eyebrow({ text }: { text: string }) {
 }
 
 export async function Footer() {
+  const blocked = await getSchoolPages();
   const t = await getTranslations("Footer");
   const tNav = await getTranslations("Nav");
   const tCommon = await getTranslations("Common");
@@ -36,7 +39,7 @@ export async function Footer() {
   return (
     <SpotlightGroup as="footer" className="relative mt-16 border-t border-line bg-bg-elevated/50 sm:mt-20">
       <div className="container-x">
-        <ContactBanner />
+        {!blocked.has("contact") && <ContactBanner />}
 
         <div className="grid gap-x-10 gap-y-8 border-t border-line py-10 sm:grid-cols-2 lg:grid-cols-12">
           {/* Brand */}
@@ -61,7 +64,7 @@ export async function Footer() {
           <Reveal delay={0.08} className="lg:col-span-3">
             <Eyebrow text={t("navigate")} />
             <ul className="grid grid-cols-2 gap-x-6 gap-y-3 pointer-coarse:gap-y-0">
-              {v3NavItems.map((item, i) => (
+              {v3NavItems.filter(({ href }) => schoolLinkVisible(blocked, href)).map((item, i) => (
                 <li key={item.key}>
                   <Link href={item.href} prefetch={item.key === "resources" ? false : undefined} className={cn(linkClass, "inline-flex items-baseline gap-2.5 pointer-coarse:items-center")}>
                     <span
@@ -84,7 +87,7 @@ export async function Footer() {
               {[
                 { href: sansphaseLinks.contact, label: tNav("contact"), Icon: Mail },
                 { href: sansphaseLinks.community, label: tNav("community"), Icon: MessagesSquare },
-              ].map(({ href, label, Icon }) => (
+              ].filter(({ href }) => schoolLinkVisible(blocked, href)).map(({ href, label, Icon }) => (
                 <li key={href}>
                   <Link
                     href={href}

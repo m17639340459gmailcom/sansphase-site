@@ -9,12 +9,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   mkdir,
   mkdtemp,
+  readFile,
   realpath,
   rm,
 } from "node:fs/promises";
 import { basename, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { build } from "esbuild";
 import { buildAdminConsole } from "./build-admin-console.ts";
 import { getPayload, type Payload } from "payload";
 import type { SQLiteAdapter } from "@payloadcms/db-sqlite";
@@ -128,7 +130,9 @@ export async function createAdminConsolePreview({
   deliveryVerification,
   redesign = false,
   v3Integrated = false,
-}: { port?: number; buildAssets?: boolean; deliveryVerification?: DeliveryVerification; redesign?: boolean; v3Integrated?: boolean } = {}) {
+  schools = false,
+}: { port?: number; buildAssets?: boolean; deliveryVerification?: DeliveryVerification; redesign?: boolean; v3Integrated?: boolean; schools?: boolean } = {}) {
+  if (schools && (!redesign || deliveryVerification || v3Integrated)) throw Error("Schools are available only in the isolated local demo.");
   if ((redesign && !buildAssets) || (redesign && deliveryVerification && !v3Integrated) || (v3Integrated && (!redesign || !deliveryVerification)))
     throw Error("The V3 integration requires a redesigned local preview and a private slider service.");
   await mkdir(localRoot, { recursive: true });
@@ -142,6 +146,7 @@ export async function createAdminConsolePreview({
       buildAssets ? "1" : "0",
       redesign ? "1" : "0",
       v3Integrated ? "1" : "0",
+      schools ? "1" : "0",
     ],
     {
       cwd: repository,
@@ -256,6 +261,7 @@ async function runAdminConsolePreview({
   deliveryVerification,
   redesign,
   v3Integrated,
+  schools,
 }: {
   directory: string;
   port: number;
@@ -263,6 +269,7 @@ async function runAdminConsolePreview({
   deliveryVerification?: DeliveryVerification;
   redesign: boolean;
   v3Integrated: boolean;
+  schools: boolean;
 }) {
   const hostname = v3Integrated ? "localhost" : "127.0.0.1";
   const port = await availablePort(requestedPort, hostname),
@@ -372,6 +379,27 @@ async function runAdminConsolePreview({
       uidStore,
       { includeManagementExamples: redesign },
     );
+    const schoolPreview = schools && redesign && !deliveryVerification && !v3Integrated;
+    const schoolAssets = new Map<string, [string, string]>();
+    if (schoolPreview) {
+      const student = await build({
+        entryPoints: [resolve(repository, "src/admin-console/schools/student.tsx")],
+        write: false, bundle: true, platform: "browser", format: "esm", minify: true,
+        define: { "process.env.NODE_ENV": '"production"' },
+      });
+      schoolAssets.set("/student.js", ["text/javascript", student.outputFiles[0].text]);
+      schoolAssets.set("/register", ["text/html", '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>学校注册 · 本地演示</title><div id="root"></div><script type="module" src="/student.js"></script></html>']);
+      // Use the existing demo login with its synthetic owner; never skip the session check.
+      schoolAssets.set("/preview-schools", ["text/html", loginHtml.replace("/preview-login.js","/preview-schools.js")]);
+      schoolAssets.set("/preview-schools.js", ["text/javascript", loginJs("/admin-console/#/schools").replace("location.assign(", "location.replace(") + "document.getElementById('login').requestSubmit();"]);
+      for (const [index, id] of fixtures.readers.entries()) {
+        for (let row = 0; row < 9; row++) {
+          loginLedger.record({actorType:"reader", actorId:id, email:"local-reader@example.test",
+            address:{ip:`192.0.2.${index*9+row+1}`,peerIp:"127.0.0.1",source:"local-proxy"},
+            userAgent:row%2?"Chrome · Windows":"Safari · iOS"});
+        }
+      }
+    }
     const store = createPayloadStore(payload, {
       directory: dataDirectory,
       authorId: fixtures.ownerId,
@@ -429,6 +457,19 @@ async function runAdminConsolePreview({
           return;
         }
         const url = new URL(req.url || "/", origin);
+        if (schoolPreview && ["GET","HEAD"].includes(req.method || "")) {
+          if (url.pathname === "/preview-schools" && await authorService.identity(req)) {
+            res.writeHead(302, { Location: "/admin-console/#/schools" });
+            res.end();
+            return;
+          }
+          const file = schoolAssets.get(/^\/register\/[a-z0-9-]+\/?$/.test(url.pathname) ? "/register" : url.pathname);
+          if (file) {
+            res.writeHead(200, { "Content-Type": file[0] + "; charset=utf-8" });
+            res.end(req.method === "HEAD" ? undefined : file[1]);
+            return;
+          }
+        }
         if (deliveryVerification && !v3Integrated) {
           // Exercise the actual release shell, shared account login/slider and
           // canonical HTTP routes with synthetic data. Do not intercept author
@@ -497,8 +538,14 @@ async function runAdminConsolePreview({
           url.pathname === "/admin-console/index.html"
         ) {
           if (!(await authorService.identity(req))) {
-            res.writeHead(302, { Location: "/preview-login" });
+            res.writeHead(302, { Location: schoolPreview ? "/preview-schools" : "/preview-login" });
             res.end();
+            return;
+          }
+          if (schoolPreview) {
+            const html = await readFile(resolve(publicDirectory,"admin-console/index.html"),"utf8");
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+            res.end(req.method === "HEAD" ? undefined : html.replace("<html ", '<html data-schools="1" '));
             return;
           }
           req.url = "/admin-console/index.html" + url.search;
@@ -571,6 +618,7 @@ if (
         buildAssets: process.argv[5] === "1",
         redesign: process.argv[6] === "1",
         v3Integrated: process.argv[7] === "1",
+        schools: process.argv[8] === "1",
         deliveryVerification: JSON.parse(process.env.SANSPHASE_ADMIN_DELIVERY_VERIFICATION || 'null') || undefined,
       });
       if (stopRequested) await stop();
@@ -597,6 +645,7 @@ if (
     const captcha = deliveryVerification ? await startCaptcha(deliveryVerification) : undefined;
     const preview = await createAdminConsolePreview(v3Integrated
       ? { port: 4315, redesign: true, v3Integrated, deliveryVerification }
+      : process.argv.includes("--schools") ? { port: 4258, redesign: true, schools: true }
       : process.argv.includes("--redesign") ? { port: 4251, redesign: true } : {},
     ).catch(async (error: unknown) => { await captcha?.close(); throw error; });
     console.log(`Admin console preview: ${preview.origin}/preview-login`);

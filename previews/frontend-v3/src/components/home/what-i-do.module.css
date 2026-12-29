@@ -376,6 +376,17 @@
     grid-column: span 2;
   }
 
+  .filtered {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(23rem, auto);
+  }
+
+  .filtered .cell {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
   .wide .artwork {
     object-fit: cover;
     object-position: center;

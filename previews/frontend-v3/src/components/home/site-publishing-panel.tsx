@@ -10,6 +10,7 @@ import { ArrowSwap } from "@/components/home/data/arrow-swap";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Stagger, StaggerItem } from "@/components/ui/reveal";
 import { ResourcePublicationCalendar } from "@/components/home/resource-publication-calendar";
+import { getSchoolPages } from "@/components/layout/school-pages";
 import { localize, sansphaseLinks } from "@/data/sansphase";
 import { Link } from "@/i18n/navigation";
 import { getSitePublishingPreview } from "@/lib/site-publishing";
@@ -21,6 +22,10 @@ const watermark =
   "fx-watermark pointer-events-none absolute -bottom-6 -right-2 text-[7.5rem] text-transparent sm:text-[8.5rem]";
 
 export async function SitePublishingPanel({ data, today }: { data?: SitePublishing; today: string }) {
+  const blocked = await getSchoolPages();
+  const showJournal = !blocked.has("about");
+  const showResources = !blocked.has("resources");
+  if (!showJournal && !showResources) return null;
   const [t, cursor, locale] = await Promise.all([
     getTranslations("Home.sitePublishing"),
     getTranslations("FX.common.cursor"),
@@ -49,7 +54,7 @@ export async function SitePublishingPanel({ data, today }: { data?: SitePublishi
       <Stagger className="mt-10" stagger={0.09}>
         <SpotlightGroup className="grid min-w-0 gap-5 lg:grid-cols-12">
           {/* Profile */}
-          <StaggerItem variant="clip" className="lg:col-span-4">
+          {showJournal && <StaggerItem variant="clip" className="lg:col-span-4">
             <Link
               href={sansphaseLinks.blogIndex}
               data-fx-spot=""
@@ -81,11 +86,13 @@ export async function SitePublishingPanel({ data, today }: { data?: SitePublishi
                 </div>
                 <Globe aria-hidden className="ml-auto size-[22px] shrink-0 text-bg/80 transition-[color,rotate] duration-500 ease-(--fx-ease) group-hover:text-accent motion-safe:group-hover:rotate-[360deg]" />
               </div>
-              <div className="relative grid grid-cols-3 gap-4">
+              <div className={showResources ? "relative grid grid-cols-3 gap-4" : "relative"}>
                 {[
                   { v: noteTotal, l: t("notes") },
-                  { v: totals?.resourceCenter, l: t("resourceCenter") },
-                  { v: totals?.materials, l: t("materials") },
+                  ...(showResources ? [
+                    { v: totals?.resourceCenter, l: t("resourceCenter") },
+                    { v: totals?.materials, l: t("materials") },
+                  ] : []),
                 ].map((s, index) => (
                   <div key={s.l} className="flex flex-col">
                     <span className="font-display text-3xl font-bold tabular-nums">
@@ -105,10 +112,10 @@ export async function SitePublishingPanel({ data, today }: { data?: SitePublishi
                 </span>
               </div>
             </Link>
-          </StaggerItem>
+          </StaggerItem>}
 
           {/* Recent journal entries */}
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-8">
+          {showJournal && <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-8">
             {notes.length ? (
               notes.slice(0, 2).map((note, index) => (
                   <StaggerItem key={note.id} variant="scale" className="min-w-0">
@@ -165,11 +172,11 @@ export async function SitePublishingPanel({ data, today }: { data?: SitePublishi
                 {t(noteTotal === null ? "unavailable" : "noNotes")}
               </div>
             )}
-          </div>
+          </div>}
 
-          <StaggerItem className="min-w-0 lg:col-span-12">
+          {showResources && <StaggerItem className="min-w-0 lg:col-span-12">
             <ResourcePublicationCalendar activity={activity} today={today} connected={connected} />
-          </StaggerItem>
+          </StaggerItem>}
         </SpotlightGroup>
       </Stagger>
     </section>

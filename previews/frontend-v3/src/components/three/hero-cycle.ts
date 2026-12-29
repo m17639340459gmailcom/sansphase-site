@@ -14,9 +14,9 @@ export const RELEASE_SPAN = seconds(RELEASE_ORDER_SPAN + RELEASE_JITTER);
 export const SETTLE_DURATION = 0.35;
 /** Every particle has landed and settled once the whole morph window has elapsed. */
 export const MORPH_DURATION = seconds(RELEASE_SPAN + FLIGHT_DURATION + SETTLE_DURATION);
-// Shader IDs stay fixed: lettering(0), database(1), network(2), lattice(3).
+// Shader IDs stay fixed: lettering(0), database(1), network(2), lattice(3), NCWU crest(4).
 // Monogram/TDX phase removed from playback.
-export const PLAYBACK_ORDER = [2, 1, 3] as const;
+export const PLAYBACK_ORDER = [2, 1, 3, 4] as const;
 export const REDUCED_PHASE = 1;
 const TIME_EPSILON = 1e-9;
 /** Frame deltas are clamped so a stalled tab can never skip through several shapes. */

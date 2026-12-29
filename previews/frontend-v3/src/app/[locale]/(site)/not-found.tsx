@@ -1,4 +1,6 @@
-import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { getSchoolPages } from "@/components/layout/school-pages";
+import { schoolLinkVisible } from "@/components/layout/school-navigation";
 import { SearchSiteButton } from "@/components/contact/search-site-button";
 import { StatusScreen } from "@/components/contact/status-screen";
 import { ButtonLink } from "@/components/ui/button";
@@ -8,10 +10,10 @@ import { Link } from "@/i18n/navigation";
 
 const jumps = v3NavItems.filter(({ key }) => key === "work" || key === "about" || key === "contact");
 
-export default function NotFound() {
-  const t = useTranslations("NotFound");
-  const fx = useTranslations("FX.contact.notFound");
-  const nav = useTranslations("Nav");
+export default async function NotFound() {
+  const [t, fx, nav, blocked] = await Promise.all([
+    getTranslations("NotFound"), getTranslations("FX.contact.notFound"), getTranslations("Nav"), getSchoolPages(),
+  ]);
 
   return (
     <StatusScreen
@@ -30,7 +32,7 @@ export default function NotFound() {
         </Magnetic>
         <nav aria-label={fx("jump")} className="flex flex-wrap items-center gap-x-5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           <span aria-hidden>{fx("jump")}</span>
-          {jumps.map((jump) => (
+          {jumps.filter(({ href }) => schoolLinkVisible(blocked, href)).map((jump) => (
             <Link
               key={jump.key}
               href={jump.href}

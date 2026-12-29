@@ -10,6 +10,7 @@ import {createPublicSnapshotCache} from './public-snapshot.ts';
 import { bookTaxonomy, canonicalBookClassification, readBookLabels } from "./book-taxonomy.ts";
 import { bookTrialChapterCount, bookTrialImageSources } from "./book-delivery.ts";
 import type { createPayloadStore } from './payload/store.ts';
+import type { SchoolAccess } from './school-service.ts';
 
 type ImageSize = { width?: number; height?: number; mime?: string };
 type MediaFile = { id: string; title?: string; filename_download?: string; filesize?: number };
@@ -29,7 +30,7 @@ type PublicRows = [ContentRow[], ProfileRow | null, ContentRow[], ContentRow[], 
 type ContentStore = Pick<ReturnType<typeof createPayloadStore>, 'publicData' | 'preview' | 'readMedia'>;
 type ContentOptions = { url: string; token?: string; fetcher?: typeof fetch; store?: ContentStore; revision?: () => unknown };
 type LibraryKind = 'works' | 'resources' | 'software' | 'resource-center';
-type MediaOptions = { previewId?: string; cookie?: string; download?: boolean; range?: string; width?: number; presentation?: boolean; member?: boolean; vip?: boolean; homeCover?: boolean };
+type MediaOptions = { school?: SchoolAccess | null; previewId?: string; cookie?: string; download?: boolean; range?: string; width?: number; presentation?: boolean; member?: boolean; vip?: boolean; homeCover?: boolean };
 type HomeCard = { id: string; title: string; summary: string; coverSrc?: string };
 export const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -253,8 +254,8 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
           : [],
     ),
   });
-  async function buildSnapshot() {
-    const [articles, profile, announcements, library, nextPublicationAt] = (store
+  async function buildSnapshot(school?:SchoolAccess) {
+    const [allArticles, profile, announcements, allLibrary, nextPublicationAt] = (store
       ? await store.publicData()
       : await Promise.all([
           request<ContentRow[]>(
@@ -289,6 +290,11 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
               }),
           ),
         ])) as PublicRows;
+    // Filter before deriving mobile/desktop cards, counts, book parts and
+    // allowed media. A shared file is readable only via another allowed item.
+    const articles=school?allArticles.filter(x=>!school.pages.includes('about') && school.allowed.has(x.id)):allArticles;
+    const library=school?allLibrary.filter(x=>school.allowed.has(x.id) &&
+      !school.pages.includes(x.kind==='resource-center'?'resources':x.kind||'')):allLibrary;
     const publicMedia = new Set<string>();
     const memberMedia = new Set<string>();
     const vipMedia = new Set<string>();
@@ -318,7 +324,7 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
             background: uuidPattern.test(profile.background || '') ? mediaPath(profile.background, publicMedia, '', 1920) + '&view=content' : '',
             music: cleanMusic(profile.music_settings),
             appearance: cleanAppearance(profile.appearance),
-            socialLinks: (Array.isArray(profile.social_links)
+            socialLinks: school?.pages.includes('contact') ? [] : (Array.isArray(profile.social_links)
               ? profile.social_links
               : []
             )
@@ -378,7 +384,18 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
     return { data: { ...data, bookCategories }, ...summarizeLibrary(library || [], Boolean(store)), media:new Set([...publicMedia,...memberMedia,...vipMedia]), publicMedia,
       memberMedia:new Set([...publicMedia,...memberMedia]), vipMedia, expiresAt:nextPublicationAt ?? Infinity };
   }
-  const snapshot=revision ? createPublicSnapshotCache({load:buildSnapshot,revision}) : buildSnapshot;
+  const publicSnapshot=revision ? createPublicSnapshotCache({load:buildSnapshot,revision}) : buildSnapshot;
+  const schoolSnapshots=new Map<string,{revision:number;read:typeof publicSnapshot}>();
+  function snapshot(school?:SchoolAccess|null){
+    if(!school)return publicSnapshot();
+    if(!revision)return buildSnapshot(school);
+    const previous=schoolSnapshots.get(school.id);
+    if(previous?.revision===school.revision)return previous.read();
+    const read=createPublicSnapshotCache({load:()=>buildSnapshot(school),revision});
+    if(schoolSnapshots.size>=4)schoolSnapshots.delete(schoolSnapshots.keys().next().value!);
+    schoolSnapshots.set(school.id,{read,revision:school.revision});
+    return read();
+  }
   async function preview(id: string, cookies = "", kind='articles') {
     if (!uuidPattern.test(id))
       throw Object.assign(new Error("Invalid preview"), { status: 403 });
@@ -414,14 +431,14 @@ export function createContentService({ url, token, fetcher = fetch, store, revis
   return {
     snapshot,
     preview,
-    async media(id: string, { previewId, cookie = "", download = false, range, width, presentation = false, member = true, vip = true, homeCover = false }: MediaOptions = {}) {
+    async media(id: string, { school, previewId, cookie = "", download = false, range, width, presentation = false, member = true, vip = true, homeCover = false }: MediaOptions = {}) {
       if (!uuidPattern.test(id))
         throw Object.assign(new Error("Not found"), { status: 404 });
       if (homeCover) {
-        if (!store || !(await snapshot()).homeCoverMedia.has(id)) throw Object.assign(new Error('Not found'), { status: 404 });
+        if (!store || !(await snapshot(school)).homeCoverMedia.has(id)) throw Object.assign(new Error('Not found'), { status: 404 });
         return store.readMedia(id, undefined, undefined, { homeCover: true });
       }
-      const state=previewId ? null : await snapshot();
+      const state=previewId ? null : await snapshot(school);
       const allowed = previewId
         ? (await preview(previewId, cookie)).media
         : vip ? state!.media : member ? (state!.memberMedia || state!.media) : (state!.publicMedia || state!.media);

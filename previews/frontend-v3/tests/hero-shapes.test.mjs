@@ -27,18 +27,42 @@ function records(positions, styles) {
 
 test("the registry keeps shader IDs, message keys and the owner's playback set", () => {
   assert.deepEqual(HERO_SHAPES.map((shape) => [shape.id, shape.key]), [
-    [0, "monogram"], [1, "database"], [2, "network"], [3, "lattice"],
+    [0, "monogram"], [1, "database"], [2, "network"], [3, "lattice"], [4, "ncwu"],
   ]);
-  assert.deepEqual(listHeroShapes().map((shape) => shape.id), [0, 1, 2, 3]);
+  assert.deepEqual(listHeroShapes().map((shape) => shape.id), [0, 1, 2, 3, 4]);
   assert.equal(getHeroShape(1).effect, "database");
   assert.equal(getHeroShape(2).effect, "network");
   assert.equal(getHeroShape(3).effect, "plain");
   assert.deepEqual(SHAPE_EFFECT_IDS, { plain: 0, database: 1, network: 2 });
-  assert.deepEqual(playbackShapeIds(), [2, 1, 3]);
+  assert.deepEqual(playbackShapeIds(), [2, 1, 3, 4]);
   assert.ok(!playbackShapeIds().includes(0), "the reserved monogram is never uploaded or played");
   for (const id of [...PLAYBACK_ORDER, REDUCED_PHASE]) assert.ok(playbackShapeIds().includes(id));
   assert.throws(() => getHeroShape(99), /Unknown particle shape/);
 });
+
+for (const count of [14400, 65536]) {
+  test(`NCWU crest keeps the complete circle, both lettering arcs and open space at ${count} particles`, () => {
+    const { positions, styles } = getHeroShape(4).build(count);
+    const rim = new Set();
+    const lettering = [0, 0];
+    let centre = 0;
+    for (let i = 0; i < count * 3; i += 3) {
+      const x = positions[i], y = positions[i + 1], r = Math.hypot(x, y);
+      assert.ok(r < 1.34 && Math.abs(positions[i + 2]) < 0.02);
+      if (r > 1.28) {
+        rim.add(Math.floor((Math.atan2(y, x) + Math.PI) * 36 / Math.PI));
+        assert.equal(styles[i], 1);
+      }
+      if (r > 0.91 && r < 1.2) lettering[Number(y > 0)]++;
+      if (r < 0.8) centre++;
+      // The closest edge on the supplied artwork is 0.077 units from the centre.
+      assert.ok(r > 0.07, "the central negative space is preserved");
+    }
+    assert.equal(rim.size, 72);
+    assert.ok(centre > count * 0.15);
+    for (const arc of lettering) assert.ok(arc > count * 0.04);
+  });
+}
 
 test("registering shapes validates IDs, keys and uniqueness", () => {
   const build = (count) => ({ positions: new Float32Array(count * 3), styles: new Float32Array(count * 3).fill(1) });
@@ -111,7 +135,7 @@ test("registry builds reorder the historic database and network data without los
 });
 
 test("locality ordering keeps consecutive particles close so morph streams stay coherent", () => {
-  for (const id of [1, 2, 3]) {
+  for (const id of PLAYBACK_ORDER) {
     const { positions } = getHeroShape(id).build(20000);
     let step = 0;
     for (let i = 1; i < 20000; i += 1) {
@@ -226,9 +250,9 @@ for (const count of [1, 1000, 14400]) {
 test("the async atlas matches the synchronous one and rejects invalid input", async () => {
   let pauses = 0;
   const pause = () => { pauses += 1; return Promise.resolve(); };
-  const asyncAtlas = await packShapeAtlasAsync([2, 1, 3], 2048, pause);
-  assert.equal(pauses, 3, "one task per shape keeps page load responsive");
-  assert.deepEqual(asyncAtlas, packShapeAtlas([2, 1, 3], 2048));
+  const asyncAtlas = await packShapeAtlasAsync(PLAYBACK_ORDER, 2048, pause);
+  assert.equal(pauses, PLAYBACK_ORDER.length, "one task per shape keeps page load responsive");
+  assert.deepEqual(asyncAtlas, packShapeAtlas(PLAYBACK_ORDER, 2048));
   assert.throws(() => packShapeAtlas([], 10), /at least one shape/);
   assert.throws(() => packShapeAtlas([2, 2], 10), /unique/);
   assert.throws(() => packShapeAtlas([2], -1), RangeError);
