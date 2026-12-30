@@ -947,17 +947,28 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
       await clickRoute('.community-enter');
       assert.equal(d.querySelectorAll('#blog-backdrop .community-sky').length, 1, 'one sky across community pages');
       assert.ok(q('#site-header').classList.contains('community-header'));
-      assert.deepEqual(Array.from(d.querySelectorAll('#navigation a'), a=>a.getAttribute('href')),
-        ['#/community/home','#/community/checkin','#/community/shop','#/community/rank']);
+      await until(()=>d.querySelector('.community-bell') && d.querySelector('#navigation [data-frame-boards] > a'),
+        'the member and board list have loaded');
+      const hrefs = selector => Array.from(d.querySelectorAll(selector), a=>a.getAttribute('href'));
+      assert.deepEqual(hrefs('#site-header .community-mast-sections a'),
+        ['#/community/home','#/community/shop','#/community/rank']);
+      assert.equal(q('.community-mast-sections [aria-current="page"]').getAttribute('href'),'#/community/home');
+      // The same navigation serves the sidebar and the compact menu. Board links are a nested group.
+      assert.deepEqual(hrefs('#navigation > a[href^="#/"]'),
+        ['#/community/home','#/community/boards','#/community/bookmarks','#/community/boards/vip',
+          '#/community/shop','#/community/rank','#/community/checkin','#/community/rules']);
       assert.equal(q('#navigation [aria-current="page"]').getAttribute('href'),'#/community/home');
       assert.equal(d.querySelector('.community-back,.community-brand-group a[href="#/home"]'),null,'no back link in the corner');
       assert.equal(q('.community-brand').getAttribute('href'),'#/community/home');
-      await until(()=>d.querySelector('.community-bell'),'the header learns about the member');
       assert.equal(q('.community-bell b').textContent,'2','the bell shows unread notifications');
       assert.equal(q('.community-bell').getAttribute('href'),'#/community/inbox');
       assert.ok(q('#navigation a[href="#/community/checkin"] .community-nav-dot'),'check-in shows a dot until today is done');
-      assert.deepEqual(Array.from(d.querySelectorAll('#community-account-menu [role="menuitem"]'),item=>item.getAttribute('href')),
-        ['#/community/u/u1','#/community/stardust','#/community/inbox','#/community/bookmarks','#/account']);
+      assert.deepEqual(hrefs('#community-account-menu a[role="menuitem"]'),
+        ['#/community/u/u1','#/community/stardust','#/community/inbox','#/community/bookmarks','#/account','#/home']);
+      assert.deepEqual(Array.from(d.querySelectorAll('#community-account-menu button[role="menuitem"]'), button=>button.dataset.action),
+        ['language']);
+      assert.match(q('#community-account-menu a[href="#/home"]').textContent,/返回主站/);
+      assert.equal(q('#community-account-menu a[href="#/community/inbox"] .community-menu-badge').textContent,'2');
       assert.match(q('#community-account-menu a[href="#/community/stardust"]').textContent,/我的星尘\s*30/);
       const account=q('[data-action="community-account"]');
       assert.equal(q('#community-account-menu').hidden,true);
@@ -967,11 +978,12 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
       assert.equal(d.activeElement,q('#community-account-menu [role="menuitem"]'));
       d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       assert.equal(q('#community-account-menu').hidden,true);
+      assert.equal(account.getAttribute('aria-expanded'),'false');
       assert.equal(d.activeElement,account);
       click('[data-action="community-account"]');
       click('main');
       assert.equal(q('#community-account-menu').hidden,true,'a click elsewhere closes it');
-      assert.equal(d.querySelector('#community-account-menu a[href="#/home"], #community-account-menu a[href="#/community/shop"]'),null);
+      assert.equal(d.querySelector('#community-account-menu a[href="#/community/shop"]'),null);
       const outside = d.createElement('button');
       outside.textContent = 'Outside control';
       let activations = 0;
@@ -989,9 +1001,13 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
       assert.equal(q('#community-account-menu').hidden, true, 'keyboard clicks also close even when their handler stops propagation');
       assert.equal(activations, 2);
       outside.remove();
-      assert.equal(d.querySelector('#site-header .community-post'),null,'no 发帖 in the header');
-      assert.equal(d.querySelector('.community-sort-actions .community-post'),null,'the home does not offer a board-less post action');
-      assert.ok(q('.community-sort-actions #community-search'));
+      assert.equal(d.querySelector('#site-header .community-post, .community-sort-actions .community-post, a[href="#/community/new"]'),
+        null,'the home does not offer a board-less post action');
+      assert.equal(q('#site-header .community-mast-compose').getAttribute('popovertarget'),'community-mast-boards');
+      assert.deepEqual(hrefs('#community-mast-boards > a'),
+        ['qa','showcase','tools','moments','meta'].map(id=>'#/community/new/'+id),'only unlocked boards can be chosen');
+      assert.equal(d.querySelectorAll('#community-search').length,1);
+      assert.ok(q('#site-header [data-mast-search] form[role="search"] #community-search'));
     });
     await t.test('operation notices are centered, do not steal focus and disappear without a close button', async () => {
       const library = await loadLibrary(new URL('../dist/ui.bundle.mjs', import.meta.url));
@@ -1029,7 +1045,11 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
     });
     await t.test('posting: validation, publish, then the post page with replies and deletion', async()=>{
       await navigate('community/boards/qa');
-      await clickRoute('.community-feed-rail-compose');
+      const post = '[data-community="board"][data-board="qa"] a.community-post[href="#/community/new/qa"]';
+      await until(()=>d.querySelector(post),'the board offers a new topic in learning Q&A');
+      assert.equal(d.querySelector('.community-feed-rail-compose'), null, 'the retired sidebar action stays absent');
+      assert.equal(q(post).textContent.trim(), '在此发布');
+      await clickRoute(post);
       assert.equal(q('input[name="board"]').value,'qa');
       assert.equal(d.querySelector('.community-board-pick'),null);
       input('#community-title','');
@@ -1054,7 +1074,7 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
       const paragraphs = [...d.querySelectorAll('.community-thread > .community-text p')];
       assert.deepEqual(paragraphs.filter(p=>!p.querySelector('img')).map(p=>p.textContent),['第一段：单独用没问题。','第二段：一起用就崩。']);
       assert.equal(q('.community-thread > .community-text img').getAttribute('src'), '/api/community/images/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp', 'the inline image renders alongside the two text paragraphs');
-      assert.equal(q('.community-crumb a:last-child').getAttribute('href'),'#/community/boards/qa');
+      assert.equal(q('.community-thread .community-crumb a').getAttribute('href'),'#/community/boards/qa');
       assert.match(q('.community-author-card').textContent,/林间/);
       assert.equal(d.querySelector('#navigation [aria-current="page"]'),null);
 
@@ -1100,17 +1120,19 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
         community.topics.push({id:`t${community.next++}`,board:'qa',title,body:'足够长的正文内容。',author:'远山',authorRole:'reader',createdAt:now,lastActivityAt:now,likes:0});
       }
       await navigate('community/boards');
-      await until(()=>/主题4/.test(d.querySelector('.community-board-card[href="#/community/boards/qa"] .community-bc-stats')?.textContent||''),'board counts load');
+      await until(()=>/^4 篇主题/.test(d.querySelector('.community-board-card[href="#/community/boards/qa"] .community-bc-stats')?.textContent||''),'board counts load');
       assert.equal(d.querySelectorAll('.community-board-card').length,6);
-      assert.equal(d.querySelector('#navigation [aria-current="page"]'),null);
+      assert.equal(d.querySelector('[data-community="boards"] .community-tagcloud'),null);
+      assert.equal(q('#navigation .community-frame-boards [aria-current="page"]').getAttribute('href'),'#/community/boards');
       await clickRoute('.community-board-card[href="#/community/boards/qa"]');
       assert.equal(q('[data-community="board"]').dataset.board,'qa');
-      assert.equal(q('[data-frame-boards] [aria-current="page"]').getAttribute('href'),'#/community/boards/qa');
-      assert.equal(q('.community-post').getAttribute('href'),'#/community/new/qa','posting from a board goes to that board');
+      assert.equal(q('#navigation .community-frame-boards [aria-current="page"]').getAttribute('href'),'#/community/boards/qa');
+      assert.equal(q('[data-community="board"] a.community-post').getAttribute('href'),'#/community/new/qa','posting from a board goes to that board');
       click('[data-action="community-sort"][data-sort="newest"]');
       await until(()=>community.requests.includes('GET topics?board=qa&sort=newest&page=1')
         && !q('.community-results').hasAttribute('aria-busy') && d.querySelectorAll('.community-topic').length===2,'the newest first page finishes loading');
-      await until(()=>/主题4/.test(q('.community-board-hero .community-stats').textContent),'the board hero shows its numbers');
+      await until(()=>/共 4 篇主题/.test(q('.community-board-hero').textContent),'the board header reflects the four topics');
+      assert.equal(q('[data-frame-right] .community-stats dd').textContent,'4');
       assert.doesNotMatch(q('[data-frame-right]').textContent,/发帖须知|本版活跃/);
       assert.match(q('[data-action="community-more"]').textContent,/还有 2 个/);
       click('[data-action="community-more"]');
@@ -1161,15 +1183,23 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
     await t.test('check-in from the home page, then the check-in page; likes on a post', async()=>{
       await navigate('community/home');
       await until(()=>d.querySelector('.community-ck-pill.is-todo'),'the check-in pill loads');
-      assert.match(q('.community-ck-pill').textContent,/签到后连签 7 天 \+1/);
+      const streak=q('.community-ck-pill.is-todo .community-ck-streak');
+      assert.equal(streak.textContent,'已连续签到 6 天');
+      assert.equal(streak.title,'签到奖励 +1 星尘');
+      assert.equal(q('.community-ck-pill .community-ck-balance').textContent,'30 星尘');
       click('[data-action="community-checkin"]');
       await until(()=>d.querySelector('.community-ck-pill.is-done'),'checking in updates the pill');
       assert.match(q('.community-ck-pill').textContent,/已连续签到 7 天 · 明天 \+1/);
-      assert.ok(community.requests.includes('POST checkin'));
+      assert.equal(q('.community-ck-pill .community-ck-balance').textContent,'31 星尘');
+      assert.equal(community.requests.filter(request=>request==='POST checkin').length,1);
       await clickRoute('.community-ck-pill.is-done');
       assert.equal(w.location.hash,'#/community/checkin');
       assert.equal(q('#navigation [aria-current="page"]').getAttribute('href'),'#/community/checkin');
       await until(()=>d.querySelector('.community-constellation'),'the check-in page loads');
+      assert.equal(d.querySelectorAll('.community-ck-calendar .community-cal-day').length,30);
+      assert.equal(q('.community-ck-summary strong').textContent,'7');
+      click('details.community-ck-more > summary');
+      assert.ok(q('details.community-ck-more').open,'the monthly star map expands');
       assert.equal(d.querySelectorAll('.community-cs').length,30);
       const description=q('[data-community="checkin"] > .community-page-head').textContent;
       assert.match(description,/每日签到 \+1 星尘/);
@@ -1187,11 +1217,15 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
       click('[data-action="community-bookmark"]');
       await until(()=>q('[data-action="community-bookmark"]').getAttribute('aria-pressed')==='true','so does a bookmark');
     });
-    await t.test('the exchange: prices, redeeming goods with shipping details, and categories', async()=>{
+    await t.test('community shop: prices, redeeming goods with shipping details, and categories', async()=>{
       await navigate('community/shop');
       assert.equal(q('#navigation [aria-current="page"]').getAttribute('href'),'#/community/shop');
       await until(()=>d.querySelectorAll('.community-sitem').length===2,'the items load');
-      assert.match(q('.community-banner').textContent,/我的星尘\s*31/);
+      assert.equal(q('[data-community="shop"] h1').textContent,'商店');
+      assert.equal(d.querySelector('.community-store-tabs'),null,'goods and stardust share the same store');
+      const wallet='[data-community="shop"] .community-store-balance';
+      assert.equal(q(wallet).textContent,'31 星尘');
+      assert.equal(q('.community-sitem[data-kind="goods"] .community-price').textContent,'20 星尘');
       click('[data-action="community-redeem"][data-id="bag"]');
       const form=q('form[data-community-form="redeem"]');
       assert.equal(d.activeElement,q('#community-ship-name'),'the shipping form takes focus');
@@ -1208,7 +1242,7 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
       await until(()=>!d.querySelector('form[data-community-form="redeem"]'),'the panel closes after redeeming');
       assert.deepEqual(community.redeemed[0],{item:'bag',shipping:{name:'林间',phone:'138 0013 8000',address:'浙江省杭州市西湖区某路 1 号'}});
       assert.ok(!form.isConnected);
-      await until(()=>/我的星尘\s*11/.test(q('.community-banner').textContent),'the balance updates');
+      await until(()=>d.querySelector(wallet)?.textContent==='11 星尘','the balance updates');
       await navigate('community/shop/look');
       await until(()=>d.querySelectorAll('.community-sitem').length===1,'a category shows its items only');
       assert.equal(q('.community-shop-cats [aria-current="page"]').getAttribute('href'),'#/community/shop/look');
@@ -1322,8 +1356,17 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
     });
     await t.test(
       "language switch translates UI and keeps original authored posts",
-      async () => {
+      async (context) => {
+        // Other subtests share this document. A failed English assertion must not
+        // leave the catalog in English and obscure the original failure.
+        context.after(async () => {
+          if (d.documentElement.lang === "en") {
+            await navigate("notes");
+            click('[data-action="language"]');
+          }
+        });
         await navigate("notes");
+        assert.equal(d.documentElement.lang, "zh-CN");
         click("[data-action=language]");
         assert.equal(d.documentElement.lang, "en");
         assert.equal(d.activeElement, q('[data-action="language"]'));
@@ -1340,12 +1383,20 @@ for (const mode of [null, false, true, 'hk', 'hk-reduced']) test(typeof mode ===
         await navigate("community/home");
         assert.match(q(".community-sort").textContent, /Latest replies/);
         click('[data-action="community-sort"][data-sort="newest"]');
-        await until(()=>d.querySelector('.community-topic-meta'),'the ordinary translated topic flow finishes loading');
-        assert.match(q(".community-topic-meta").textContent, /Q&A/, "board names follow the language");
+        const boardLink = '.community-topic a.community-topic-board[href="#/community/boards/qa"]';
+        await until(() => d.querySelector(boardLink), "a Q&A topic is present in the feed");
+        assert.equal(q(boardLink).textContent, "Q&A", "board names follow the language");
         await navigate("community/shop");
-        assert.match(q("main h1").textContent, /Exchange/);
-        click("[data-action=language]");
+        const shopTitle = '[data-community="shop"] h1';
+        assert.equal(q(shopTitle).textContent, "Shop");
+        click('[data-action="community-account"]');
+        assert.equal(q('#community-account-menu').hidden, false);
+        click('#community-account-menu [data-action="language"]');
         assert.equal(d.documentElement.lang, "zh-CN");
+        assert.equal(q(shopTitle).textContent, "商店");
+        await navigate("community/home");
+        await until(() => d.querySelector(boardLink), "the same board loads in Chinese");
+        assert.equal(q(boardLink).textContent, "学习问答");
       },
     );
     await t.test('invalid links provide a recovery path',async()=>{
